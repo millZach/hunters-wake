@@ -1,0 +1,15 @@
+{
+  "name": "undertow",
+  "version-string": "0.1.0",
+  "description": "Tide Station local playtest",
+  "dependencies": [
+    "cgltf",
+    { "name": "gamenetworkingsockets", "default-features": false },
+    "glm",
+    "joltphysics",
+    "sdl3",
+    "stb",
+    "volk",
+    "vulkan-headers"
+  ]
+}

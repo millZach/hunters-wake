@@ -1,0 +1,29 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <vector>
+
+namespace undertow {
+// Metres. Y is up. Yaw 0 faces -Z, increasing clockwise towards +X. Pitch up is positive.
+struct Vec3 { float x{}, y{}, z{}; };
+struct Spawn { Vec3 feet{}; float yaw{}; };
+enum class Shape : std::uint32_t { Solid, Ramp };
+struct Collider {
+    Vec3 lo{}, hi{};
+    Shape shape{Shape::Solid};
+    // For a ramp, the walkable plane climbs from lo.y to hi.y along this axis.
+    // +1 = positive X, -1 = negative X, +2 = positive Z, -2 = negative Z.
+    std::int32_t climb{};
+};
+struct World {
+    std::uint64_t fingerprint{};
+    float divideZ{-2.0f};
+    std::array<Spawn, 2> spawns{};
+    std::array<Vec3, 3> pickups{};
+    std::vector<Collider> solids;
+};
+// Throws std::runtime_error if the cooked content is invalid.
+World readWorld(const std::filesystem::path& path);
+} // namespace undertow

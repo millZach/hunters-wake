@@ -1,0 +1,11 @@
+/out/
+/build/
+/.vs/
+/.vscode/
+/vcpkg_installed/
+**/__pycache__/
+*.blend[0-9]*
+*.tmp
+*.dmp
+*.user
+*.log
