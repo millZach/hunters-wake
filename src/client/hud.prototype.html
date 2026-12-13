@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- Throwaway prototype. Which HUD keeps preparation readable without hiding movement?
+     Three variants of the same Tide Station scene, switchable via ?variant=A, B or C. -->
+<html lang="en"><meta charset="utf-8"><title>Tide Station · HUD study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#142022 url("../../docs/tide-station.png") center/cover no-repeat;color:#f5f6ec;height:100vh;font-family:'Segoe UI',sans-serif;overflow:hidden;font-variant-numeric:tabular-nums}
+main{position:fixed;inset:0;text-shadow:0 2px 7px #000,0 1px 3px #000;box-shadow:inset 0 0 23vmin #06131377;background:linear-gradient(#0a171b50,transparent 18%,transparent 74%,#0a141966);font-size:clamp(13px,1.18vw,24px)}
+section{position:absolute}.caps{font-size:.72em;font-weight:650;text-transform:uppercase;letter-spacing:.17em}
+.clock{font-size:1.62em;font-weight:500;letter-spacing:.04em}
+.amber{color:#ffc294}.cyan{color:#adf7ee}
+.tag{display:block;width:1.3em;height:1.3em;transform:rotate(45deg);border:2px solid #ffb581;box-shadow:0 0 10px #0009}kbd{font:600 .82em 'Segoe UI';display:inline-block;border:1px solid #fffe;padding:.16em .44em;margin-right:.55em;border-radius:.18em;background:#0a181b66}
+#aim{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);height:5px;width:5px;border-radius:50%;background:#fff;box-shadow:0 0 3px 1px #0006}
+.a-clock{top:4%;left:50%;transform:translateX(-50%);text-align:center;display:grid;gap:.18em}
+.a-mission{bottom:6%;left:4%;padding-left:1em;border-left:2px solid #ffc294;display:grid;gap:.26em}
+.a-tide{bottom:6%;right:4%;text-align:right;display:grid;gap:.3em}
+.b{left:3.3%;top:5%;display:grid;grid-template-columns:auto auto;gap:.55em 1em;align-items:center;padding:1em 3.6em 1em 1.1em;background:linear-gradient(95deg,#081c21cd,#0c1a1f77 70%,transparent);border-left:2px solid #b0f4ef}
+.b .dial{grid-row:span 2;display:grid;place-content:center;text-align:center;width:5.2em;height:5.2em;border:2px solid #cff6eb;border-right-color:#b5d9cd66;border-radius:50%;font-size:.86em}
+.b .item{grid-column:span 2;padding-top:.8em;border-top:1px solid #fff6}
+.c-score{top:4%;left:50%;transform:translateX(-50%);display:flex;gap:1.4em;align-items:center}
+.c-score i{display:block;background:#f5d3ba;width:4.3em;height:2px;box-shadow:0 1px 3px #000}
+.c-score i:last-of-type{background:#9cddd2}
+.c-prox{left:50%;top:64%;transform:translateX(-50%);text-align:center;display:grid;gap:.75em}
+.c-edge{bottom:6%;left:4%;display:flex;gap:.8em;align-items:center}
+.c-aim{border:1px solid #cffff49c;border-top-color:transparent;border-bottom-color:transparent;width:6em;height:6em;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%)}
+nav{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;background:#f4f7f2;color:#112124;padding:6px;border-radius:99px;box-shadow:0 3px 14px #0004;gap:.35em;font-size:14px;white-space:nowrap}
+button{cursor:pointer;min-width:34px;border:none;font:inherit;background:none;color:inherit;line-height:34px;white-space:nowrap;border-radius:99px;padding:0 10px}button:hover,button:focus-visible{background:#d7e0dc}button#phase{font-size:12px;background:#193337;color:white;border-radius:99px}#name{min-width:144px;text-align:center;font-weight:600}
+</style>
+<main></main>
+<nav aria-label="Prototype variants"><button onclick="cycle(-1)" aria-label="Previous">←</button><span id="name"></span><button onclick="cycle(1)" aria-label="Next">→</button><button id="phase" onclick="hunt=!hunt;draw()"></button></nav>
+<script>
+let idx=Math.max(0,'ABC'.indexOf(new URLSearchParams(location.search).get('variant')||'A')),hunt=false;
+const names=['A · Clear view','B · Cyborg (H)','C · Alien (H)'];
+function cycle(delta){idx=(idx+delta+3)%3;draw()}
+function draw(){
+ const mode=hunt?'Hunt':'Prepare',time=hunt?'01:35':'00:32',tide=hunt?'Rising tide':'Low tide',goal=hunt?'Hold focus to tag':'Collect a supply cell',key=hunt?'LMB':'E';
+ const layers=[
+ '<section class="a-clock"><span class="caps amber">'+mode+'</span><span class="clock">'+time+'</span></section><section class="a-mission"><span class="caps amber">Cyborg &nbsp; / &nbsp; 01</span><div><kbd>'+key+'</kbd>'+goal+'</div></section><section class="a-tide"><span class="caps cyan">≋ &nbsp; '+tide+'</span><span>Tide Station</span></section>',
+ '<section class="b"><div class="dial"><span class="clock">'+time+'</span><span class="caps">'+mode+'</span></div><strong>Tide Station</strong><div class="caps cyan">≋ &nbsp; '+tide+'<br>Cyborg &nbsp; 0 — 0</div><div class="item"><kbd>'+key+'</kbd>'+goal+'</div></section>',
+ '<section class="c-score"><b>0</b><i></i><span class="caps">'+mode+'</span><span class="clock">'+time+'</span><i></i><b>0</b></section><section class="c-aim"></section><section class="c-prox"><span class="caps amber">'+(hunt?'Clear view':'Supply cell · 1.4 m')+'</span><div><kbd>'+key+'</kbd>'+goal+'</div></section><section class="c-edge"><span class="tag"></span><div><div class="caps">Cyborg</div><div class="cyan">≋ &nbsp; '+tide+'</div></div></section>'];
+ const cyborg='<section class="a-clock"><span class="caps cyan">'+mode+' &nbsp; / &nbsp; '+time+'</span></section><div id="aim"></div><section class="a-mission" style="border-color:#adf7ee"><span class="caps cyan">'+tide+'</span><div><kbd>'+key+'</kbd>'+goal+'</div></section>';
+ const alien='<section class="c-aim" style="border-color:transparent #ffd7ac88;width:11em;height:11em"></section><section class="a-clock" style="color:#ffd7ac"><span style="letter-spacing:.45em">◦ ● ● ● ◦</span><span class="caps">'+mode+' &nbsp; '+time+'</span></section><section class="c-prox" style="top:78%;color:#ffdbaf"><span class="caps">'+(hunt?'Close the distance':'Gather a cell')+'</span></section>';
+ const host=document.querySelector('main');host.innerHTML=['',cyborg,alien][idx];host.style.boxShadow=idx===2?'inset 0 0 12vmin #633b2488':'none';host.style.background='none';
+ document.querySelector('#name').textContent=names[idx];document.querySelector('#phase').textContent=hunt?'Show prep':'Show hunt';
+ let u=new URL(location);u.searchParams.set('variant','ABC'[idx]);try{history.replaceState(null,'',u)}catch{}
+}
+let last=1;onkeydown=e=>{if(e.target.matches('input,textarea,[contenteditable]'))return;if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1);if(e.key.toLowerCase()==='h'){if(idx){last=idx;idx=0}else idx=last;draw()}};draw();
+</script></html>
