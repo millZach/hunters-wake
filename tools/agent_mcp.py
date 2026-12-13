@@ -29,8 +29,6 @@ def serve(render, capture):
         replay = Path(folder) / "current.jsonl" if render else None
         exe = BIN / "undertow_agent.exe" if render else None
         with Session(record=replay, executable=exe) as sim:
-            sim.reset()
-
             @server.tool()
             def describe() -> dict[str, Any]:
                 """Get protocol, actions, angle conventions, time limits and a working example."""
@@ -68,10 +66,10 @@ def serve(render, capture):
                         p1=p1.model_dump(exclude_none=True) if p1 else {})
 
             @server.tool()
-            def expect(path: str, equals: Any) -> dict[str, Any]:
-                """Check a JSON pointer into state, e.g. /players/0/carrying equals true. No step."""
+            def expect(path: str, equals: Any, tolerance: float | None = None) -> dict[str, Any]:
+                """Check a JSON pointer into state. Numeric tests accept an absolute tolerance."""
                 with lock:
-                    state = sim.expect(path, equals)
+                    state = sim.expect(path, equals, tolerance=tolerance)
                     return {"passed": True, "tick": state["tick"], "digest": state["digest"]}
 
             if render:

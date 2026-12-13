@@ -53,7 +53,7 @@ class Session:
                 [str(self.executable), "--map", str(self.level)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                 bufsize=1, encoding="utf-8")
-            self.request("describe")
+            self.request("reset" if self.log else "describe")
             return self
         except BaseException:
             self.close()
@@ -100,8 +100,9 @@ class Session:
         return self.request("step", ticks=ticks, p0={} if p0 is None else p0,
                             p1={} if p1 is None else p1)["state"]
 
-    def expect(self, path, equals):
-        return self.request("expect", path=path, equals=equals)["state"]
+    def expect(self, path, equals, *, tolerance=None):
+        extra = {} if tolerance is None else {"tolerance": tolerance}
+        return self.request("expect", path=path, equals=equals, **extra)["state"]
 
     def close(self):
         if self.process:

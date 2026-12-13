@@ -52,7 +52,8 @@ Use `Session(record="out/take.jsonl")` with a new filename to save inputs and di
 - The `p0` and `p1` keys always refer to seats. Roles swap on rematch. The bot flag applies to one command. Do not combine it with manual controls on the same seat.
 - Forward and strafe range from −1 to 1. Omitted movement axes stop input. Omitted angles preserve view. Sprint, crouch and focus are held. Interact, shelter, jump and ready pulse on the first tick.
 - Read `state.players[i].nearby`, `can_place`, `placement` and `sees_other_eye` before deciding what to do. The latter tests one sightline. A tag can also succeed on visible body regions.
-- `expect` takes a JSON pointer relative to `state`. `events` reports interactions and phase transitions, including the round result when a long step crosses the finish.
+- `expect` takes a JSON pointer relative to `state`. Give numeric comparisons an absolute `tolerance` when appropriate. The [stairs fixture](scenarios/stairs.jsonl) covers a crouched reversal, crossing the upper deck and splashing on descent.
+- `events` reports interactions and phase transitions, including the round result when a long step crosses the finish.
 - A digest identifies the observable state and cooked map for regression checks on the same build. It is not a promise of identical floats across arbitrary compilers. For long-lived scenarios, assert the mechanics that matter.
 
 **MCP** is optional. Install `mcp==1.30.0` in your Python environment. Run `python tools/uw.py mcp --config` to print a configuration for this checkout. It does not edit client settings. The stdio server owns one private match, with `describe`, `level`, `observe`, `step`, `expect` and `reset`. After the Windows desktop build, add `--render` to the configuration command to enable `screenshot`. The server exposes no shell, path input or live player controls.

@@ -165,13 +165,24 @@ std::string Session::execute(std::string_view line) {
         }
         state=m;out["events"]=events;
     } else if(op=="expect"){
-        checkFields(j,{"op","id","path","equals"});
+        checkFields(j,{"op","id","path","equals","tolerance"});
         const auto snap=snapshot(world,state);
         auto path=j.at("path").get<std::string>();
         Json::json_pointer ptr(path);
-        if(!snap.contains(ptr) || snap.at(ptr)!=j.at("equals"))
+        const auto& expected=j.at("equals");
+        const bool exists=snap.contains(ptr);
+        bool same=exists && snap.at(ptr)==expected;
+        if(j.contains("tolerance")) {
+            const auto& tol=j.at("tolerance");
+            if(!tol.is_number() || tol.get<double>()<0 || !expected.is_number())
+                throw std::invalid_argument("Numeric expectations require a non-negative tolerance");
+            same=exists && snap.at(ptr).is_number() &&
+                std::abs(snap.at(ptr).get<double>()-expected.get<double>())<=tol.get<double>();
+        }
+        if(!same)
             throw std::runtime_error("Expectation failed at "+path+" on tick "+std::to_string(state.tick)+
-                " (expected "+j.at("equals").dump()+", observed "+(snap.contains(ptr)?snap.at(ptr).dump():"missing")+")");
+                " (expected "+expected.dump()+(j.contains("tolerance")?" +/- "+j.at("tolerance").dump():"")+
+                ", observed "+(exists?snap.at(ptr).dump():"missing")+")");
     } else {
         checkFields(j,{"op","id"});
         if(op=="describe")out["capabilities"]=info();
