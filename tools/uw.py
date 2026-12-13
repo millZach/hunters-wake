@@ -1,0 +1,318 @@
+"""One front door for the Windows game and the portable fixed-step match."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+from undertow import BIN, ROOT, PROTOCOL, Session, agent_path
+
+LEVEL = BIN / "data/station.utw"
+GAME = BIN / "HuntersWake.exe"
+SERVER = BIN / "undertow_server.exe"
+VIEWS = ("low", "high", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel", "mantle", "encounter", "overlook")
+PORT = 27631
+
+
+def emit(**fields):
+    print(json.dumps(fields, ensure_ascii=True, separators=(",", ":")), flush=True)
+
+
+def doctor(args):
+    try:
+        engine = agent_path()
+        with Session(executable=engine) as s:
+            map_id = s.request("observe")["map_id"]
+        agent = {"ready": True, "path": str(engine), "map_id": map_id}
+    except (OSError, RuntimeError, ValueError) as e:
+        agent = {"ready": False, "error": str(e)}
+    windows = os.name == "nt"
+    client = windows and all(p.is_file() for p in (GAME, SERVER, LEVEL, LEVEL.with_suffix(".utm"),
+                                                    BIN / "data/scenePS.spv"))
+    compiler = shutil.which("cl.exe" if windows else os.environ.get("CXX", "c++"))
+    if windows and not compiler:
+        vs = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / \
+            "Microsoft Visual Studio/Installer/vswhere.exe"
+        if vs.is_file():
+            compiler = subprocess.check_output([vs, "-latest", "-products", "*", "-requires",
+                "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
+                text=True).strip()
+    ok = agent["ready"] if not args.desktop else client
+    emit(ok=ok, platform=sys.platform, python=sys.version.split()[0], compiler=compiler,
+         protocol=PROTOCOL, agent=agent, desktop_files=client,
+         next="check" if ok else ("build" if args.desktop else "build --agent"))
+    return 0 if ok else 1
+
+
+def build(args):
+    if args.agent:
+        if args.reexport:
+            raise ValueError("Run the desktop build with --reexport to regenerate Blender content.")
+        from agent_build import build as build_agent
+        exe = build_agent(args.offline)
+        with Session(executable=exe) as s:
+            emit(ok=True, executable=str(exe), map_id=s.request("observe")["map_id"])
+        return 0
+    if os.name != "nt":
+        raise ValueError("Desktop builds require Windows. Use build --agent for the portable simulation.")
+    command = ["powershell.exe", "-NoProfile", "-File", ROOT / "tools/build.ps1"]
+    if args.offline:
+        command.append("-Offline")
+    if args.headless:
+        command.append("-Headless")
+    if args.reexport:
+        command.append("-Reexport")
+    return subprocess.run(command, cwd=ROOT).returncode
+
+
+def sim(args):
+    if not args.record:
+        command = [agent_path()]
+        if args.file:
+            command += ["--file", args.file]
+        if args.describe:
+            command.append("--describe")
+        if args.level:
+            command.append("--level")
+        return subprocess.run(command).returncode
+    if args.describe or args.level:
+        raise ValueError("--record takes step commands from stdin or --file.")
+    stream = args.file.open(encoding="utf-8-sig") if args.file else sys.stdin
+    try:
+        with Session(record=args.record) as session:
+            count, failed = 0, False
+            for line_number, line in enumerate(stream, 1):
+                if not line.strip():
+                    continue
+                count += 1
+                reply = session.send(line.rstrip("\r\n"))
+                if not reply["ok"]:
+                    reply["line"] = line_number
+                    failed = True
+                emit(**reply)
+                if failed and args.file:
+                    break
+            if not count:
+                raise ValueError("No readable commands")
+            return 2 if failed else 0
+    finally:
+        if args.file:
+            stream.close()
+
+
+def require_game():
+    if os.name != "nt" or not GAME.is_file() or not LEVEL.is_file():
+        raise FileNotFoundError("Build the desktop client on Windows with uw.cmd build.")
+
+
+def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720):
+    require_game()
+    if output.suffix != ".png":
+        raise ValueError("Capture path must end with .png")
+    if replay is not None and not replay.is_file():
+        raise FileNotFoundError(f"Replay not found at {replay}")
+    if not replay and seat:
+        raise ValueError("Use --seat with --replay. For station views use --view alien or cyborg.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # Validate a new frame before replacing any existing capture.
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        image = Path(tmp) / "frame.png"
+        command = [GAME, "--hidden", "--silent", "--frames", "4", "--fps", "30",
+                   "--capture", image, "--width", str(width), "--height", str(height)]
+        command += ["--replay", replay, "--seat", str(seat)] if replay else ["--view", view or "low"]
+        if hud:
+            command.append("--hud")
+        result = subprocess.run(command, capture_output=True, timeout=60, text=True, errors="replace")
+        if result.returncode or not image.exists():
+            raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "No frame returned")
+        data = image.read_bytes()
+        if not data.startswith(b"\x89PNG\r\n\x1a\n") or struct.unpack(">II", data[16:24]) != (width, height):
+            raise RuntimeError("Renderer returned an invalid PNG or unexpected dimensions.")
+        image.replace(output)
+    tick = re.search(r" / tick (\d+) / round ", result.stdout)
+    return {"file": str(output.resolve()), "width": width, "height": height,
+            "source": str(replay or view or "low"), "hud": hud,
+            "tick": int(tick[1]) if tick else None, "seat": seat if replay else None,
+            "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def snapshot(args):
+    emit(ok=True, **capture(args.output, view=args.view, replay=args.replay, seat=args.seat,
+                            hud=args.hud, width=args.width, height=args.height))
+
+
+def check(args):
+    scenario = args.file or ROOT / "scenarios/first-cell.jsonl"
+    commands = scenario.read_text(encoding="utf-8-sig").splitlines()
+    if not any(c.strip() for c in commands):
+        raise ValueError("No readable commands")
+    def run(session):
+        session.reset()
+        events, checks = [], 0
+        for line, command in enumerate(commands, 1):
+            if not command.strip():
+                continue
+            reply = session.send(command)
+            if not reply["ok"]:
+                raise RuntimeError(f"{scenario.name} line {line} / {reply['error']}")
+            events.extend(reply.get("events", []))
+            checks += reply["op"] == "expect"
+        return reply["state"], events, checks
+    with Session() as session:
+        state, events, checks = run(session)
+        if (state, events, checks) != run(session):
+            raise RuntimeError("Repeating this scenario after reset produced a different result")
+        engine_map = session.request("observe")["map_id"]
+    result = dict(scenario=scenario.name, map_id=engine_map, checks=checks, passes=2,
+                  tick=state["tick"], phase=state["phase"], digest=state["digest"], events=events)
+    if args.render:
+        require_game()
+        with Session(executable=BIN / "undertow_agent.exe") as desktop:
+            if run(desktop)[0]["digest"] != state["digest"]:
+                raise RuntimeError("Desktop and agent states differ. Rebuild both from the same sources.")
+        result["frame"] = capture(ROOT / "out/checks" / (scenario.stem + ".png"), replay=scenario)
+        if result["frame"]["tick"] != state["tick"]:
+            raise RuntimeError("Renderer did not replay to the requested tick")
+    emit(ok=True, **result)
+
+
+def play(args):
+    if args.hidden and not args.frames:
+        raise ValueError("A hidden play session requires --frames N.")
+    if os.name == "nt" and (args.build or not GAME.is_file() or not LEVEL.is_file() or not SERVER.is_file()):
+        status = build(argparse.Namespace(agent=False, headless=False, offline=False, reexport=False))
+        if status:
+            return status
+    require_game()
+    common = ["--port", str(args.port)]
+    if args.impaired:
+        common.append("--impaired")
+    options = []
+    if args.hud:
+        options.append("--hud")
+    if args.bot:
+        options.append("--bot")
+    if args.frames:
+        options += ["--frames", str(args.frames)]
+    if args.hidden:
+        options += ["--hidden", "--width", "960", "--height", "540", "--fps", "30"]
+    if not args.duel:
+        return subprocess.run([GAME, "--practice", *common, *options]).returncode
+    children = []
+    host = subprocess.Popen([SERVER, "--map", LEVEL, "--exit-when-empty", *common],
+                            creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    try:
+        ready = host.stdout.readline()
+        if "Listening on 127.0.0.1:" not in ready:
+            raise RuntimeError(ready.strip() or "Could not start the local server")
+        print(ready.strip(), flush=True)
+        for side in ("left", "right"):
+            children.append(subprocess.Popen([GAME, "--join", "--side", side, *common, *options]))
+        while all(c.poll() is None for c in children) and host.poll() is None:
+            time.sleep(.1)
+        if args.frames:
+            for child in children:
+                child.wait(timeout=20)
+        return next((p.returncode for p in [*children, host] if p.returncode), 0)
+    finally:
+        for p in children:
+            if p.poll() is None:
+                p.terminate()
+            p.wait()
+        try:
+            host.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            host.terminate()
+            host.wait()
+        host.stdout.close()
+
+
+def mcp_server(args):
+    if args.config:
+        params = [str(Path(__file__).resolve()), "mcp"]
+        if args.render:
+            params.append("--render")
+        emit(mcpServers={"undertow": {"command": sys.executable, "args": params}})
+        return
+    try:
+        if args.render:
+            require_game()
+        from agent_mcp import serve
+        serve(args.render, capture)
+    except ImportError as e:
+        print(f"{e}. Install the optional adapter with python -m pip install mcp==1.30.0",
+              file=sys.stderr)
+        return 2
+    except (OSError, ValueError, RuntimeError) as e:
+        print(str(e), file=sys.stderr)
+        return 2
+
+
+def cli():
+    parser = argparse.ArgumentParser(description="Hunters Wake / Undertow",
+        epilog="Quick start: build --agent, then check. Use COMMAND --help for examples and flags.")
+    sub = parser.add_subparsers(required=True, dest="command")
+    def command(name, handler, help_text):
+        p = sub.add_parser(name, help=help_text, description=help_text)
+        p.set_defaults(handler=handler)
+        return p
+    p = command("doctor", doctor, "Report tools, map, readiness and the next command as JSON.")
+    p.add_argument("--desktop", action="store_true", help="Check desktop files instead of the agent.")
+    p = command("build", build, "Build the Windows game or just the portable agent.")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--agent", action="store_true", help="C++20, no CMake, server or GPU required.")
+    mode.add_argument("--headless", action="store_true", help="Build the Windows server and agent.")
+    p.add_argument("--offline", action="store_true", help="Use the existing dependency cache.")
+    p.add_argument("--reexport", action="store_true", help="Rebuild the level from Blender source.")
+    p = command("sim", sim, "Accept one JSON request per line on stdin. Try sim --describe.")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--file", type=Path, help="Read JSON Lines until the first failure.")
+    mode.add_argument("--describe", action="store_true", help="Print commands, units and input fields.")
+    mode.add_argument("--level", action="store_true", help="Print map geometry and spawns.")
+    p.add_argument("--record", type=Path, help="Save successful inputs and resulting digest checks to a new file.")
+    p = command("mcp", mcp_server, "Expose a private match over MCP stdio. Requires the optional Python MCP SDK.")
+    p.add_argument("--config", action="store_true", help="Print a local client configuration and exit.")
+    p.add_argument("--render", action="store_true", help="Include the Windows Vulkan screenshot tool.")
+    p = command("check", check, "Run a scenario twice and verify exact repeatability after reset.")
+    p.add_argument("--file", type=Path, help="Defaults to scenarios/first-cell.jsonl.")
+    p.add_argument("--render", action="store_true", help="Verify the desktop build and capture the last tick.")
+    p = command("capture", snapshot, "Capture a Vulkan frame from a view or the final tick of a replay.")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--view", choices=VIEWS)
+    mode.add_argument("--replay", type=Path)
+    p.add_argument("--seat", type=int, choices=(0, 1), default=0)
+    p.add_argument("--hud", action="store_true")
+    p.add_argument("--output", type=Path, default=ROOT / "out/checks/frame.png")
+    p.add_argument("--width", type=int, default=1280)
+    p.add_argument("--height", type=int, default=720)
+    p = command("play", play, "Start solo practice. Use --duel for a server and two local clients.")
+    p.add_argument("--duel", action="store_true", help="Closing either window ends the local session.")
+    p.add_argument("--build", action="store_true", help="Build first, including the map and shaders.")
+    p.add_argument("--frames", type=int, help="Exit after N frames per client.")
+    p.add_argument("--hidden", action="store_true", help="Run a limited 960x540 check without taking desktop focus.")
+    p.add_argument("--port", type=int, default=PORT)
+    p.add_argument("--impaired", action="store_true", help="Emulate delay and packet loss.")
+    p.add_argument("--bot", action="store_true", help="Let the practice policy play the local seats.")
+    p.add_argument("--hud", action="store_true", help="Start with optional senses on.")
+    args = parser.parse_args()
+    try:
+        return args.handler(args) or 0
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+        emit(ok=False, command=args.command, error=str(e))
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(cli())

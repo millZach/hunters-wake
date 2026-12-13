@@ -1,0 +1,124 @@
+#pragma once
+#include "undertow/network.hpp"
+
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <span>
+#include <type_traits>
+
+namespace undertow::net {
+static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
+constexpr std::uint32_t protocol = 0x01575455; // UTW, revision 1
+enum class Kind : std::uint8_t { Hello, Command, State };
+struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
+constexpr std::array<std::uint16_t,4> pulse{Jump,Interact,Shelter,Ready};
+constexpr std::uint16_t held = Sprint|Crouch|Focus;
+struct Command {
+    Input input;
+    // Every newer sample also covers short presses missing from the stream.
+    std::array<std::uint32_t,4> presses{};
+};
+inline bool newer(std::uint32_t a, std::uint32_t b) {
+    return static_cast<std::int32_t>(a-b) > 0;
+}
+
+// Fixed fields avoid transmitting compiler padding or C++ bool representations.
+struct Writer {
+    std::array<std::uint8_t,256> bytes{};
+    std::size_t used{};
+    template<class T> void scalar(T value) {
+        static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>);
+        if (used+sizeof(T) > bytes.size()) std::terminate();
+        std::memcpy(bytes.data()+used,&value,sizeof(T));
+        used += sizeof(T);
+    }
+    void vec(Vec3 v) { scalar(v.x); scalar(v.y); scalar(v.z); }
+    explicit Writer(Kind k) { scalar(protocol); scalar(k); }
+};
+struct Reader {
+    std::span<const std::uint8_t> bytes;
+    bool ok{true};
+    template<class T> T scalar() {
+        T value{};
+        if (bytes.size() < sizeof(T)) { ok = false; return value; }
+        std::memcpy(&value,bytes.data(),sizeof(T));
+        bytes = bytes.subspan(sizeof(T));
+        if constexpr (std::is_floating_point_v<T>) if (!std::isfinite(value)) ok = false;
+        return value;
+    }
+    Vec3 vec() { return {scalar<float>(),scalar<float>(),scalar<float>()}; }
+    bool header(Kind k) { return scalar<std::uint32_t>() == protocol && scalar<Kind>() == k; }
+    bool done() const { return ok && bytes.empty(); }
+};
+
+inline Writer encode(Hello hello) {
+    Writer w(Kind::Hello);
+    w.scalar(hello.fingerprint);
+    w.scalar<std::uint8_t>(hello.impaired);
+    return w;
+}
+inline bool decode(Reader r, Hello& h) {
+    if (!r.header(Kind::Hello)) return false;
+    h.fingerprint = r.scalar<std::uint64_t>();
+    h.impaired = r.scalar<std::uint8_t>() != 0;
+    return r.done();
+}
+inline Writer encode(const Command& command) {
+    Writer w(Kind::Command);
+    const auto& in = command.input;
+    w.scalar(in.seq); w.scalar(in.forward); w.scalar(in.strafe);
+    w.scalar(in.yaw); w.scalar(in.pitch); w.scalar<std::uint16_t>(in.buttons & held);
+    for (auto n : command.presses) w.scalar(n);
+    return w;
+}
+inline bool decode(Reader r, Command& command) {
+    if (!r.header(Kind::Command)) return false;
+    auto& in = command.input;
+    in.seq = r.scalar<std::uint32_t>(); in.forward = r.scalar<float>(); in.strafe = r.scalar<float>();
+    in.yaw = r.scalar<float>(); in.pitch = r.scalar<float>(); in.buttons = r.scalar<std::uint16_t>();
+    for (auto& n : command.presses) n = r.scalar<std::uint32_t>();
+    return r.done() && !(in.buttons & ~held) && std::abs(in.yaw) <= 1e6f;
+}
+inline Writer encode(const Match& m, int seat) {
+    Writer w(Kind::State);
+    w.scalar<std::uint8_t>(static_cast<std::uint8_t>(seat));
+    w.scalar(m.tick); w.scalar(m.round); w.scalar(m.remaining);
+    w.scalar(m.phase); w.scalar(m.winner); w.scalar(m.water);
+    for (auto id : m.pickupOwner) w.scalar(id);
+    for (auto score : m.score) w.scalar(score);
+    for (const auto& p : m.players) {
+        w.vec(p.feet); w.vec(p.velocity); w.vec(p.shelter);
+        w.scalar(p.yaw); w.scalar(p.pitch); w.scalar(p.focus);
+        w.scalar(p.ack); w.scalar(p.role);
+        w.scalar<std::uint8_t>(int(p.active) | p.grounded<<1 | p.crouched<<2 | p.carrying<<3 |
+                               p.deployed<<4 | p.splashing<<5 | p.ready<<6);
+    }
+    return w;
+}
+inline bool decode(Reader r, Snapshot& out) {
+    if (!r.header(Kind::State)) return false;
+    out.seat = r.scalar<std::uint8_t>();
+    Match& m = out.match;
+    m.tick = r.scalar<std::uint32_t>(); m.round = r.scalar<std::uint32_t>();
+    m.remaining = r.scalar<std::uint32_t>(); m.phase = r.scalar<Phase>();
+    m.winner = r.scalar<std::int8_t>(); m.water = r.scalar<float>();
+    for (auto& id : m.pickupOwner) {
+        id = r.scalar<std::int8_t>();
+        if (id < -1 || id > 1) return false;
+    }
+    for (auto& score : m.score) score = r.scalar<std::uint16_t>();
+    for (auto& p : m.players) {
+        p.feet = r.vec(); p.velocity = r.vec(); p.shelter = r.vec();
+        p.yaw = r.scalar<float>(); p.pitch = r.scalar<float>(); p.focus = r.scalar<float>();
+        p.ack = r.scalar<std::uint32_t>(); p.role = r.scalar<Role>();
+        const auto flags = r.scalar<std::uint8_t>();
+        p.active = flags & 1; p.grounded = flags & 2; p.crouched = flags & 4;
+        p.carrying = flags & 8; p.deployed = flags & 16;
+        p.splashing = flags & 32; p.ready = flags & 64;
+        if (p.role > Role::Alien || p.focus < 0 || p.focus > 1) return false;
+    }
+    return r.done() && out.seat < 2 && m.players[out.seat].active && m.phase <= Phase::Result &&
+           m.winner >= -1 && m.winner <= 1 && m.remaining <= huntTicks;
+}
+} // namespace undertow::net

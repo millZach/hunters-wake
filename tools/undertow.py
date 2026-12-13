@@ -1,0 +1,122 @@
+"""Small synchronous API for Undertow's JSON Lines protocol. No pip packages."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = ROOT / "out/bin"
+QUICK = ROOT / "out/agent" / sys.platform
+SUFFIX = ".exe" if os.name == "nt" else ""
+PROTOCOL = "undertow/1"
+
+
+def agent_path():
+    name = "undertow_agent" + SUFFIX
+    # Prefer the last build for this OS. A WSL build and a Windows build can coexist.
+    options = [d / name for d in (BIN, QUICK) if (d / name).is_file()]
+    if not options:
+        raise FileNotFoundError("Build the agent first with python tools/uw.py build --agent")
+    return max(options, key=lambda p: p.stat().st_mtime_ns)
+
+
+class EngineError(RuntimeError):
+    def __init__(self, reply):
+        super().__init__(reply["error"])
+        self.reply = reply
+
+
+class Session:
+    """A new private match per context manager. No display, socket or credentials."""
+
+    def __init__(self, *, record=None, executable=None, level=None):
+        self.executable = Path(executable) if executable else agent_path()
+        self.level = Path(level) if level else self.executable.parent / "data/station.utw"
+        self.record = Path(record) if record else None
+        self.process = None
+        self.log = None
+        self._seq = 0
+
+    def __enter__(self):
+        if self.process:
+            raise RuntimeError("Session is already open")
+        if not self.level.is_file():
+            raise FileNotFoundError(f"No cooked world at {self.level}. Run the build again.")
+        if self.record:
+            self.record.parent.mkdir(parents=True, exist_ok=True)
+            self.log = self.record.open("x", encoding="utf-8", newline="\n")
+        try:
+            self.process = subprocess.Popen(
+                [str(self.executable), "--map", str(self.level)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                bufsize=1, encoding="utf-8")
+            self.request("describe")
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def send(self, line):
+        """Send one raw request. Validation errors return a reply and leave the match intact."""
+        if not self.process:
+            raise RuntimeError("Use 'with Session() as session:'")
+        if "\n" in line or "\r" in line or not line.strip():
+            raise ValueError("Expected a single non-empty line")
+        self.process.stdin.write(line + "\n")
+        self.process.stdin.flush()
+        response = self.process.stdout.readline()
+        if not response:
+            raise RuntimeError(f"Agent stopped unexpectedly (exit {self.process.poll()})")
+        reply = json.loads(response)
+        if reply.get("protocol") != PROTOCOL:
+            raise RuntimeError("Unexpected Undertow protocol. Rebuild the agent.")
+        if self.log and reply["ok"] and reply["op"] in ("reset", "step", "expect"):
+            self.log.write(line + "\n")
+            if reply["op"] != "expect":
+                self.log.write(json.dumps({"op": "expect", "path": "/digest",
+                                           "equals": reply["state"]["digest"]}) + "\n")
+            self.log.flush()
+        return reply
+
+    def request(self, op, **fields):
+        """Return a full response, including events, state, protocol and map_id."""
+        self._seq += 1
+        command = {"id": self._seq, "op": op, **fields}
+        reply = self.send(json.dumps(command, allow_nan=False))
+        if not reply["ok"]:
+            raise EngineError(reply)
+        return reply
+
+    def observe(self):
+        return self.request("observe")["state"]
+
+    def reset(self):
+        return self.request("reset")["state"]
+
+    def step(self, ticks=1, *, p0=None, p1=None):
+        return self.request("step", ticks=ticks, p0={} if p0 is None else p0,
+                            p1={} if p1 is None else p1)["state"]
+
+    def expect(self, path, equals):
+        return self.request("expect", path=path, equals=equals)["state"]
+
+    def close(self):
+        if self.process:
+            try:
+                self.process.stdin.close()
+                self.process.wait(timeout=3)
+            except (subprocess.TimeoutExpired, BrokenPipeError):
+                self.process.kill()
+                self.process.wait()
+            finally:
+                self.process.stdout.close()
+                self.process = None
+        if self.log:
+            self.log.close()
+            self.log = None
+
+    def __exit__(self, *_):
+        self.close()

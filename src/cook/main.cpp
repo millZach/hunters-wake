@@ -1,0 +1,159 @@
+#include "undertow/content.hpp"
+
+#define CGLTF_IMPLEMENTATION
+#include <cgltf.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <numbers>
+#include <stdexcept>
+#include <string_view>
+
+using namespace undertow;
+namespace fs = std::filesystem;
+namespace {
+struct Matrix {
+    float m[16];
+    explicit Matrix(const cgltf_node* node) {cgltf_node_transform_world(node,m);}
+    Vec3 point(Vec3 v = {}) const {
+        return {m[0]*v.x+m[4]*v.y+m[8]*v.z+m[12],
+                m[1]*v.x+m[5]*v.y+m[9]*v.z+m[13],
+                m[2]*v.x+m[6]*v.y+m[10]*v.z+m[14]};
+    }
+    Vec3 normal(Vec3 n) const {
+        auto cross=[](Vec3 a,Vec3 b){return Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+        Vec3 a{m[0],m[1],m[2]}, b{m[4],m[5],m[6]}, c{m[8],m[9],m[10]};
+        const auto x=cross(b,c),y=cross(c,a),z=cross(a,b);
+        Vec3 p{x.x*n.x+y.x*n.y+z.x*n.z,x.y*n.x+y.y*n.y+z.y*n.z,x.z*n.x+y.z*n.y+z.z*n.z};
+        float len=std::sqrt(p.x*p.x+p.y*p.y+p.z*p.z);
+        if (len<.000001f) throw std::runtime_error("Degenerate normal in mesh");
+        return {p.x/len,p.y/len,p.z/len};
+    }
+};
+Vec3 fetch(const cgltf_accessor* a,std::size_t i) {
+    float v[3]{};
+    if (!a || a->type!=cgltf_type_vec3 || !cgltf_accessor_read_float(a,i,v,3))
+        throw std::runtime_error("Expected a three-component glTF vertex attribute");
+    return {v[0],v[1],v[2]};
+}
+void collectCollision(World& w,const cgltf_node& node,std::string_view name) {
+    if (!node.mesh) throw std::runtime_error("Collider has no mesh");
+    const Matrix m(&node);
+    Collider c{{1e8f,1e8f,1e8f},{-1e8f,-1e8f,-1e8f}};
+    for (std::size_t i=0;i<node.mesh->primitives_count;i++) {
+        auto pos=cgltf_find_accessor(&node.mesh->primitives[i],cgltf_attribute_type_position,0);
+        if (!pos) throw std::runtime_error("Missing collision positions");
+        for(std::size_t j=0;j<pos->count;j++) {
+            auto v=m.point(fetch(pos,j));
+            c.lo={std::min(c.lo.x,v.x),std::min(c.lo.y,v.y),std::min(c.lo.z,v.z)};
+            c.hi={std::max(c.hi.x,v.x),std::max(c.hi.y,v.y),std::max(c.hi.z,v.z)};
+        }
+    }
+    if(name.starts_with("COL_RAMP_")){
+        c.shape=Shape::Ramp;
+        switch(name.at(9)) {
+            case 'N': c.climb=-2;break;
+            case 'S': c.climb=2;break;
+            case 'E': c.climb=1;break;
+            case 'W': c.climb=-1;break;
+            default: throw std::runtime_error("Unknown ramp orientation");
+        }
+    } else if (!name.starts_with("COL_BOX_")) throw std::runtime_error("Unknown collision shape");
+    w.solids.push_back(c);
+}
+void appendMesh(Scene& target,const cgltf_node& n) {
+    const Matrix matrix(&n);
+    for (std::size_t k=0;k<n.mesh->primitives_count;++k) {
+        const auto& prim=n.mesh->primitives[k];
+        if (prim.type!=cgltf_primitive_type_triangles || !prim.material || !prim.material->name)
+            throw std::runtime_error("Each primitive needs a material and triangles");
+        auto pos=cgltf_find_accessor(&prim,cgltf_attribute_type_position,0);
+        auto norm=cgltf_find_accessor(&prim,cgltf_attribute_type_normal,0);
+        if (!pos||!norm||pos->count!=norm->count) throw std::runtime_error("Missing vertex attribute");
+        unsigned kind=0,rgb=0;
+        if (std::sscanf(prim.material->name,"m%2u_%6x",&kind,&rgb)!=2)
+            throw std::runtime_error("Material name must start with mNN_RRGGBB");
+        const auto base=static_cast<std::uint32_t>(target.vertices.size());
+        for (std::size_t i=0;i<pos->count;i++) {
+            target.vertices.push_back({matrix.point(fetch(pos,i)),matrix.normal(fetch(norm,i)),rgb,kind});
+        }
+        const std::size_t count=prim.indices?prim.indices->count:pos->count;
+        for (std::size_t i=0;i<count;i++) {
+            const auto ix=prim.indices?cgltf_accessor_read_index(prim.indices,i):i;
+            if (ix>=pos->count) throw std::runtime_error("Invalid glTF index");
+            target.indices.push_back(base+static_cast<std::uint32_t>(ix));
+        }
+    }
+}
+Asset group(std::string_view s) {
+    if (s.starts_with("CYB_")) return CyborgBody;
+    if (s.starts_with("ALI_")) return AlienBody;
+    if (s.starts_with("CELL_")) return Supply;
+    if (s.starts_with("COVER_")) return Cover;
+    if (s.starts_with("BARRIER_")) return Barrier;
+    return Station;
+}
+void cook(const fs::path& input,const fs::path& out) {
+    cgltf_options options{};cgltf_data* raw=nullptr;
+    if (cgltf_parse_file(&options,input.string().c_str(),&raw)!=cgltf_result_success)
+        throw std::runtime_error("Cannot parse Blender export "+input.string());
+    std::unique_ptr<cgltf_data,decltype(&cgltf_free)> data(raw,cgltf_free);
+    if(data->file_type!=cgltf_file_type_glb || data->buffers_count!=1 || data->buffers[0].uri)
+        throw std::runtime_error("Expected a self-contained .glb");
+    if(cgltf_load_buffers(&options,data.get(),nullptr)!=cgltf_result_success ||
+       cgltf_validate(data.get())!=cgltf_result_success)
+        throw std::runtime_error("Invalid glTF buffers");
+    World w; Scene scene;
+    std::array<std::vector<const cgltf_node*>,AssetCount> groups;
+    constexpr std::array<std::string_view,5> markers={"SPAWN_S","SPAWN_N","CELL0","CELL1","CELL2"};
+    std::array<bool,5> seen{};
+    for(std::size_t i=0;i<data->nodes_count;++i) {
+        const auto& node=data->nodes[i];
+        const std::string_view name=node.name?node.name:"";
+        if (name.starts_with("COL_")) {collectCollision(w,node,name);continue;}
+        const auto marker=std::find(markers.begin(),markers.end(),name);
+        if(marker!=markers.end()){
+            const auto index=marker-markers.begin();
+            if (seen[index]) throw std::runtime_error("Duplicate level marker");
+            seen[index]=true;
+            const auto p=Matrix(&node).point();
+            if(index<2) w.spawns[index]={p,index==0?0.f:std::numbers::pi_v<float>};
+            else w.pickups[index-2]=p;
+        } else if(node.mesh) groups[group(name)].push_back(&node);
+    }
+    for (std::size_t i=0;i<seen.size();++i) if (!seen[i])
+        throw std::runtime_error("Missing required marker "+std::string(markers[i]));
+    if(std::count_if(w.solids.begin(),w.solids.end(),[](auto& x){return x.shape==Shape::Ramp;})!=2)
+        throw std::runtime_error("Tide Station needs both stair colliders");
+    for(std::size_t g=0;g<AssetCount;g++){
+        auto& d=scene.draws[g];
+        d.first=static_cast<std::uint32_t>(scene.indices.size());
+        for(auto* node:groups[g]) appendMesh(scene,*node);
+        d.count=static_cast<std::uint32_t>(scene.indices.size())-d.first;
+    }
+    auto hash=writeContent(out,w,scene);
+    auto loaded=readWorld(out);
+    auto checked=readScene(out,loaded.fingerprint);
+    auto manifest=out;manifest.replace_extension(".json");
+    std::ofstream file(manifest);
+    file<<"{\n  \"map\": \"Tide Station\",\n  \"version\": 1,\n  \"fingerprint\": \""<<std::hex<<hash<<std::dec
+        <<"\",\n  \"colliders\": "<<w.solids.size()<<",\n  \"vertices\": "<<checked.vertices.size()
+        <<",\n  \"triangles\": "<<checked.indices.size()/3<<"\n}\n";
+    file.close();
+    if(!file) throw std::runtime_error("Unable to save content manifest");
+    std::cout<<"Tide Station / "<<w.solids.size()<<" colliders / "<<scene.indices.size()/3
+             <<" triangles / "<<std::hex<<hash<<"\n";
+}
+}
+int main(int argc,char** argv) {
+    try {
+        if(argc!=3) throw std::runtime_error("Usage: undertow_cook <input.glb> <output.utw>");
+        if(fs::path(argv[2]).extension()!=".utw") throw std::runtime_error("Output must be a .utw file");
+        cook(argv[1],argv[2]);
+        return 0;
+    } catch(const std::exception& e) {std::cerr<<"Cook failed: "<<e.what()<<'\n';return 1;}
+}

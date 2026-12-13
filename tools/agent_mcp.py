@@ -1,0 +1,88 @@
+"""Optional stdio adapter. Each connection owns a private, fixed-tick match."""
+import tempfile
+from pathlib import Path
+from threading import RLock
+from typing import Any, Literal
+
+from mcp.server.fastmcp import FastMCP, Image
+from pydantic import BaseModel, ConfigDict, Field
+from undertow import BIN, Session
+
+
+class Input(BaseModel):
+    """A single seat's controls. Omitted axes stop movement. Omitted angles preserve the view."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    forward: float | None = Field(None, ge=-1, le=1)
+    strafe: float | None = Field(None, ge=-1, le=1, description="Positive goes right")
+    yaw: float | None = Field(None, ge=-360, le=360, description="Absolute degrees, positive right")
+    pitch: float | None = Field(None, ge=-89, le=89, description="Absolute degrees, positive up")
+    buttons: list[Literal["interact", "shelter", "sprint", "jump", "crouch", "focus", "ready"]] | None = None
+    bot: bool | None = Field(None, description="Use the practice policy. Omit manual controls when true.")
+
+
+def serve(render, capture):
+    server = FastMCP("Undertow", log_level="WARNING", instructions=(
+        "Control one isolated Hunters Wake match. Observe or inspect the map, then step at 60 Hz. "
+        "State changes only when you call step or reset. Use expect to verify the outcome."))
+    lock = RLock()
+    with tempfile.TemporaryDirectory(prefix="undertow-") as folder:
+        replay = Path(folder) / "current.jsonl" if render else None
+        exe = BIN / "undertow_agent.exe" if render else None
+        with Session(record=replay, executable=exe) as sim:
+            sim.reset()
+
+            @server.tool()
+            def describe() -> dict[str, Any]:
+                """Get protocol, actions, angle conventions, time limits and a working example."""
+                with lock:
+                    return sim.request("describe")["capabilities"]
+
+            @server.tool()
+            def level() -> dict[str, Any]:
+                """Get the map ID, spawns, pickups, boxes and walkable ramps. Units are metres."""
+                with lock:
+                    r = sim.request("map")
+                    return {**r["map"], "map_id": r["map_id"], "pickups": r["state"]["pickups"]}
+
+            @server.tool()
+            def observe() -> dict[str, Any]:
+                """Inspect tick, phase, water, score, players, interactions and digest without stepping."""
+                with lock:
+                    return sim.observe()
+
+            @server.tool()
+            def reset() -> dict[str, Any]:
+                """Start the private match again at tick zero, clearing scores and cover."""
+                with lock:
+                    if sim.log:
+                        sim.log.seek(0)
+                        sim.log.truncate()
+                    return sim.reset()
+
+            @server.tool()
+            def step(ticks: int = 1, p0: Input | None = None, p1: Input | None = None) -> dict[str, Any]:
+                """Advance 1–18000 ticks. Seat 0 starts cyborg, 1 alien. Returns events and state."""
+                with lock:
+                    return sim.request("step", ticks=ticks,
+                        p0=p0.model_dump(exclude_none=True) if p0 else {},
+                        p1=p1.model_dump(exclude_none=True) if p1 else {})
+
+            @server.tool()
+            def expect(path: str, equals: Any) -> dict[str, Any]:
+                """Check a JSON pointer into state, e.g. /players/0/carrying equals true. No step."""
+                with lock:
+                    state = sim.expect(path, equals)
+                    return {"passed": True, "tick": state["tick"], "digest": state["digest"]}
+
+            if render:
+                @server.tool()
+                def screenshot(seat: Literal[0, 1] = 0, hud: bool = False) -> Image:
+                    """Render this tick in the real Vulkan client. The HUD is off by default."""
+                    with lock:
+                        png = Path(folder) / "view.png"
+                        frame = capture(png, replay=replay, seat=seat, hud=hud, width=960, height=540)
+                        if frame["tick"] != sim.observe()["tick"]:
+                            raise RuntimeError("Capture tick mismatch")
+                        return Image(data=png.read_bytes(), format="png")
+
+            server.run(transport="stdio")

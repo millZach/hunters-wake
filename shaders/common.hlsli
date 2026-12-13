@@ -1,0 +1,87 @@
+struct Frame {
+    column_major float4x4 viewProj;
+    column_major float4x4 mirrorProj;
+    column_major float4x4 sunProj;
+    column_major float4x4 invViewProj;
+    float4 eyeTime;
+    float4 screen;  // width, height, water line, reflected plane
+    float4 sun;     // point towards the sun, rain intensity
+    float4 state;   // hunt blend, role, feedback, under cover
+    float4 contact; // opponent ground position, visible
+    float4 coverA;
+    float4 coverB;
+};
+struct Instance {
+    column_major float4x4 model;
+    float4 animation; // mirror, asset, travel speed, stride
+};
+[[vk::binding(0,0)]] ConstantBuffer<Frame> f;
+[[vk::push_constant]] ConstantBuffer<Instance> item;
+[[vk::binding(1,0)]] Texture2D<float> shadowMap;
+[[vk::binding(2,0)]] Texture2D<float4> reflectionMap;
+[[vk::binding(3,0)]] Texture2D<float4> grain;
+[[vk::binding(4,0)]] Texture2D<float> letters;
+[[vk::binding(5,0)]] SamplerState wrapSampler;
+[[vk::binding(6,0)]] SamplerState clampSampler;
+[[vk::binding(7,0)]] SamplerState pointSampler;
+static const float3 cold = float3(.41,.52,.57);
+static const float3 cloud = float3(.78,.83,.85);
+static const float3 light = float3(1.0,.92,.79);
+float noise(float2 p) {
+    return grain.SampleLevel(wrapSampler,(p+.5)/256.0,0).r;
+}
+float4 grain4(float2 p) {return grain.SampleLevel(wrapSampler,(p+.5)/256.0,0);}
+float bandNoise(float2 p) {
+    float2x2 m=float2x2(1.72,1.065,-1.065,1.72);
+    float n=noise(p)*.54;
+    p=mul(m,p);n+=noise(p)*.26;
+    p=mul(m,p);n+=noise(p)*.135;
+    return n+.065*noise(mul(m,p));
+}
+float3 fogAt(float3 p,float3 color,float depth) {
+    float density=.0044+.006*exp(-max(p.y,0)*.18);
+    float mist=1-exp(-density*max(depth-8,0));
+    float bank=saturate(.5+(.6-bandNoise(float2(p.x+p.z*.77,p.y*2.3)*.064+f.eyeTime.w*.018))*2.7);
+    float ribbon=exp(-abs(p.y-12)*.16)*smoothstep(29,112,depth)*bank;
+    float high=smoothstep(97,194,depth)*(1-smoothstep(0,18,abs(p.y-46-8*bank)));
+    float3 fog=lerp(float3(.36,.458,.51),float3(.668,.72,.752),.5+.47*bank);
+    return lerp(color,fog,saturate(mist+.39*ribbon+.32*high*bank));
+}
+float visibility(float3 p,float3 n) {
+    float3 q=mul(f.sunProj,float4(p+n*.018,1)).xyz;
+    float2 uv=q.xy*.5+.5;
+    if (any(abs(q.xy)>.998) || q.z<0 || q.z>1) return 1;
+    float bias=.00048+.00094*(1-saturate(dot(n,f.sun.xyz)));
+    float2 pixel=uv*2048-.5;
+    float2 uv0=(floor(pixel)+.5)/2048;
+    float2 t=frac(pixel);
+    float4 taps=float4(shadowMap.SampleLevel(pointSampler,uv0,0),
+                       shadowMap.SampleLevel(pointSampler,uv0+float2(1./2048,0),0),
+                       shadowMap.SampleLevel(pointSampler,uv0+float2(0,1./2048),0),
+                       shadowMap.SampleLevel(pointSampler,uv0+1./2048,0));
+    float4 v=step(q.z-bias,taps);
+    return lerp(lerp(v.x,v.y,t.x),lerp(v.z,v.w,t.x),t.y);
+}
+float indoor(float3 p) {
+    float3 a=abs(p-float3(2.,1.,-2.));
+    float inside=(1-smoothstep(11.9,13.3,a.x))*(1-smoothstep(2.95,4.53,a.z))*(1-smoothstep(3.0,3.4,p.y));
+    float roof=(1-smoothstep(7,8.5,abs(p.x-.5)))*smoothstep(13.75,17.3,abs(p.z+2));
+    return max(inside,roof*(1-smoothstep(4.1,4.7,p.y)));
+}
+float3 lamps(float3 p) {
+    float3 a=abs(p-float3(2.66,2.19,-2));
+    float2 arm=a.xz-float2(7.83,4.18);
+    float sodium=1/(1+dot(arm,arm)*1.3+a.y*a.y*.6);
+    float u=abs(p.x-7.5);
+    float strip=1/(1+.46*u*u+.39*(p.y-2.47)*(p.y-2.47));
+    float under=strip*(1-smoothstep(3.8,6.5,a.z))*(1-smoothstep(2.7,3.1,p.y));
+    float hunt=f.state.x;
+    return sodium*float3(1.14,.59,.20)+under*lerp(float3(.038,.50,.40),float3(.042,.73,.60),hunt);
+}
+float3 sceneTint(float3 col,float2 uv) {
+    float2 q=uv-.5;
+    col*=1-.39*dot(q,q);
+    col=(col-.34)*1.083+.34;
+    col=lerp(col,col*float3(.89,.984,1.01),.26);
+    return saturate(col+f.state.z*float3(.042,.068,.064));
+}

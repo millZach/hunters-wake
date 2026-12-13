@@ -1,0 +1,14 @@
+{"op":"reset"}
+{"op":"step","ticks":80,"p0":{"forward":1,"yaw":10}}
+{"op":"expect","path":"/players/0/nearby","equals":[0]}
+{"op":"step","p0":{"buttons":["interact"]}}
+{"op":"expect","path":"/players/0/carrying","equals":true}
+{"op":"expect","path":"/players/0/can_place","equals":true}
+{"op":"step","p0":{"buttons":["shelter"]}}
+{"op":"expect","path":"/players/0/carrying","equals":false}
+{"op":"expect","path":"/pickups/0/owner","equals":0}
+{"op":"step","ticks":2618}
+{"op":"expect","path":"/phase","equals":"hunt"}
+{"op":"step","ticks":2400}
+{"op":"expect","path":"/water","equals":0.75}
+{"op":"expect","path":"/tick","equals":5100}

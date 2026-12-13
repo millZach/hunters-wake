@@ -1,0 +1,32 @@
+#pragma once
+#include "view.hpp"
+#include "undertow/network.hpp"
+#include <deque>
+
+namespace undertow {
+class Play {
+public:
+    Play(const World&,NetworkOptions);
+    void turn(float dx,float dy);
+    void update(float realSeconds, Input input, View&);
+    bool connected() const {return joined;}
+    const Match& confirmed() const {return state;}
+    int player() const {return seat;}
+private:
+    const World& world;
+    Peer peer;
+    Match state;
+    Hunter predicted{};
+    struct Remote {Hunter pose;float seconds;};
+    std::deque<Input> pending;
+    std::deque<Remote> remote;
+    glm::vec3 error{},lastPosition{};
+    float time{},accumulator{},yaw{},pitch{},eyeHeight{eyeStanding},blend{},feedback{},clockOffset{},stride{};
+    unsigned seq{};
+    std::uint16_t queued{};
+    int seat{};
+    bool joined{};
+    void confirm(const Snapshot&);
+    Hunter interpolate() const;
+};
+} // namespace undertow

@@ -1,0 +1,181 @@
+#include "geometry.hpp"
+
+namespace undertow {
+using namespace sim;
+
+Match newMatch(const World& w) {
+    Match m;
+    for (int i = 0; i < 2; ++i) {
+        auto& p = m.players[i];
+        p.role = i == 0 ? Role::Cyborg : Role::Alien;
+        p.feet = w.spawns[i].feet;
+        p.yaw = w.spawns[i].yaw;
+        p.grounded = true;
+    }
+    return m;
+}
+
+bool canPlace(const World& w, const Match& m, int seat, Vec3& position) {
+    if (seat < 0 || seat > 1) return false;
+    const auto& p = m.players[seat];
+    position = {p.feet.x+2.05f*std::sin(p.yaw),p.feet.y,p.feet.z-2.05f*std::cos(p.yaw)};
+    if (!p.active || !p.grounded || !p.carrying || p.deployed ||
+        (m.phase != Phase::Prepare && m.phase != Phase::Hunt)) return false;
+    const Collider box = cover(position);
+    const auto base = bounds(w);
+    if (box.lo.x < base.lo.x || box.hi.x > base.hi.x ||
+        box.lo.z < base.lo.z || box.hi.z > base.hi.z ||
+        (m.phase == Phase::Prepare && !homeSide(w,seat,position.z,coverHalf.z))) return false;
+    for (const auto& other : m.players)
+        if (other.active && overlaps(box,other.feet) &&
+            other.feet.y < box.hi.y && other.feet.y+height(other) > box.lo.y) return false;
+
+    bool supported = std::abs(position.y-base.hi.y) < eps;
+    for (const auto& b : w.solids) {
+        if (b.shape == Shape::Solid && std::abs(position.y-b.hi.y) < eps &&
+            b.lo.x <= box.lo.x && b.hi.x >= box.hi.x &&
+            b.lo.z <= box.lo.z && b.hi.z >= box.hi.z) supported = true;
+    }
+    bool clear = true;
+    eachSolid(w,m,[&](const Collider& b) {
+        if (overlaps(b,position,coverHalf.x,coverHalf.z) && b.hi.y > box.lo.y+eps &&
+            b.lo.y < box.hi.y-eps) clear = false;
+    });
+    return supported && clear && lineOfSight(w,m,eyes(p),above(position,.8f));
+}
+
+bool sim::focused(const World& w, const Match& m, const Hunter& c, const Hunter& a) {
+    const Vec3 from = eyes(c);
+    const float range = flatDistance(from,a.feet);
+    Vec3 target = a.feet;
+    target.y += std::clamp(from.y+range*std::tan(c.pitch)-a.feet.y,.35f,height(a)-.05f);
+    const float dx = target.x-from.x, dy = target.y-from.y, dz = target.z-from.z;
+    const float dot = (dx*std::sin(c.yaw)-dz*std::cos(c.yaw))*std::cos(c.pitch) +
+                      dy*std::sin(c.pitch);
+    // Aim at any point along the visible body within a four-degree half cone.
+    return dot >= .99756405f*std::sqrt(dx*dx+dy*dy+dz*dz) &&
+           lineOfSight(w,m,from,target);
+}
+
+int nearbyPickup(const World& w, const Match& m, int seat) {
+    if (seat < 0 || seat > 1 || (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt)) return -1;
+    const auto& p = m.players[seat];
+    if (!p.active || p.carrying || p.deployed) return -1;
+    float best = reach*reach;
+    int id = -1;
+    for (int i = 0; i < 3; ++i) {
+        const auto v = w.pickups[i];
+        if (m.pickupOwner[i] != -1) continue;
+        const float dx = p.feet.x-v.x, dy = p.feet.y-v.y, dz = p.feet.z-v.z;
+        const float d = dx*dx+dy*dy+dz*dz;
+        if (d <= best && lineOfSight(w,m,eyes(p),above(v,.3f))) {
+            best = d;
+            id = i;
+        }
+    }
+    return id;
+}
+
+namespace {
+void interact(const World& w, Match& m, int seat, std::uint16_t buttons) {
+    auto& p = m.players[seat];
+    if (buttons & Interact) {
+        const int id = nearbyPickup(w,m,seat);
+        if (id >= 0) {
+            m.pickupOwner[id] = static_cast<std::int8_t>(seat);
+            p.carrying = true;
+        }
+    }
+    Vec3 position;
+    if ((buttons & Shelter) && canPlace(w,m,seat,position)) {
+        p.shelter = position;
+        p.deployed = true;
+        p.carrying = false;
+    }
+}
+
+void finish(Match& m, int winner) {
+    m.winner = static_cast<std::int8_t>(winner);
+    m.phase = Phase::Result;
+    m.remaining = 0;
+    if (winner >= 0) ++m.score[winner];
+    for (auto& p : m.players) {
+        p.velocity = {};
+        p.splashing = false;
+        p.ready = false;
+    }
+}
+
+void reset(const World& w, Match& m, bool rematch) {
+    Match next = newMatch(w);
+    next.tick = m.tick;
+    if (rematch) {
+        next.round = m.round+1;
+        next.score = m.score;
+        next.phase = Phase::Prepare;
+        next.remaining = prepTicks;
+    }
+    for (int i = 0; i < 2; ++i) {
+        auto& p = next.players[i];
+        p.active = m.players[i].active;
+        p.ack = m.players[i].ack;
+        if (rematch) p.role = m.players[1-i].role;
+    }
+    m = next;
+}
+} // namespace
+
+void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
+    ++m.tick;
+    for (int i = 0; i < 2; ++i) {
+        auto& p = m.players[i];
+        if (p.active && static_cast<std::int32_t>(inputs[i].seq-p.ack) > 0)
+            p.ack = inputs[i].seq;
+    }
+    if (!m.players[0].active || !m.players[1].active) {
+        if (m.phase != Phase::Waiting) reset(w,m,false);
+        return;
+    }
+    if (m.phase == Phase::Waiting) {
+        m.phase = Phase::Prepare;
+        m.remaining = prepTicks;
+    }
+    if (m.phase == Phase::Result) {
+        for (int i = 0; i < 2; ++i)
+            if (inputs[i].buttons & Ready) m.players[i].ready = true;
+        if (m.players[0].ready && m.players[1].ready) reset(w,m,true);
+        return;
+    }
+    for (int i = 0; i < 2; ++i) predict(w,m,i,m.players[i],inputs[i]);
+    // Alternate priority on simultaneous attempts to collect the same item.
+    const int first = static_cast<int>(m.tick & 1u);
+    interact(w,m,first,inputs[first].buttons);
+    interact(w,m,1-first,inputs[1-first].buttons);
+    if (m.phase == Phase::Prepare) {
+        if (--m.remaining == 0) {
+            m.phase = Phase::Hunt;
+            m.remaining = huntTicks;
+        }
+        return;
+    }
+    const int cyborg = m.players[0].role == Role::Cyborg ? 0 : 1;
+    auto& c = m.players[cyborg];
+    const auto& a = m.players[1-cyborg];
+    if (flatDistance(c.feet,a.feet) <= 1.05f &&
+        a.feet.y < c.feet.y+height(c) && c.feet.y < a.feet.y+height(a) &&
+        lineOfSight(w,m,above(c.feet,.5f*height(c)),above(a.feet,.5f*height(a)))) {
+        finish(m,1-cyborg);
+        return;
+    }
+    const bool locked = (inputs[cyborg].buttons & Focus) && focused(w,m,c,a);
+    c.focus = locked ? std::min(1.f,c.focus+1.f/(.8f*tickRate)) : 0.f;
+    if (c.focus >= 1.f-eps) {
+        c.focus = 1.f;
+        finish(m,cyborg);
+        return;
+    }
+    --m.remaining;
+    m.water = -.25f+std::min(1.f,(huntTicks-m.remaining)/(40.f*tickRate));
+    if (m.remaining == 0) finish(m,-1);
+}
+} // namespace undertow

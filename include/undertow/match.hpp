@@ -38,6 +38,8 @@ Match newMatch(const World&);
 void step(const World&, Match&, const std::array<Input, 2>&);
 void predict(const World&, const Match&, int seat, Hunter& player, const Input&);
 bool lineOfSight(const World&, const Match&, Vec3 from, Vec3 to);
+// Nearest available supply within reach, or -1. Identical for play, HUD and agents.
+int nearbyPickup(const World&, const Match&, int seat);
 bool canPlace(const World&, const Match&, int seat, Vec3& position);
 Input practiceInput(const World&, const Match&, int seat);
 } // namespace undertow

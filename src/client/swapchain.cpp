@@ -1,0 +1,181 @@
+#include "device.hpp"
+#include <algorithm>
+#include <limits>
+#include <iostream>
+
+namespace undertow {
+void Renderer::Impl::initDescriptors() {
+    auto makeSampler=[&](VkFilter filter,VkSamplerAddressMode mode,VkSampler& dst) {
+        VkSamplerCreateInfo s{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        s.addressModeU=s.addressModeV=s.addressModeW=mode;
+        s.minFilter=s.magFilter=filter;
+        s.mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        check(vkCreateSampler(device,&s,nullptr,&dst),"Create sampler");
+    };
+    makeSampler(VK_FILTER_LINEAR,VK_SAMPLER_ADDRESS_MODE_REPEAT,repeat);
+    makeSampler(VK_FILTER_LINEAR,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,clamp);
+    makeSampler(VK_FILTER_NEAREST,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,nearest);
+    std::array<VkDescriptorSetLayoutBinding,10> bindings{};
+    bindings[0]={0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
+    for(uint32_t n=1;n<bindings.size();n++)
+        bindings[n]={n,n<5||n>=8?VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:VK_DESCRIPTOR_TYPE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
+    VkDescriptorSetLayoutCreateInfo ds{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    ds.bindingCount=static_cast<uint32_t>(bindings.size());ds.pBindings=bindings.data();
+    check(vkCreateDescriptorSetLayout(device,&ds,nullptr,&setLayout),"Create descriptor layout");
+    VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(DrawData)};
+    VkPipelineLayoutCreateInfo pc{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pc.setLayoutCount=1;pc.pSetLayouts=&setLayout;pc.pushConstantRangeCount=1;pc.pPushConstantRanges=&range;
+    check(vkCreatePipelineLayout(device,&pc,nullptr,&layout),"Pipeline layout");
+    constexpr uint32_t count=2;
+    VkDescriptorPoolSize counts[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,count},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,count*6},
+                                   {VK_DESCRIPTOR_TYPE_SAMPLER,count*3}};
+    VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    dp.maxSets=count;dp.poolSizeCount=3;dp.pPoolSizes=counts;
+    check(vkCreateDescriptorPool(device,&dp,nullptr,&descriptorPool),"Descriptor pool");
+    VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    check(vkCreatePipelineCache(device,&ci,nullptr,&cache),"Pipeline cache");
+}
+void Renderer::Impl::initSlots() {
+    for(auto& frame:slots) {
+        VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        pc.queueFamilyIndex=family;pc.flags=VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+        check(vkCreateCommandPool(device,&pc,nullptr,&frame.pool),"Frame pool");
+        VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        ca.commandPool=frame.pool;ca.commandBufferCount=1;ca.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        check(vkAllocateCommandBuffers(device,&ca,&frame.cmd),"Frame command buffer");
+        VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fc.flags=VK_FENCE_CREATE_SIGNALED_BIT;
+        check(vkCreateFence(device,&fc,nullptr,&frame.fence),"Frame fence");
+        VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        check(vkCreateSemaphore(device,&sc,nullptr,&frame.available),"Acquire semaphore");
+        VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        da.descriptorPool=descriptorPool;da.descriptorSetCount=1;da.pSetLayouts=&setLayout;
+        check(vkAllocateDescriptorSets(device,&da,&frame.descriptor),"Descriptor set");
+        frame.constants=buffer(sizeof(FrameData),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,true);
+        frame.overlay=buffer(maxUiVertices*sizeof(UiVertex),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,true);
+        frame.shadow=image(sunSize,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+    }
+}
+void Renderer::Impl::writeDescriptors(FrameSlot& slot) {
+    const VkDescriptorBufferInfo ubo{slot.constants.buffer,0,sizeof(FrameData)};
+    const VkImageView views[]={slot.shadow.view,slot.reflection.view,noise.view,atlas.view,
+                               slot.sceneColor.view,slot.depth.view};
+    const VkSampler samplers[]={repeat,clamp,nearest};
+    VkDescriptorImageInfo ii[9]{};
+    VkWriteDescriptorSet writes[10]{};
+    for(std::uint32_t i=0;i<std::size(writes);i++) {
+        auto& w=writes[i];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet=slot.descriptor;w.dstBinding=i;w.descriptorCount=1;
+        if(i==0) {w.descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;w.pBufferInfo=&ubo;}
+        else {
+            auto& desc=ii[i-1];
+            if(i<5||i>=8) {
+                w.descriptorType=VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;desc.imageView=views[i<5?i-1:i-4];
+                desc.imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            } else {w.descriptorType=VK_DESCRIPTOR_TYPE_SAMPLER;desc.sampler=samplers[i-5];}
+            w.pImageInfo=&desc;
+        }
+    }
+    vkUpdateDescriptorSets(device,uint32_t(std::size(writes)),writes,0,nullptr);
+}
+void Renderer::Impl::releaseChain() {
+    for(auto& slot:slots) {
+        destroy(slot.depth);destroy(slot.reflection);destroy(slot.mirrorDepth);destroy(slot.readback);
+        destroy(slot.sceneColor);
+    }
+    for(auto& i:images) {
+        if(i.view) vkDestroyImageView(device,i.view,nullptr);
+        if(i.ready) vkDestroySemaphore(device,i.ready,nullptr);
+    }
+    images.clear();
+    if(chain) vkDestroySwapchainKHR(device,chain,nullptr);
+    chain={};
+}
+
+bool Renderer::Impl::rebuild() {
+    int width=0,height=0;
+    SDL_GetWindowSizeInPixels(window,&width,&height);
+    if(width<=0 || height<=0 || (SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED)) return false;
+    VkSurfaceCapabilitiesKHR caps;
+    check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical,surface,&caps),"Surface capabilities");
+    size=caps.currentExtent;
+    if(size.width==UINT32_MAX){
+        size={std::clamp(uint32_t(width),caps.minImageExtent.width,caps.maxImageExtent.width),
+              std::clamp(uint32_t(height),caps.minImageExtent.height,caps.maxImageExtent.height)};
+    }
+    if(!size.width || !size.height) return false;
+    check(vkDeviceWaitIdle(device),"Refresh swapchain");
+    releaseChain();
+    std::uint32_t count=0;
+    check(vkGetPhysicalDeviceSurfaceFormatsKHR(physical,surface,&count,nullptr),"Surface formats");
+    std::vector<VkSurfaceFormatKHR> formats(count);
+    check(vkGetPhysicalDeviceSurfaceFormatsKHR(physical,surface,&count,formats.data()),"Read formats");
+    auto selected=std::find_if(formats.begin(),formats.end(),[](const auto& fmt) {
+        return (fmt.format==VK_FORMAT_B8G8R8A8_UNORM || fmt.format==VK_FORMAT_R8G8B8A8_UNORM)
+            && fmt.colorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    });
+    if(selected==formats.end()) throw std::runtime_error("The window requires an SDR 8-bit UNORM presentation mode");
+    auto prev=format; format=selected->format;
+    check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical,surface,&count,nullptr),"Present modes");
+    std::vector<VkPresentModeKHR> presentModes(count);
+    check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical,surface,&count,presentModes.data()),"Read present modes");
+    auto has=[&](VkPresentModeKHR m){return std::find(presentModes.begin(),presentModes.end(),m)!=presentModes.end();};
+    auto present=VK_PRESENT_MODE_FIFO_KHR;
+    if(!vsync) {
+        if(has(VK_PRESENT_MODE_MAILBOX_KHR)) present=VK_PRESENT_MODE_MAILBOX_KHR;
+        else if(has(VK_PRESENT_MODE_IMMEDIATE_KHR)) present=VK_PRESENT_MODE_IMMEDIATE_KHR;
+    }
+    VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    ci.surface=surface;ci.minImageCount=std::max(3u,caps.minImageCount);
+    if(caps.maxImageCount) ci.minImageCount=std::min(ci.minImageCount,caps.maxImageCount);
+    ci.imageFormat=format;ci.imageColorSpace=selected->colorSpace;ci.imageExtent=size;
+    ci.imageArrayLayers=1;ci.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if((caps.supportedUsageFlags&ci.imageUsage)!=ci.imageUsage) throw std::runtime_error("This surface cannot be captured");
+    ci.imageSharingMode=VK_SHARING_MODE_EXCLUSIVE;ci.preTransform=caps.currentTransform;
+    ci.compositeAlpha=VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;ci.presentMode=present;ci.clipped=VK_TRUE;
+    check(vkCreateSwapchainKHR(device,&ci,nullptr,&chain),"Create swapchain");
+    check(vkGetSwapchainImagesKHR(device,chain,&count,nullptr),"Swapchain size");
+    std::vector<VkImage> handles(count);
+    check(vkGetSwapchainImagesKHR(device,chain,&count,handles.data()),"Read swapchain");
+    images.resize(count);
+    for (std::size_t j=0;j<count;j++) {
+        auto& img=images[j];img.image=handles[j];img.view=imageView(img.image,format);
+        VkSemaphoreCreateInfo s{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        check(vkCreateSemaphore(device,&s,nullptr,&img.ready),"Present semaphore");
+    }
+    const VkExtent2D half{(size.width+1)/2,(size.height+1)/2};
+    for(auto& slot:slots) {
+        slot.depth=image(size,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        slot.sceneColor=image(size,format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        slot.reflection=image(half,format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        slot.mirrorDepth=image(half,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+        writeDescriptors(slot);
+    }
+    if(prev!=format || !pipes[Terrain]) makePipelines();
+    std::cout<<"Surface "<<size.width<<" x "<<size.height<<" / "<<images.size()<<" buffers, "
+             <<(present==VK_PRESENT_MODE_FIFO_KHR?"FIFO":present==VK_PRESENT_MODE_MAILBOX_KHR?"mailbox":"immediate")<<std::endl;
+    changed=false;return true;
+}
+Renderer::Impl::~Impl() {
+    if(device) {
+        vkDeviceWaitIdle(device);
+        releaseChain();
+        for(auto pipe:pipes) if(pipe) vkDestroyPipeline(device,pipe,nullptr);
+        for(auto& slot:slots) {
+            destroy(slot.constants);destroy(slot.overlay);destroy(slot.shadow);
+            if(slot.fence) vkDestroyFence(device,slot.fence,nullptr);
+            if(slot.available) vkDestroySemaphore(device,slot.available,nullptr);
+            if(slot.pool) vkDestroyCommandPool(device,slot.pool,nullptr);
+        }
+        if(immediatePool) vkDestroyCommandPool(device,immediatePool,nullptr);
+        if(cache) vkDestroyPipelineCache(device,cache,nullptr);
+        if(descriptorPool) vkDestroyDescriptorPool(device,descriptorPool,nullptr);
+        if(layout) vkDestroyPipelineLayout(device,layout,nullptr);
+        if(setLayout) vkDestroyDescriptorSetLayout(device,setLayout,nullptr);
+        for(auto s:{repeat,clamp,nearest}) if(s) vkDestroySampler(device,s,nullptr);
+        destroy(noise);destroy(atlas);destroy(vertices);destroy(indices);
+        vkDestroyDevice(device,nullptr);
+    }
+    if(surface) SDL_Vulkan_DestroySurface(instance,surface,nullptr);
+    if(instance) vkDestroyInstance(instance,nullptr);
+}
+} // namespace undertow

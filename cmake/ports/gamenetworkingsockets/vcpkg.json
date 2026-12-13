@@ -1,0 +1,14 @@
+{
+  "name": "gamenetworkingsockets",
+  "version": "1.6.1",
+  "port-version": 1,
+  "description": "Valve GameNetworkingSockets with static protobuf for Undertow",
+  "homepage": "https://github.com/ValveSoftware/GameNetworkingSockets",
+  "license": "BSD-3-Clause",
+  "dependencies": [
+    "openssl", "protobuf",
+    { "name": "vcpkg-cmake", "host": true },
+    { "name": "vcpkg-cmake-config", "host": true }
+  ],
+  "features": { "ice": { "description": "Enable ICE" } }
+}
