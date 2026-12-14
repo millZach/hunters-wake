@@ -323,7 +323,22 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             for(const auto& part:windCasters)issue(part);
         } else {
             visibility.collect(visible,frustum,v.eye,deck?frame.beacon.y:pass==Reflected?frame.screen.w:-1e9f);
-            for(auto k:visible)issue(visibility.chunks[k].indices);
+            if(pass==Sun) {
+                for(auto k:visible)issue(visibility.chunks[k].indices);
+            } else {
+                // Reuse the shadow split. Resolve solid silhouettes before
+                // paying for the many overlapping, alpha-tested leaf cards.
+                for(bool leaves : {false,true}) {
+                    if(leaves)pipeline(pass==Reflected?MirrorFoliage:Foliage);
+                    for(auto k:visible) {
+                        const auto& chunk=visibility.chunks[k];
+                        for(auto c=chunk.firstCaster;c<chunk.pastCaster;++c) {
+                            const auto& span=visibility.casters[c];
+                            if(span.moves==leaves)issue(span.draw);
+                        }
+                    }
+                }
+            }
         }
         if(report) {
             auto& samples=report->triangles[pass==Sun?0:pass==Reflected?1:2];

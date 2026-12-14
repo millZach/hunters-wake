@@ -31,7 +31,7 @@ struct Visibility {
     struct Caster { Draw draw; bool moves; };
     std::vector<Caster> casters;
     // The wide projection and static scene are fixed for the map lifetime.
-    // Only the foliage bends in the wind. Keep the colour draw order intact.
+    // Only foliage bends. Preserve triangle order within each draw class.
     void collectSun(std::vector<Draw>&,const Frustum&,bool moving) const;
     static constexpr float mediumCell=.007f, nearCell=.0031f;
     std::array<Draw,2> silhouette{},midDetail{},nearDetail{};

@@ -27,7 +27,8 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     };
     shader(0,vert,VK_SHADER_STAGE_VERTEX_BIT);
     if(frag)shader(1,frag,VK_SHADER_STAGE_FRAGMENT_BIT);
-    const bool mesh=pass==Terrain || pass==Reflected || pass==Scenery || pass==MirrorScenery || pass==Sun;
+    const bool mesh=pass==Terrain || pass==Reflected || pass==Scenery || pass==MirrorScenery ||
+                    pass==Foliage || pass==MirrorFoliage || pass==Sun;
     const bool blended=pass==Rain || pass==Hud;
     VkVertexInputBindingDescription binding{0,pass==Hud?uint32_t(sizeof(UiVertex)):uint32_t(sizeof(Vertex)),VK_VERTEX_INPUT_RATE_VERTEX};
     const VkVertexInputAttributeDescription geo[]={
@@ -97,6 +98,8 @@ void Renderer::Impl::makePipelines() {
     pipes[Terrain]=makePipeline(Terrain,"sceneVS","scenePS");
     pipes[Scenery]=makePipeline(Scenery,"sceneryVS","sceneryPS");
     pipes[MirrorScenery]=makePipeline(MirrorScenery,"sceneryVS","mirrorSceneryPS");
+    pipes[Foliage]=makePipeline(Foliage,"sceneryVS","foliagePS");
+    pipes[MirrorFoliage]=makePipeline(MirrorFoliage,"sceneryVS","mirrorFoliagePS");
     pipes[Reflected]=makePipeline(Reflected,"sceneVS","mirrorPS");
     pipes[Sky]=makePipeline(Sky,"skyVS","skyPS");
     pipes[Water]=makePipeline(Water,"waterVS","waterPS");

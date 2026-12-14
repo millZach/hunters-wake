@@ -417,15 +417,15 @@ float footShade(float3 p,float4 foot,float2 axis) {
     return (1.-contact)*(1.-ambient);
 }
 
-// Specialise at compile time. Scenery and floating equipment never need
-// skin, lashes, muscle response or the hunters' contact effects.
-float3 illuminate(Surface i, bool mirror, bool hunter) {
+// Only the wind-driven meshes test alpha. All rigid scenery can use
+// early depth tests without holes in the canopy or the underlying rocks.
+float3 greenery(Surface i, bool mirror) {
     float3 p=i.pos;
     float3 eye=f.eyeTime.xyz;
     if(mirror) eye.y=2*mirrorPlane()-eye.y;
     float3 view=normalize(eye-p);
     float depth=length(eye-p);
-    if(!hunter && (i.kind==44||i.kind==45)) {
+    if(i.kind!=32) {
         float4 leaf=frond(i.uv,i.kind);
         float crowd=bandNoise(p.xz*1.62+p.y*.53);
         float3 reflectance=toDisplay(leaf.rgb)*float3(.744,.964,.808);
@@ -435,8 +435,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         green+=float3(.097,.105,.028)*pow(saturate(dot(f.sun.xyz,-view)),3)*open;
         green*=lerp(.42,1.,smoothstep(.006,.274,p.y));
         return fogAt(p,green,depth);
-    }
-    if(!hunter && i.kind==32) {
+    } else {
         float4 sprig=needles(i.uv);
         float4 tex=reliefMap.Sample(wrapSampler,float3(i.uv,9));
         float light=.69+.24*tex.y+.18*tex.x;
@@ -445,6 +444,16 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         needlesColor+=float3(.067,.082,.035)*thin;
         return fogAt(p,needlesColor*(.69+.31*visibility(p,float3(0,1,0))),depth);
     }
+}
+
+// Specialise at compile time. Scenery and floating equipment never need
+// skin, lashes, muscle response or the hunters' contact effects.
+float3 illuminate(Surface i, bool mirror, bool hunter) {
+    float3 p=i.pos;
+    float3 eye=f.eyeTime.xyz;
+    if(mirror) eye.y=2*mirrorPlane()-eye.y;
+    float3 view=normalize(eye-p);
+    float depth=length(eye-p);
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
     if(hunter && (i.kind==55||i.kind==56)) {
@@ -1421,6 +1430,14 @@ float4 mirrorSceneryPS(Surface i):SV_Target {
     clip(i.pos.y-mirrorPlane()-.012);
     return float4(toLinear(illuminate(i,true,false)),1);
 }
+float4 mirrorFoliagePS(Surface i):SV_Target {
+    clip(i.pos.y-mirrorPlane()-.012);
+    return float4(toLinear(greenery(i,true)),1);
+}
+float4 foliagePS(Surface i):SV_Target {
+    return float4(toLinear(sceneTint(greenery(i,false),i.h.xy/f.screen.xy)),1.);
+}
+[earlydepthstencil]
 float4 sceneryPS(Surface i):SV_Target {
     float3 light=illuminate(i,false,false);
     return float4(toLinear(sceneTint(light,i.h.xy/f.screen.xy)),1.);
