@@ -182,6 +182,13 @@ float4 waterPS(Water i):SV_Target {
     float contact=saturate(1.-gap*4.7);
     // Wave energy against the same submerged edge from every angle.
     float edgeDistance=shoreDistance(q);
+    // Reconstruct vertical separation from unwarped linear depth. At the
+    // first few millimetres of flooding the slab still shows through the
+    // wetting front. A piling or an ankle can make foam at the same depth.
+    float film=gap*abs(f.eyeTime.y-p.y)*i.h.w;
+    float upright=1.-smoothstep(.036,.216,edgeDistance);
+    float wetEdge=smoothstep(.0004,.021+.007*small.g+.019*swell.g,film);
+    float sideWash=max(upright,smoothstep(.033,.142,film));
     float3 color=lerp(water,refl,saturate(fres+.131-.117*contact));
     float shine=pow(saturate(dot(normalize(f.sun.xyz+V),N)),134);
     float scatter=pow(saturate(.68*small.g+.32*chop.w),9.);
@@ -198,9 +205,16 @@ float4 waterPS(Water i):SV_Target {
     float swellHeight=.55*swell.w+.32*waves.r+.13*chop.g;
     float surge=exp(-edgeDistance*(13.1-9.4*swellHeight));
     float breaker=surge*smoothstep(.194,.67,swellHeight)*(.83+1.42*crest)*(1.-.59*sheltered);
-    float wavePhase=sin(dot(q,float2(.53,.83))+.95*time)*.62+sin(dot(q,float2(-1.4,.41))-1.58*time)*.38;
-    float swellCap=smoothstep(.53,1.04,wavePhase*.65+swell.w*.36+waves.w*.21);
-    float caps=exposed*(.4*pow(saturate(crest*1.26-.23),4)+2.47*swellCap);
+    // Stretch broken whitecaps along the travelling crests, breaking
+    // them on the cross swell. A wind-torn streak survives at a distance.
+    float along=dot(q,float2(.53,.83))+.95*time;
+    float across=dot(q,float2(-.83,.53));
+    float4 bank=grain4(float2(along*.69,across*.202)-time*float2(.02,.089));
+    float crossSea=sin(dot(q,float2(-1.4,.41))-1.58*time);
+    float front=along+.281*crossSea+.74*(bank.b-.5)+.17*(swell.r-.5);
+    float lip=saturate(1.-abs(cos(front))*(3.65-1.98*bank.y))*smoothstep(.52,.92,sin(front));
+    float wind=smoothstep(.291,.72,.654*bank.r+.322*swell.g+.134*crossSea);
+    float caps=exposed*(1.29*lip*wind+.17*pow(saturate(crest*1.26-.23),4));
     // Small bright raindrop crowns sit on the surface. Roof run-off
     // gathers along the two shelter lips and the landing above the channel.
     float beam=abs(q.y+2.);
@@ -218,13 +232,13 @@ float4 waterPS(Water i):SV_Target {
         legs+=legWash(q,f.localPosition,f.localFlow,f.soles[2],-f.footAxis.zw)+
               legWash(q,f.localPosition,f.localFlow,f.soles[3], f.footAxis.zw);
     }
-    float agitation=1.43*breaker+.37*contact+1.29*disturbance.z+legs+caps*1.69+.37*drain;
+    float agitation=1.43*breaker+.24*contact*sideWash+1.29*disturbance.z+legs+caps+.37*drain;
     // The thin wet edge clings to a solid surface. Outside that film
     // broken strands of foam stretch across the wake and dissolve in eddies.
     float edge=exp(-gap*28.)*smoothstep(.22,.71,.54*cells.g+.46*flecks.a);
     float lace=1.-smoothstep(.033,.165,abs(.296*waves.b+.41*cells.r+.294*flecks.a-.538));
     float breakerFilm=(.68*breaker+.49*legs+.38*disturbance.z)*lace;
-    float foam=saturate(agitation*(bubbles*1.08+.066*cells.a)+.46*edge+.595*breakerFilm);
+    float foam=saturate(agitation*(bubbles*1.08+.066*cells.a)+.43*edge*sideWash+.595*breakerFilm);
     color*=1.-.16*exp(-gap*13.)-.19*surge;
     float3 foamColor=lerp(float3(.38,.498,.507),float3(.791,.839,.823),shade*.83+.17);
     color=lerp(color,foamColor*(1.-.33*sheltered),foam);
@@ -232,5 +246,13 @@ float4 waterPS(Water i):SV_Target {
         float r=length(p.xz-f.contact.xz);
         color*=1-.37*exp(-3.5*r)*(1.-.81*foam);
     }
-    return float4(toLinear(sceneTint(fogAt(p,color,dist),uv)),1);
+    float3 shaded=toLinear(sceneTint(fogAt(p,color,dist),uv));
+    // The captured opaque pass has already received fog and exposure.
+    // Return exactly that sample where the film meets the solid, including
+    // the straight segments of the displaced water grid.
+    [branch]if(wetEdge<1.) {
+        float3 dry=bedColor.Load(int3(i.h.xy,0)).rgb;
+        shaded=lerp(dry,shaded,max(wetEdge,.91*upright));
+    }
+    return float4(shaded,1);
 }
