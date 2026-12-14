@@ -26,6 +26,9 @@ inline constexpr float radius = .32f, standing = 1.8f, low = 1.18f;
 inline constexpr float eps = .0001f, stepHeight = .19f;
 inline constexpr Vec3 coverHalf{1.2f, .825f, .375f};
 inline constexpr float reach = 1.85f;
+inline bool dodgeInput(const Input& input) {
+    return (input.buttons&Sprint) && std::abs(input.strafe)>.82f && std::abs(input.forward)<.46f;
+}
 inline float height(const Hunter& p) { return p.crouched ? low : standing; }
 inline Vec3 above(Vec3 v, float h) { v.y += h; return v; }
 inline Vec3 eyes(const Hunter& p) { return above(bodyOrigin(p), p.crouched ? eyeLow : eyeStanding); }

@@ -234,7 +234,7 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
         p.jumpWindow=p.groundWindow=0;
         if(climb(w,m,seat,p))return;
     }
-    const bool dodge=(input.buttons&Sprint)&&std::abs(input.strafe)>.82f&&std::abs(input.forward)<.46f;
+    const bool dodge=dodgeInput(input);
     if(m.phase==Phase::Hunt && p.role==Role::Cyborg && p.grounded && !p.crouched &&
        !p.burst && !p.aiming && dodge && !p.sideHeld)p.burst=sidestepCycle;
     p.sideHeld=dodge;

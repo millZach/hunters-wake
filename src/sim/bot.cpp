@@ -423,6 +423,10 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             cmd.forward=1;cmd.strafe=0;cmd.yaw=faceLedge;cmd.buttons&=Jump;
             what="vault approach";
         }
+        // Turning towards a waypoint can briefly turn a sprint into a
+        // sideways sprint. Reserve the one-shot step for a chosen escape.
+        if(m.phase==Phase::Hunt && p.role==Role::Cyborg && !dodgeSide && !p.burst && dodgeInput(cmd))
+            cmd.buttons&=~Sprint;
         intent=what;previous=cmd;return cmd;
     };
     if(m.phase==Phase::Result) {cmd.buttons=Ready;return done("ready");}
@@ -640,9 +644,17 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         concealUntil=lureUntil=0;
         return done("break track");
     }
-    if(!sees && p.grounded && hasLure(p) && !p.escape && !beaconActive(m)) {
-        const auto wait=(stalking?7:ambush?5:3)*tickRate+int(key%121);
-        if(elapsed>=unsigned(wait) && (!stimulus || m.tick-stimulus>41)) {
+    if(!sees && p.grounded && hasLure(p) && !p.escape && !beaconActive(m) && !warned) {
+        // Lose contact before laying a false trail. An unheard and unseen
+        // opponent cannot influence this choice. If the lanes stay quiet,
+        // bait the crossing instead of leaving footsteps at the spawn.
+        const auto age=m.tick-stimulus;
+        const float gap=flatDistance(memory,p.feet);
+        const bool closeTrail=stimulus && age<(heard?153u:262u) && gap>4.f && gap<16.5f &&
+            (heard?m.tick>=notice:age>17);
+        const unsigned wait=(stalking?11u:ambush?9u:7u)*tickRate+key%121;
+        const bool crossingQuiet=!stimulus && elapsed>wait && std::abs(p.feet.z-w.divideZ)<4.3f;
+        if(closeTrail || crossingQuiet) {
             cmd.buttons=Shelter;
             return done("lure");
         }
@@ -757,8 +769,8 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
                 // Do not drop a nearly complete track just to dodge. When a
                 // rush can land first, check an entire stride and pass to one
                 // side rather than backing up against cover.
-                if(!rookie && !p.burst && !p.sideHeld && !p.crouched && !p.focus &&
-                   range<(veteran?1.97f:1.76f) && speed>2.f && recovering(other) && !veiled(other)) {
+                if(!rookie && !p.burst && !p.sideHeld && !p.crouched && p.focus<.52f &&
+                   range<2.52f && recovering(other)) {
                     const float side=sim::math::sin(p.yaw)*other.velocity.z+sim::math::cos(p.yaw)*other.velocity.x;
                     const float bias=std::abs(side)>.36f?(side<0?1.f:-1.f):(key&128?1.f:-1.f);
                     for(float s:{bias,-bias}) {

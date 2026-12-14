@@ -495,6 +495,16 @@ void practiceSignals() {
         m.remaining-=8*tickRate;
         PracticePilot pilot;
         pilot.reset(13,{Tactic::Ambush,Difficulty::Standard});
+        m.tick=prepTicks+8*tickRate;
+        check(!(pilot.sample(w,m,1).buttons&Shelter),"spent a lure at an empty spawn");
+        // Heard a runner behind us. A delayed reaction to a coarse sound
+        // cell can justify a lure even after the runner goes silent.
+        auto& runner=m.players[0];
+        runner.feet={-11,0,-19};runner.grounded=true;runner.velocity={5.2f,0,0};
+        ++m.tick;
+        check(!(pilot.sample(w,m,1).buttons&Shelter),"instant lure on first sound");
+        runner.velocity={};
+        m.tick+=18;
         for(int i=0;i<=192;++i) {
             auto in=pilot.sample(w,m,1);
             step(w,m,{Input{},in});
@@ -503,6 +513,33 @@ void practiceSignals() {
         }
         check(std::hypot(p.lureOrigin.x-p.feet.x,p.lureOrigin.z-p.feet.z)>4.f,
               "pilot waited on its own lure");
+    }
+    {
+        // Ordinary navigation used to spend the dodge simply by turning
+        // through a right angle. Protect the step until the pulse closes.
+        auto m=live(w);
+        PracticePilot pilot;
+        pilot.reset(4,{Tactic::Rush,Difficulty::Standard});
+        auto& k=m.players[0];
+        auto& a=m.players[1];
+        k.yaw=pi*.5f;k.grounded=true;
+        m.tick=prepTicks;
+        for(int t=0;t<100;++t) {
+            auto in=pilot.sample(w,m,0);
+            step(w,m,{in,Input{}});
+            check(!k.burst,"navigation spent the dodge");
+        }
+        k.feet={-3.f,0,15.f};k.yaw=0;k.velocity={};k.sideHeld=k.crouched=false;
+        a.feet={-3.f,0,12.71f};a.pulse=veilCycle;
+        for(int t=0;t<40;++t) {
+            auto in=pilot.sample(w,m,0);
+            if((in.buttons&Sprint)&&std::abs(in.strafe)>.82f&&std::abs(in.forward)<.46f) {
+                step(w,m,{in,Input{}});
+                break;
+            }
+            ++m.tick;
+        }
+        check(sidestepping(k),"ignored the approaching pulse");
     }
     // Either of two silent rivals can track from behind. The warning
     // conveys that someone is tracking, never their bearing or progress.
