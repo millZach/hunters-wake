@@ -22,7 +22,7 @@ def measure(opts):
     args = [BIN / "HuntersWake.exe", "--join", "--port", str(opts.port),
             "--fps", str(opts.fps), "--frames", str(frames)]
     if opts.render:
-        args += ["--metrics", "--bot", "--silent", "--hidden", "--no-vsync",
+        args += ["--metrics", "--bot", "--silent", "--hidden",
                  "--width", str(opts.width), "--height", str(opts.height)]
     else:
         args.append("--probe")
@@ -54,8 +54,14 @@ def measure(opts):
                 time.sleep(.016)
             if host.poll() is not None or not logs[0].tell():
                 raise RuntimeError(read_log(0).strip() or "Server did not start")
-            for _ in range(2 if opts.duel else 1):
-                start(args)
+            if opts.render and opts.duel:
+                # As in local split play, wait for both seats before counting
+                # frames. A cold Vulkan start can outlast a short trial.
+                for side in ("left", "right"):
+                    start([*args, "--side", side])
+            else:
+                for _ in range(2 if opts.duel else 1):
+                    start(args)
             deadline = time.monotonic() + opts.seconds*1.4 + 30
             waiting = set(range(1, len(children)))
             while waiting:
@@ -83,12 +89,15 @@ def measure(opts):
                 child.wait()
     reports.sort(key=lambda r: r["seat"])
     if [r["seat"] for r in reports] != list(range(len(reports))):
-        raise RuntimeError("Unexpected seat assignment")
+        seats = [(r["seat"], r["first_tick"], r["last_tick"]) for r in reports]
+        raise RuntimeError(f"Unexpected client seats and tick ranges {seats}")
     result = dict(mode=reports[0]["mode"], requested_seconds=opts.seconds, simulated_loss=opts.impaired,
                   dimensions=[opts.width, opts.height] if opts.render else None, clients=reports)
     if opts.duel:
         first_exit = min(r["last_tick"] for r in reports)
         result["overlap_ticks"] = max(0, first_exit - max(r["first_tick"] for r in reports))
+        if not result["overlap_ticks"]:
+            raise RuntimeError("The clients never shared a playable tick")
         # Keep the raw counter. A faster peer can leave normally while the
         # later one is still collecting its final few frames.
         for r in reports:

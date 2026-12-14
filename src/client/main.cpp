@@ -173,7 +173,7 @@ int run(const Options& opt) {
     float smooth=.01667f;
     fs::path screenshot;
     while(running) {
-        auto now=Clock::now();
+        const auto now=Clock::now();
         const float delta=std::chrono::duration<float>(now-last).count();last=now;
         const bool measure=frame>5 && delta>.0001 && intervals.size()<100000;
         if(opt.metrics)metrics.startFrame(now,next,measure);
@@ -285,10 +285,8 @@ int run(const Options& opt) {
         if(opt.frames && Clock::now()-start>std::chrono::seconds(opt.frames/10+20))
             throw std::runtime_error("Capture exceeded its frame timeout");
         const int cap=(!focused&&!opt.hidden&&!inspect&&!view.pad&&opt.audioDevice<0)?std::min(30,opt.fps):opt.fps;
-        next+=std::chrono::nanoseconds(1000000000ll/cap);
-        now=Clock::now();
-        if(next>now)wait.until(next);
-        else if(next+60ms<now)next=now;
+        next=FrameWait::nextDeadline(next,now,cap);
+        wait.until(next);
     }
     renderer.finishCaptures();
     if(opt.metrics && (game || opt.motion)) {
@@ -297,7 +295,7 @@ int run(const Options& opt) {
     }
     if(!intervals.empty()){
         std::sort(intervals.begin(),intervals.end());
-        std::cout<<"Frame intervals (ms) / n "<<intervals.size()<<" / median "<<intervals[intervals.size()/2]
+        std::cout<<"Frame intervals (ms) / n "<<intervals.size()<<" / median "<<Telemetry::median(intervals)
                  <<" / p99 "<<intervals[std::size_t(std::ceil(.99*intervals.size()))-1]<<" / max "<<intervals.back()<<std::endl;
     }
     if(game&&opt.hidden&&!view.connected)throw std::runtime_error("No authoritative snapshot received");

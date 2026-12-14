@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "telemetry.hpp"
 #include <algorithm>
 #include <limits>
 #include <iostream>
@@ -131,11 +132,11 @@ bool Renderer::Impl::rebuildSurface() {
     std::vector<VkPresentModeKHR> presentModes(count);
     check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical,surface,&count,presentModes.data()),"Read present modes");
     auto has=[&](VkPresentModeKHR m){return std::find(presentModes.begin(),presentModes.end(),m)!=presentModes.end();};
+    // Keep only the latest waiting frame when the display supports it.
+    // FIFO remains the tear-free fallback. Immediate requires explicit opt-in.
     auto present=VK_PRESENT_MODE_FIFO_KHR;
-    if(!vsync) {
-        if(has(VK_PRESENT_MODE_MAILBOX_KHR)) present=VK_PRESENT_MODE_MAILBOX_KHR;
-        else if(has(VK_PRESENT_MODE_IMMEDIATE_KHR)) present=VK_PRESENT_MODE_IMMEDIATE_KHR;
-    }
+    if(!vsync && has(VK_PRESENT_MODE_IMMEDIATE_KHR))present=VK_PRESENT_MODE_IMMEDIATE_KHR;
+    else if(has(VK_PRESENT_MODE_MAILBOX_KHR))present=VK_PRESENT_MODE_MAILBOX_KHR;
     VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     ci.surface=surface;ci.minImageCount=std::max(3u,caps.minImageCount);
     if(caps.maxImageCount) ci.minImageCount=std::min(ci.minImageCount,caps.maxImageCount);
@@ -154,8 +155,10 @@ bool Renderer::Impl::rebuildSurface() {
         VkSemaphoreCreateInfo s{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         check(vkCreateSemaphore(device,&s,nullptr,&img.ready),"Present semaphore");
     }
-    std::cout<<"Surface "<<size.width<<" x "<<size.height<<" / "<<images.size()<<" buffers, "
-             <<(present==VK_PRESENT_MODE_FIFO_KHR?"FIFO":present==VK_PRESENT_MODE_MAILBOX_KHR?"mailbox":"immediate")<<std::endl;
+    const char* name=present==VK_PRESENT_MODE_FIFO_KHR?"FIFO":
+                     present==VK_PRESENT_MODE_MAILBOX_KHR?"mailbox":"immediate";
+    if(report)report->presentMode=name;
+    std::cout<<"Surface "<<size.width<<" x "<<size.height<<" / "<<images.size()<<" buffers, "<<name<<std::endl;
     return true;
 }
 #endif

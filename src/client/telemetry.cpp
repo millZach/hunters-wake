@@ -22,7 +22,7 @@ Json distribution(std::vector<float> samples) {
     if(samples.empty())return nullptr;
     std::sort(samples.begin(),samples.end());
     const auto at=[&](double f){return samples[std::size_t(std::ceil(f*samples.size()))-1];};
-    return {{"n",samples.size()},{"median",at(.5)},{"p95",at(.95)},{"p99",at(.99)},
+    return {{"n",samples.size()},{"median",Telemetry::median(samples)},{"p95",at(.95)},{"p99",at(.99)},
             {"p999",at(.999)},{"max",samples.back()}};
 }
 }
@@ -59,6 +59,7 @@ void Telemetry::print(bool rendering,int cap) const {
     if(!replay)out["discontinuities"]=Json::array();
     for(const auto& s:discontinuities)out["discontinuities"].push_back(explain(s));
     if(rendering) {
+        out["present_mode"]=presentMode;
         constexpr const char* names[]={"total","shadow","reflection","opaque","water_rain","resolve_overlay"};
         for(std::size_t i=0;i<gpu.size();++i)out["gpu_ms"][names[i]]=distribution(gpu[i]);
         for(std::size_t i=0;i<triangles.size();++i)out["triangles"][names[i+1]]=distribution(triangles[i]);

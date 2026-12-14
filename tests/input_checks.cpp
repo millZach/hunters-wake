@@ -1,5 +1,7 @@
 #include "controls.hpp"
 #include "tick_buttons.hpp"
+#include "frame_wait.hpp"
+#include "telemetry.hpp"
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -10,6 +12,21 @@ namespace {
 void require(bool ok,const char* reason) { if(!ok)throw std::runtime_error(reason); }
 }
 int main() try {
+    require(Telemetry::median(std::array{2.f,3.f,5.f,12.f})==4.f &&
+            Telemetry::median(std::array{2.f,3.f,5.f})==3.f,"Incorrect median frame time");
+    using namespace std::chrono;
+    for(int hz:{30,60,120,144,240,360}) {
+        const steady_clock::time_point origin{};
+        const auto period=duration_cast<steady_clock::duration>(nanoseconds(1'000'000'000ll/hz));
+        const auto onTime=FrameWait::nextDeadline(origin,origin+period/40,hz);
+        require(onTime==origin+period,"A small scheduler error shifted the cadence");
+        const auto late=origin+milliseconds(39);
+        const auto recovery=FrameWait::nextDeadline(origin,late,hz);
+        require(recovery>=late+period*19/20 && recovery<=late+period,
+                "A slow frame caused a burst or an extra interval");
+        require(FrameWait::nextDeadline(recovery,recovery,hz)==recovery+period,
+                "Frame rate did not settle after a missed deadline");
+    }
     TickButtons ticks;
     ticks.sample(0,true,true);
     ticks.sample(Sprint|Jump,false,true);

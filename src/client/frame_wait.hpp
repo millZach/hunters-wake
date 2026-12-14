@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <chrono>
 #include <thread>
 #ifdef _WIN32
@@ -25,6 +26,14 @@ public:
 #ifdef _WIN32
         if(timer)CloseHandle(timer);
 #endif
+    }
+    // Keep the absolute cadence through small wake-up errors, but never
+    // chase a missed deadline with a burst of very short frames. The match
+    // advances by elapsed time independently of this presentation limit.
+    static Clock::time_point nextDeadline(Clock::time_point scheduled,Clock::time_point start,int hz) {
+        const auto period=std::chrono::duration_cast<Clock::duration>(
+            std::chrono::nanoseconds(1'000'000'000ll/hz));
+        return std::max(scheduled,start-period/20)+period;
     }
     void until(Clock::time_point target) {
         using namespace std::chrono;

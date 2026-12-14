@@ -248,7 +248,7 @@ def pace(args):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
         image = Path(tmp) / "last.png"
-        query = [*render, "--motion", "--metrics", "--no-vsync",
+        query = [*render, "--motion", "--metrics",
                  "--replay", args.replay, "--seat", str(args.seat), "--from-tick", str(args.from_tick),
                  "--frames", str(args.frames), "--fps", str(args.fps), "--capture", image,
                  "--width", str(args.width), "--height", str(args.height), "--camera", args.camera]

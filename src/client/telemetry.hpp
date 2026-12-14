@@ -11,6 +11,7 @@ namespace undertow {
 struct Telemetry {
     int seat{-1};
     bool replay{};
+    std::string_view presentMode{"offscreen"};
     float water{};
     std::array<std::vector<float>,6> gpu;
     std::array<std::vector<float>,3> triangles;
@@ -24,6 +25,11 @@ struct Telemetry {
     std::vector<Frame> frames;
     Clock::time_point start{},finished{};
     Frame pending{};
+    // Precondition: sorted, nonempty. Keep the human and JSON readings
+    // identical even for an even number of measured intervals.
+    static float median(std::span<const float> sorted) {
+        return .5f*(sorted[(sorted.size()-1)/2]+sorted[sorted.size()/2]);
+    }
     void startFrame(Clock::time_point now,Clock::time_point deadline,bool measure);
     std::uint32_t firstTick{},lastTick{},round{},snapshots{},releaseCount{},resultCount{};
     std::uint32_t interpolatedGaps{},worstGap{},recalls{},hardCorrections{},disconnects{};

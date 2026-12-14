@@ -483,8 +483,7 @@ int inspectOffscreen(const Options& opt,const World& world) {
         inspection.prepare(view,frame,screenshot);
         if(!renderer.present(view,screenshot))throw std::runtime_error("Offscreen frame unavailable");
         if(opt.motion && frame+1<opt.frames) {
-            next+=std::chrono::nanoseconds(1000000000ll/opt.fps);
-            if(next+std::chrono::milliseconds(60)<now)next=now;
+            next=FrameWait::nextDeadline(next,now,opt.fps);
             wait.until(next);
         }
     }
