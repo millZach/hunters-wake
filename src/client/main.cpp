@@ -166,7 +166,7 @@ int run(const Options& opt) {
     }
     view.hud=opt.hud;view.debug=opt.stats;
     bool running=true,first=true,fullscreen=false;
-    bool captureMouse=false,focused=bool(SDL_GetWindowFlags(win)&SDL_WINDOW_INPUT_FOCUS);
+    bool captureMouse=false,acquiring=false,focused=bool(SDL_GetWindowFlags(win)&SDL_WINDOW_INPUT_FOCUS);
     auto lock=[&](bool enable) {
         captureMouse=enable&&focused&&!opt.hidden&&!inspect&&!opt.pilot;
         SDL_SetWindowRelativeMouseMode(win,captureMouse);
@@ -192,23 +192,27 @@ int run(const Options& opt) {
         inspection.begin(view,frame);
         view.frameMs=smooth*1000;view.avgHz=1.f/std::max(smooth,.0001f);
         Input input{};
-        bool click=false,trigger=false;
+        bool click=false,pulseClick=false,trigger=false,pulseTrigger=false;
         SDL_Event event;
         while(SDL_PollEvent(&event)) {
             switch(event.type) {
             case SDL_EVENT_QUIT:case SDL_EVENT_WINDOW_CLOSE_REQUESTED: running=false;break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:case SDL_EVENT_WINDOW_RESTORED:renderer.resize();break;
-            case SDL_EVENT_WINDOW_FOCUS_LOST: focused=false;click=false;lock(false);break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST: focused=false;click=pulseClick=acquiring=false;lock(false);break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused=true;if(first&&opt.side.empty())lock(true);first=false;break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 padPreferred=false;
                 if(event.button.button==SDL_BUTTON_LEFT) {
-                    if(!captureMouse)lock(true);
+                    if(!captureMouse){lock(true);acquiring=true;}
                     else if(!view.help)click=true;
-                }
+                } else if(event.button.button==SDL_BUTTON_RIGHT && captureMouse && !view.help)pulseClick=true;
+                break;
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                if(event.button.button==SDL_BUTTON_LEFT)acquiring=false;
                 break;
             case SDL_EVENT_GAMEPAD_AXIS_MOTION:
                 if(controller.triggerPress(event.gaxis)&&!view.help)trigger=true;
+                if(controller.triggerPress(event.gaxis,true)&&!view.help)pulseTrigger=true;
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 if(captureMouse && (event.motion.xrel || event.motion.yrel))padPreferred=false;
@@ -242,9 +246,10 @@ int run(const Options& opt) {
         if(!running)break;
         if(game){
             const auto keys=SDL_GetKeyboardState(nullptr);
+            const auto mouse=captureMouse?SDL_GetMouseState(nullptr,nullptr):0;
             if(focused&&!view.help) {
                 settings.held(keys,input);
-                if(captureMouse&&(SDL_GetMouseState(nullptr,nullptr)&SDL_BUTTON_LMASK))input.buttons|=Focus;
+                if(!acquiring && (mouse&SDL_BUTTON_LMASK))input.buttons|=Focus;
             }
             const auto pad=controller.read(delta,view.help);
             const bool available=controller.connected() && (focused||!opt.side.empty());
@@ -264,9 +269,11 @@ int run(const Options& opt) {
                     game->turn(pad.lookX*view.sensitivity,pad.lookY*view.sensitivity*(view.invert?-1.f:1.f));
                 }
             }
+            const bool pulsePressed=!opt.pilot && ((pulseClick&&captureMouse)||(pulseTrigger&&available));
             if(view.help)input={};
-            if(opt.pilot)pilotInput(*game,pilot,world,view,input);
-            const bool pulsePressed=!opt.pilot&&((click&&captureMouse)||(trigger&&available));
+            else if(opt.pilot)pilotInput(*game,pilot,world,view,input);
+            else huntControls(input,view.match.players[view.seat].role,(click&&captureMouse)||(trigger&&available),
+                              (mouse&SDL_BUTTON_RMASK)||(available&&pad.secondary));
             game->update(delta,input,view,pulsePressed);
             advanceStride(view,rigs,world,std::clamp(delta,.0f,.125f));
             const int title=int(view.match.players[view.seat].role)+2*int(view.pad);

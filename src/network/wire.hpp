@@ -9,22 +9,23 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x0b575455; // UTW, revision 11
+constexpr std::uint32_t protocol = 0x0c575455; // UTW, revision 12
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
-constexpr std::array<std::uint16_t,5> pulse{Jump,Interact,Shelter,Ready,Focus};
+constexpr std::array<std::uint16_t,6> pulse{Jump,Interact,Shelter,Ready,Strike,Focus};
 using Presses=std::array<std::uint32_t,pulse.size()>;
-constexpr std::uint16_t held = Sprint|Crouch|Focus;
+constexpr std::uint16_t held = Sprint|Crouch|Focus|Strike;
 struct Command {
     Input input;
     // Every newer sample also covers short presses missing from the stream.
     Presses presses{};
-    // Focus is continuous for Kestrel. Only Mantle can recover a missing
-    // rising edge as a single pulse, without adding time to a focus track.
+    // Recover brief strike and pulse taps for Mantle. Never prolong
+    // Kestrel's continuous track by reconstructing a released focus.
     std::uint16_t missed(const Presses& processed,Role role) const {
         std::uint16_t result{};
         for(std::size_t i=0;i<pulse.size();++i)
-            if(processed[i]!=presses[i] && (pulse[i]!=Focus || role==Role::Alien))result|=pulse[i];
+            if(processed[i]!=presses[i] && (role==Role::Alien || !(pulse[i]&(Focus|Strike))))
+                result|=pulse[i];
         return result;
     }
 };

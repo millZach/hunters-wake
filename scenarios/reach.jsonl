@@ -5,7 +5,7 @@
 {"op":"step","ticks":210,"p0":{"forward":1,"buttons":["sprint"]},"p1":{"forward":1,"buttons":["sprint"]}}
 {"op":"step","ticks":1148}
 {"op":"expect","path":"/phase","equals":"hunt"}
-{"op":"step","ticks":9,"p0":{"yaw":-56},"p1":{"yaw":124}}
+{"op":"step","ticks":9,"p0":{"yaw":-56},"p1":{"yaw":124,"buttons":["strike"]}}
 {"op":"expect","path":"/players/1/reach_ticks","equals":9}
 {"op":"expect","path":"/players/1/tag_available","equals":true}
 {"op":"expect","path":"/players/1/can_reach","equals":true}
@@ -14,7 +14,7 @@
 {"op":"expect","path":"/players/1/reach_ticks","equals":0}
 {"op":"expect","path":"/players/1/can_reach","equals":false}
 {"op":"expect","path":"/players/1/can_tag","equals":false}
-{"op":"step","ticks":12,"p0":{"yaw":-56},"p1":{"yaw":124,"forward":1}}
+{"op":"step","ticks":12,"p0":{"yaw":-56},"p1":{"yaw":124,"forward":1,"buttons":["strike"]}}
 {"op":"expect","path":"/players/1/reach_ticks","equals":12}
 {"op":"expect","path":"/players/1/can_tag","equals":true}
 {"op":"expect","path":"/players/0/can_tag","equals":false}

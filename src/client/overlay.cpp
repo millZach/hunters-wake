@@ -166,8 +166,8 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                 row(v.pad?"Hold RT to track your rival.":"Hold left mouse to track your rival.",0,102,19,white);
                 row("Stay on target for 1.15 seconds. Cover breaks the track.",0,130,16,white);
             } else {
-                row(v.pad?"Face your rival and close in. RT pulses.":"Face your rival and close in. Click to pulse.",0,102,19,white);
-                row("Pulse breaks tracking but delays your automatic reach.",0,130,16,white);
+                row(v.pad?"RT to strike. LT to pulse.":"Left click to strike. Right click to pulse.",0,102,19,white);
+                row("Face your rival up close. Pulse breaks tracking and delays a strike.",0,130,16,white);
             }
             line({left,top+158*u},{left+52*u,top+158*u},color,2*u);
             const auto movement=v.pad?"Left stick":v.keys[0]+" "+v.keys[2]+" "+v.keys[1]+" "+v.keys[3];

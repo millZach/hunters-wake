@@ -47,7 +47,8 @@ void Play::advance(const Input& input) {
     forecastRival(world,projected,1-seat,rival,fade);
     if(rival.pulse)--rival.pulse;
     if(rival.escape)--rival.escape;
-    if(predicted.role==Role::Alien && advanceReach(world,projected,predicted,rival) && rival.deployed)
+    if(predicted.role==Role::Alien && advanceReach(world,projected,predicted,rival,(input.buttons&Strike)!=0) &&
+       rival.deployed)
         rival.active=false;
 }
 void Play::confirm(const Snapshot& snap) {

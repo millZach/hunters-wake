@@ -28,11 +28,13 @@ Controller::Controller(int controller):index(controller) {
     if(index>=0 && !SDL_InitSubSystem(SDL_INIT_GAMEPAD))index=-1;
 }
 Controller::~Controller() { if(pad) SDL_CloseGamepad(pad); }
-bool Controller::triggerPress(const SDL_GamepadAxisEvent& axis) {
-    if(!pad || axis.axis!=SDL_GAMEPAD_AXIS_RIGHT_TRIGGER || axis.which!=SDL_GetGamepadID(pad))return false;
+bool Controller::triggerPress(const SDL_GamepadAxisEvent& axis,bool secondary) {
+    const auto target=secondary?SDL_GAMEPAD_AXIS_LEFT_TRIGGER:SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    if(!pad || axis.axis!=target || axis.which!=SDL_GetGamepadID(pad))return false;
+    bool& held=secondary?secondaryDown:triggerDown;
     const bool down=axis.value>triggerThreshold;
-    const bool rise=down&&!triggerDown;
-    triggerDown=down;
+    const bool rise=down&&!held;
+    held=down;
     return rise;
 }
 PadInput Controller::read(float seconds,bool menu) {
@@ -40,7 +42,7 @@ PadInput Controller::read(float seconds,bool menu) {
     if(index<0)return input;
     const auto now=SDL_GetTicks();
     if(!connected()){
-        if(pad){SDL_CloseGamepad(pad);pad=nullptr;previous=0;triggerDown=false;}
+        if(pad){SDL_CloseGamepad(pad);pad=nullptr;previous=0;triggerDown=secondaryDown=false;}
         if(now<reconnect)return input;
         reconnect=now+800;
         int count=0;
@@ -57,6 +59,7 @@ PadInput Controller::read(float seconds,bool menu) {
     input.guide=pressed(SDL_GAMEPAD_BUTTON_START);
     input.senses=pressed(SDL_GAMEPAD_BUTTON_BACK);
     triggerDown=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>triggerThreshold;
+    secondaryDown=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)>triggerThreshold;
     if(menu) {
         input.accept=pressed(SDL_GAMEPAD_BUTTON_SOUTH);
         input.tab=pressed(SDL_GAMEPAD_BUTTON_NORTH);
@@ -73,6 +76,7 @@ PadInput Controller::read(float seconds,bool menu) {
         if(down(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)||down(SDL_GAMEPAD_BUTTON_LEFT_STICK))input.cmd.buttons|=Sprint;
         if(down(SDL_GAMEPAD_BUTTON_EAST))input.cmd.buttons|=Crouch;
         if(triggerDown)input.cmd.buttons|=Focus;
+        input.secondary=secondaryDown;
         if(pressed(SDL_GAMEPAD_BUTTON_WEST))input.cmd.buttons|=Interact;
         if(pressed(SDL_GAMEPAD_BUTTON_NORTH))input.cmd.buttons|=Shelter;
         if(pressed(SDL_GAMEPAD_BUTTON_SOUTH))input.cmd.buttons|=Jump;

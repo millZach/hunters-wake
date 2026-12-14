@@ -211,7 +211,13 @@ static bool tracking(const World& w,Match& m,const Hunter& c,const Hunter& a,con
     return focused(w,m,c,target);
 }
 
-bool advanceReach(const World& w,const Match& m,Hunter& a,const Hunter& c) {
+bool advanceReach(const World& w,const Match& m,Hunter& a,const Hunter& c,bool strike) {
+    // A tap commits to one extension. Keeping the control down lets the
+    // hunter follow through while closing the last gap.
+    if(!strike && (a.reachAge==0 || a.reachAge==reachTicks)) {
+        a.reachAge=0;
+        return false;
+    }
     const auto center=bodyOrigin(c);
     const float distance=flatDistance(center,a.feet);
     const float forward=(center.x-a.feet.x)*sim::math::sin(a.yaw)-(center.z-a.feet.z)*sim::math::cos(a.yaw);
@@ -281,7 +287,7 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
     const int cyborg = m.players[0].role == Role::Cyborg ? 0 : 1;
     auto& c = m.players[cyborg];
     auto& a = m.players[1-cyborg];
-    if (advanceReach(w,m,a,c)) {
+    if (advanceReach(w,m,a,c,(inputs[1-cyborg].buttons&Strike)!=0)) {
         tag(m,1-cyborg);
         if(m.phase==Phase::Result)return;
     }

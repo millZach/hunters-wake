@@ -41,6 +41,21 @@ int main() try {
     require(ticks.take()==Focus && ticks.take()==Focus,"Held focus lost on a catch-up tick");
     ticks.sample(0,false,false);
     require(!ticks.take(),"Held focus stuck after release");
+    Input primary{};
+    huntControls(primary,Role::Alien,true,false);
+    ticks.sample(primary.buttons,false,true);
+    ticks.sample(0,false,true);
+    require(ticks.take()==Strike && !ticks.take(),"Lost or duplicated a short strike");
+    primary.buttons=Focus|Sprint;
+    huntControls(primary,Role::Alien,false,false);
+    ticks.sample(primary.buttons,false,true);
+    require(ticks.take()==(Strike|Sprint) && ticks.take()==(Strike|Sprint),"Primary pulsed or dropped a held strike");
+    primary.buttons=0;
+    huntControls(primary,Role::Alien,false,true);
+    require(primary.buttons==Focus,"Mantle secondary did not pulse");
+    primary.buttons=0;
+    huntControls(primary,Role::Cyborg,true,true);
+    require(!primary.buttons,"Unheld input contributed to Kestrel tracking");
     require(SDL_Init(SDL_INIT_GAMEPAD|SDL_INIT_EVENTS),SDL_GetError());
     int count=0;
     SDL_free(SDL_GetGamepads(&count));
@@ -70,6 +85,10 @@ int main() try {
                 "Trigger edge must belong to the assigned window and fire once");
         axis.value=0;
         require(!right.triggerPress(axis),"Release counts as another pulse");
+        axis.axis=SDL_GAMEPAD_AXIS_LEFT_TRIGGER;axis.value=14000;
+        require(!right.triggerPress(axis) && right.triggerPress(axis,true) && !right.triggerPress(axis,true),
+                "Secondary press leaked into primary or repeated");
+        SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,24000);
         SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFTY,-32767);
         SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHTX,19000);
         SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,30000);
@@ -77,7 +96,7 @@ int main() try {
         SDL_UpdateJoysticks();
         pad=right.read(1.f/120,false);
         require(pad.active() && pad.cmd.forward>.99f && pad.lookX>0 && (pad.cmd.buttons&Interact) &&
-                (pad.cmd.buttons&Focus),"Pad movement, trigger or edge");
+                (pad.cmd.buttons&Focus) && pad.secondary,"Pad movement, triggers or edge");
         require(!(right.read(.01f,false).cmd.buttons&Interact),"Repeated pickup");
         require(left.read(.01f,false).cmd.forward==0,"Two windows consumed the same pad");
         SDL_CloseJoystick(joystick);

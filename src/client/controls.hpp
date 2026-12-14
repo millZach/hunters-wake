@@ -8,11 +8,11 @@ namespace undertow {
 struct PadInput {
     Input cmd{};
     float lookX{},lookY{};
-    bool guide{},senses{},accept{},tab{};
+    bool guide{},senses{},accept{},tab{},secondary{};
     int row{},adjust{};
     bool active() const {
         return cmd.buttons || cmd.forward!=0 || cmd.strafe!=0 || lookX!=0 || lookY!=0 ||
-               guide || senses || accept || tab || row || adjust;
+               guide || senses || accept || tab || secondary || row || adjust;
     }
 };
 class Controller {
@@ -20,13 +20,13 @@ class Controller {
     SDL_Gamepad* pad{};
     std::uint32_t previous{};
     std::uint64_t reconnect{};
-    bool triggerDown{};
+    bool triggerDown{},secondaryDown{};
 public:
     explicit Controller(int controller);
     ~Controller();
     Controller(const Controller&)=delete;
     bool connected() const {return pad && SDL_GamepadConnected(pad);}
-    bool triggerPress(const SDL_GamepadAxisEvent&);
+    bool triggerPress(const SDL_GamepadAxisEvent&,bool secondary=false);
     PadInput read(float seconds,bool menu);
 };
 class Settings {

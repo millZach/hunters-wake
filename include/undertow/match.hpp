@@ -24,7 +24,7 @@ inline constexpr int vaultTicks=40, sidestepTicks=18, sidestepCycle=5*tickRate;
 enum class Role : std::uint8_t { Cyborg, Alien };
 enum class Phase : std::uint8_t { Waiting, Prepare, Hunt, Result };
 enum Action : std::uint16_t {
-    Sprint = 1, Crouch = 2, Interact = 4, Shelter = 8, Focus = 16, Jump = 32, Ready = 64
+    Sprint = 1, Crouch = 2, Interact = 4, Shelter = 8, Focus = 16, Jump = 32, Ready = 64, Strike = 128
 };
 struct Input {
     std::uint32_t seq{};
@@ -95,7 +95,7 @@ Vec3 bodyOrigin(const Hunter&);
 bool vaultTarget(const World&,const Match&,int seat,const Hunter&,Vec3& destination);
 // Step the front-facing reach after both bodies have moved. The caller
 // decides whether this is a server tag or a local occupancy forecast.
-bool advanceReach(const World&,const Match&,Hunter& alien,const Hunter& cyborg);
+bool advanceReach(const World&,const Match&,Hunter& alien,const Hunter& cyborg,bool strike);
 bool lineOfSight(const World&, const Match&, Vec3 from, Vec3 to);
 // Height of the nearest walkable surface for foot placement on ramps and slabs.
 float supportOffset(const World&,const Match&,Vec3 floorPoint);

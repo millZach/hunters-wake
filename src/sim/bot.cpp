@@ -427,6 +427,11 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         // sideways sprint. Reserve the one-shot step for a chosen escape.
         if(m.phase==Phase::Hunt && p.role==Role::Cyborg && !dodgeSide && !p.burst && dodgeInput(cmd))
             cmd.buttons&=~Sprint;
+        // Commit on an approach to a recent sight or sound. Don't consult
+        // the position of a rival who is out of view.
+        if(p.role==Role::Alien && m.phase==Phase::Hunt && stimulus &&
+           m.tick-stimulus<90 && (!heard || m.tick>=notice) && flatDistance(p.feet,memory)<3.6f)
+            cmd.buttons|=Strike;
         intent=what;previous=cmd;return cmd;
     };
     if(m.phase==Phase::Result) {cmd.buttons=Ready;return done("ready");}

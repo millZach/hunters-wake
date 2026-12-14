@@ -62,20 +62,22 @@ void checkWire() {
     user.seals=1;user.spare=Spare::Lure;
     require(!receive(),"two items made from one cell");
     net::CommandBatch commands;
-    for(unsigned n=1;n<=4;++n)commands.append({Input{n,0,1,0,0,Focus,n+120}});
+    for(unsigned n=1;n<=4;++n)commands.append({Input{n,0,1,0,0,Strike,n+120}});
     // Simulate an expired or dropped transition. No held bit remains by
     // the time the next batch arrives, only the cumulative press count.
     auto& released=commands.data[3];
     released.input.buttons=0;
+    released.presses[released.presses.size()-2]=1;
     released.presses.back()=1;
     const auto payload=net::encode(commands);
     net::CommandBatch decoded;
     require(net::decode({{payload.bytes.data(),payload.used}},decoded) && decoded.count==4 &&
             decoded.data[0].input.viewTick==121 && decoded.data[3].input.viewTick==124,"view tick lost");
     const auto& last=decoded.data[3];
-    require(!last.input.buttons && last.missed({},Role::Alien)==Focus &&
+    require(decoded.data.front().input.buttons==Strike && !last.input.buttons &&
+            last.missed({},Role::Alien)==(Focus|Strike) &&
             !last.missed(last.presses,Role::Alien) && !last.missed({},Role::Cyborg),
-            "lost, repeated or misattributed pulse");
+            "lost, repeated or misattributed strike or pulse");
     reader.bytes = reader.bytes.first(bytes.used-1);
     require(!net::decode(reader,snap),"truncated snapshot accepted");
     require(net::newer(1,0xfffffffeu) && !net::newer(65,67),"sequence comparison");

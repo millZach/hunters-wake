@@ -55,7 +55,7 @@ template<std::size_t N> unsigned option(const Json& j,const char* name,int seat,
 }
 Json actions() {
     return {{"sprint",int(Sprint)},{"crouch",int(Crouch)},{"interact",int(Interact)},
-        {"shelter",int(Shelter)},{"focus",int(Focus)},{"jump",int(Jump)},{"ready",int(Ready)}};
+        {"shelter",int(Shelter)},{"focus",int(Focus)},{"jump",int(Jump)},{"ready",int(Ready)},{"strike",int(Strike)}};
 }
 struct Controls { Input input;bool automatic{}; };
 Controls controls(const Json& s,const Hunter& p) {
@@ -87,7 +87,7 @@ Input recorded(const Json& row) {
     for(int i=0;i<4;++i)
         if(!row[i].is_number() || !std::isfinite(row[i].get<float>()) || std::abs(row[i].get<float>())>1e6f)
             throw std::invalid_argument("Invalid recorded axis");
-    if(!row[4].is_number_integer() || row[4]<0 || row[4]>127)
+    if(!row[4].is_number_integer() || row[4]<0 || row[4]>255)
         throw std::invalid_argument("Invalid recorded button mask");
     return {0,row[0].get<float>(),row[1].get<float>(),row[2].get<float>(),row[3].get<float>(),
             row[4].get<std::uint16_t>(),row.size()==6?row[5].get<std::uint32_t>():0u};
@@ -147,7 +147,7 @@ Json snapshot(const World& w, const Match& m) {
         player["tag_available"]=player.at("can_tag");
         auto pose=m.players[seat];
         const bool mantle=pose.role==Role::Alien;
-        player["can_tag"]=mantle&&advanceReach(w,m,pose,m.players[1-seat]);
+        player["can_tag"]=mantle&&advanceReach(w,m,pose,m.players[1-seat],true);
         player["can_reach"]=mantle&&pose.reachAge>0;
     }
     // Derived event clock, intentionally outside the replay hash.
@@ -173,7 +173,7 @@ Json info(){
             {"forward","-1 to 1"},{"strafe","-1 to 1, positive right"},{"buttons",actions()},
             {"bot","true delegates the seat to the practice policy"}}},
         {"role_rules",{{"cyborg","Hold focus on a visible opponent. Cover or a mantle pulse breaks the track."},
-            {"alien","Face the opponent through the reach, then close to contact. A focus pulse temporarily prevents tags."},
+            {"alien","Tap strike when facing a nearby rival, or hold through the approach. Focus pulses and delays contact."},
             {"shelter","One recall to the shelter on first tag. Neither hunter can tag during escape. The returning hunter cannot earn control until it ends."},
             {"lure","After building, take another cell. During the hunt use shelter on the ground to leave a footstep lure."},
             {"lure_ticks",lureTicks},{"lure_delay",lureDelay},
@@ -197,8 +197,8 @@ Json info(){
         {"state",{{"remaining","ticks in phase"},{"water","surface elevation in metres"},
             {"winner","seat, or -1 for a draw or unfinished round"},{"nearby","nearest reachable supply ID, or []"},
             {"tag_available","Mantle is free of recovery, vault and escape restrictions in a hunt. Ignores the target geometry."},
-            {"can_reach","The next reach evaluation can start or continue the gesture at the current poses."},
-            {"can_tag","One reach evaluation would score at the current poses and cooldowns, including facing, cover, height, distance and wind-up."},
+            {"can_reach","A strike can start or continue the reach at these poses."},
+            {"can_tag","A strike on the next tick would score at the current poses and cooldowns, including facing, cover, height, distance and wind-up."},
             {"digest","same-simulation fingerprint of the playable map and observable state"}}},
         {"expect",{{"op","expect"},{"path","/players/0/carrying"},{"equals",true}}},
         {"example",{{"op","step"},{"ticks",60},{"p0",{{"forward",1}}},{"p1",{{"bot",true}}}}}};
@@ -221,7 +221,7 @@ std::string encodeRecording(const World& w,const Match& end,const std::vector<Fr
     std::string out;
     if(first)out=Json{{"op","reset"},{"tick",start},
         {"swapped",(end.players[0].role==Role::Alien)!=(end.round%2==0)}}.dump()+"\n";
-    out+=Json{{"op","frames"},{"map_id",hexId(w.mapId)},{"start",start},{"inputs",std::move(frames)}}.dump()+"\n";
+    out+=Json{{"op","frames"},{"manual_strike",true},{"map_id",hexId(w.mapId)},{"start",start},{"inputs",std::move(frames)}}.dump()+"\n";
     out+=Json{{"op","expect"},{"path","/digest"},{"equals",snapshot(w,end).at("digest")}}.dump()+"\n";
     return out;
 }
@@ -241,8 +241,13 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
     if(op=="step" || op=="frames"){
         const bool replayBlock=op=="frames";
         std::vector<FrameInputs> frames;
+        bool automaticReach=false;
         if(replayBlock) {
-            checkFields(j,{"op","id","start","map_id","inputs"});
+            checkFields(j,{"op","id","start","map_id","inputs","manual_strike"});
+            // Old recordings used contact alone to start every reach.
+            if(j.contains("manual_strike") && !j.at("manual_strike").is_boolean())
+                throw std::invalid_argument("manual_strike must be a boolean");
+            automaticReach=!j.value("manual_strike",false);
             if(j.at("map_id")!=hexId(world.mapId))throw std::invalid_argument("Recording requires a different map");
             if(!j.at("start").is_number_integer() || j.at("start")!=state.tick)
                 throw std::invalid_argument("Recording block is out of sequence");
@@ -280,8 +285,11 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
             }
             for(int i=0;i<2;i++){
                 auto& u=commands[i];
-                if(replayBlock)u=frames[t][i];
-                else {
+                if(replayBlock) {
+                    u=frames[t][i];
+                    if(automaticReach && m.phase==Phase::Hunt && m.players[i].role==Role::Alien)
+                        u.buttons|=Strike;
+                } else {
                     if(!inputs[i].automatic)u=inputs[i].input;
                     else if(history.empty())u=pilots[i].sample(world,m,i);
                     else {

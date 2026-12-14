@@ -16,7 +16,7 @@ After building, take up a position or go back for a **spare cell**. Look along t
 When the barriers drop, the hunt lasts up to two minutes. The lower yard floods over the first 23 seconds. Mantle moves through deep water more easily. Kestrel can stay dry and keep a long sightline on the exposed upper walk.
 
 - **Kestrel**, the cyborg, needs 1.15 seconds of focus within 25 metres. You can correct a brief slip in aim. Solid cover and Mantle’s pulse break the track immediately.
-- **Mantle**, the alien, reaches automatically when facing Kestrel within 1.83 metres. Stay facing her for about 0.22 seconds and close to 1.05 metres to tag. Turning away or losing sight behind cover cancels the reach. Pulse to break a track and sprint through open ground. You can’t tag during the 1.4-second pulse or the following third of a second. Watch Mantle’s gills for a violet wave during the pulse and an amber glow during recovery. The pulse recharges after eight seconds.
+- **Mantle**, the alien, can stay beside Kestrel without giving away a strike. Tap within 1.83 metres or hold as you approach. Face her for the 0.22-second reach and close to 1.05 metres to tag. Turning away or losing sight behind cover cancels the reach. Pulse to break a track and sprint through open ground. You can’t tag during the 1.4-second pulse or the following third of a second. Watch Mantle’s gills for a violet wave during the pulse and an amber glow during recovery. The pulse recharges after eight seconds.
 
 A first tag consumes the victim’s shelter and gives both sides four seconds to separate. A tag without a shelter wins. At close range your view follows the other hunter as they drop to one knee. Move the camera to take control immediately. Ready up to trade roles and play another round.
 
@@ -65,7 +65,9 @@ Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker 
 | Crouch, jump | Left Ctrl or C, Space | B, A |
 | Gather a cell or fit tide seals at your shelter | E | X |
 | Build shelter or set a footstep lure | Q | Y |
-| Hold focus or trigger pulse | Left mouse | Right trigger |
+| Kestrel · Hold focus | Left mouse | Right trigger |
+| Mantle · Strike | Left mouse | Right trigger |
+| Mantle · Pulse | Right mouse | Left trigger |
 | Start early or swap roles at the result | Enter | D-pad up |
 | Toggle senses | H | Back |
 | Guide, then options | F1, then Tab | Start, then Y |

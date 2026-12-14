@@ -66,7 +66,7 @@ void traversal() {
     step(w,m,{jump,Input{}});
     check(p.vault>0,"begin vault");
     m.players[1].feet=landing;
-    // Exercise the physical block independently from the automatic tag.
+    // A protected hunter still blocks the landing.
     m.players[1].escape=escapeWindow;
     for(int n=0;n<vaultTicks;++n)step(w,m,{});
     check(!p.vault && p.feet.z>landing.z+.75f,"landing was occupied in flight");
@@ -177,6 +177,7 @@ void roundRules(const World& w) {
           a.feet.z > w.divideZ && b.feet.z < w.divideZ,"prep divider or duration");
     step(w,m,run);
     check(m.phase == Phase::Hunt && m.remaining == huntTicks,"hunt transition");
+    run[1].buttons|=Strike;
     for(int i=0;i<reachTicks;++i)step(w,m,run);
     check(m.phase == Phase::Result && m.winner == 1 && m.score[1] == 1,"alien touch");
     Input ready{12,0,0,0,0,Ready};
@@ -397,8 +398,9 @@ void counterplay() {
     step(w,m,{track,track});
     check(c.focus==0 && veiled(a) && m.winner<0,"last tick pulse must interrupt a track");
     a.feet={7.5f,0,5.9f};
+    const Input strike{0,0,0,0,0,Strike};
     for(int i=1;i<veilDuration+veilRecovery;++i) {
-        step(w,m,{Input{},track});
+        step(w,m,{Input{},strike});
         check(veiled(a)==(i<veilDuration) && recovering(a) && m.phase==Phase::Hunt,
               "pulse duration or contact lockout");
     }
@@ -423,14 +425,14 @@ void counterplay() {
     check(c.feet.x>x+.3f,"lost sideways motion upon contact");
     m=live(w);
     c.deployed=true;c.shelter={7.5f,0,1};a.feet=c.feet;a.feet.z+=.98f;
-    for(int i=0;i<reachTicks;++i)step(w,m,{});
+    for(int i=0;i<reachTicks;++i)step(w,m,{Input{},strike});
     check(c.recalled && !c.deployed && c.feet.z==1 && c.escape==escapeWindow &&
           m.winner<0 && !m.score[1],"one-use shelter return");
     a.feet=c.feet;a.feet.z+=.98f;
-    for(int i=1;i<escapeWindow;++i)step(w,m,{track,Input{}});
+    for(int i=1;i<escapeWindow;++i)step(w,m,{track,strike});
     check(m.phase==Phase::Hunt && !c.focus && c.escape==1,"escape protection");
     check(!a.reachAge,"preparing reach during recall protection");
-    for(int i=0;i<reachTicks;++i)step(w,m,{});
+    for(int i=0;i<reachTicks;++i)step(w,m,{Input{},strike});
     check(m.winner==1 && m.score[1]==1,"no second recall");
     m=live(w);
     c.feet={7.5f,0,5};a.feet={7.5f,0,-10};
@@ -474,22 +476,30 @@ void reach() {
     auto w=fixture();auto m=live(w);
     auto& c=m.players[0];auto& a=m.players[1];
     a.feet={7.5f,0,6};c.feet={7.5f,0,6.91f};
-    for(int i=0;i<=reachTicks;++i)step(w,m,{});
+    const Input strike{0,0,0,0,0,Strike};
+    for(int i=0;i<=reachTicks;++i)step(w,m,{Input{},strike});
     check(!a.reachAge && m.winner<0,"contact behind Mantle");
     c.feet.z=5.06f;
-    for(int i=1;i<reachTicks;++i)step(w,m,{});
+    for(int i=0;i<=reachTicks;++i)step(w,m,{strike,Input{}});
+    check(!a.reachAge && m.winner<0,"Mantle scored without choosing to strike");
+    step(w,m,{Input{},strike});
+    for(int i=2;i<reachTicks;++i)step(w,m,{});
     check(a.reachAge==reachTicks-1 && m.winner<0,"instant reach");
     step(w,m,{Input{},Input{0,0,0,pi,0,0}});
     check(!a.reachAge && m.winner<0,"turning away during reach");
     c.feet.z=4.49f;
-    for(int i=0;i<reachTicks;++i)step(w,m,{});
+    for(int i=0;i<reachTicks;++i)step(w,m,{Input{},strike});
     check(a.reachAge==reachTicks && m.winner<0,"contact outside range");
-    w.solids.push_back({{7,0,5.17f},{8,2,5.23f}});
     step(w,m,{});
+    check(!a.reachAge && m.winner<0,"a missed reach persisted after release");
+    step(w,m,{Input{},strike});
+    w.solids.push_back({{7,0,5.17f},{8,2,5.23f}});
+    step(w,m,{Input{},strike});
     check(!a.reachAge && m.winner<0,"reach through cover");
     w.solids.pop_back();
     c.feet.z=5.06f;
-    for(int i=0;i<reachTicks;++i)step(w,m,{});
+    step(w,m,{Input{},strike});
+    for(int i=1;i<reachTicks;++i)step(w,m,{});
     check(m.winner==1 && m.outcome==Outcome::Contact,"clean reach did not land");
 }
 void boundedRetreat(const World& w) {
