@@ -131,6 +131,17 @@ Json snapshot(const World& w, const Match& m) {
     std::uint64_t h=w.mapId;
     for(unsigned char c:result.dump()) {h^=c;h*=1099511628211ull;}
     result["digest"]=hexId(h);
+    // Keep recorded digests stable. The original can_tag slot in a hash
+    // described availability alone. Project the actual reach on a copy so
+    // the published prediction follows the same geometry and timing as play.
+    for(int seat=0;seat<2;++seat) {
+        auto& player=result["players"][seat];
+        player["tag_available"]=player.at("can_tag");
+        auto pose=m.players[seat];
+        const bool mantle=pose.role==Role::Alien;
+        player["can_tag"]=mantle&&advanceReach(w,m,pose,m.players[1-seat]);
+        player["can_reach"]=mantle&&pose.reachAge>0;
+    }
     // Derived event clock, intentionally outside the replay hash.
     result["hunt_elapsed"]=m.huntElapsed;
     result["focus_view_age"]=m.sightAge;
@@ -174,6 +185,9 @@ Json info(){
         {"step","1 to 18000 ticks. until=result stops on the first result. Missing inputs stop movement and preserve view. Interact, shelter, jump and ready pulse once."},
         {"state",{{"remaining","ticks in phase"},{"water","surface elevation in metres"},
             {"winner","seat, or -1 for a draw or unfinished round"},{"nearby","nearest reachable supply ID, or []"},
+            {"tag_available","Mantle is free of recovery, vault and escape restrictions in a hunt. Ignores the target geometry."},
+            {"can_reach","The next reach evaluation can start or continue the gesture at the current poses."},
+            {"can_tag","One reach evaluation would score at the current poses and cooldowns, including facing, cover, height, distance and wind-up."},
             {"digest","same-simulation fingerprint of the playable map and observable state"}}},
         {"expect",{{"op","expect"},{"path","/players/0/carrying"},{"equals",true}}},
         {"example",{{"op","step"},{"ticks",60},{"p0",{{"forward",1}}},{"p1",{{"bot",true}}}}}};
