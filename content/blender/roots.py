@@ -76,6 +76,32 @@ def coverage():
         short=thin*(.153+.48*roots)*(1.-.32*side)
         field=1.-(1.-density)*(1.-short)*(1.-.62*boundary)*(1.-.69*loose)
         field*=1.-.28*side*(1.-smooth((d-.092)/.326))
+        # Strands plastered flat against the temples are thinner than one
+        # texel. Integrate over their length before the cooker makes mipmaps.
+        # Each lock shares a root, then splits and curls away near its tip.
+        wet=np.zeros((n,n))
+        u=np.linspace(0.,1.,941)
+        for k in range(13):
+            a=.793 if not k else rng.uniform(.689,1.137)
+            t=edge(sign*a)-rng.uniform(.017,.094)
+            reach=(.541 if sign>0 else .488) if not k else rng.uniform(.161,.367)
+            arc=rng.uniform(.013,.15)
+            bow=rng.uniform(-.037,.037)
+            for strand in range(rng.integers(2,6)):
+                bend=rng.uniform(-.031,.036)
+                f=rng.uniform(.62,1.05) if strand else 1.
+                s=u*f
+                curl=(.014+.011*sin(k*.94)**2)*np.sin(9.16*s+k*.73)
+                path=a+arc*s+bow*np.sin(s*4.61)+curl+bend*s*s
+                ix=path*xscale+pad-.5
+                iy=(t+reach*s+.009*np.sin(12.26*s))*yscale-.5
+                x0=ix.astype(int);y0=iy.astype(int)
+                fx=ix-x0;fy=iy-y0
+                weight=(.39 if strand else .74)*np.hypot(np.gradient(ix),np.gradient(iy))
+                weight*=(1-u**3)*(.77+.23*np.sin(u*7.32+k))
+                for dx,dy,v in ((0,0,(1-fx)*(1-fy)),(1,0,fx*(1-fy)),(0,1,(1-fx)*fy),(1,1,fx*fy)):
+                    np.add.at(wet,(y0+dy,x0+dx),weight*v)
+        field=1.-(1.-field)*np.exp(-1.73*wet)
         field[:,:pad]=field[:,pad:pad+1]
         field[:,-pad:]=field[:,-pad-1:-pad]
         sides.append(field)

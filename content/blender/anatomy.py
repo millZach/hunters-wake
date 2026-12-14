@@ -31,9 +31,13 @@ def contour(v):
     x,y,z=v
     # Round the lobe back into the cheek below the concha. Preserve a
     # shallow cleft for the ceramic hook to seat behind the outer helix.
-    pinna=math.exp(-((abs(x)-.083)/.0127)**2-((z+.032)/.021)**2)
-    x*=1.-pinna*(.034+.052*math.exp(-((y-1.582)/.014)**2))
-    y+=pinna*.0036*math.exp(-((y-1.582)/.015)**2)
+    pinna=math.exp(-((abs(x)-.084)/.0154)**2-((z+.042)/.026)**2)
+    lower=math.exp(-((y-1.580)/.014)**2)
+    helix=math.exp(-((y-1.621)/.013)**2)
+    lobe=math.exp(-((abs(x)-.081)/.0119)**2-((z+.051)/.0147)**2)
+    x*=1.-pinna*(.029+.036*lower-.007*helix)-.046*lower*lobe
+    y+=pinna*(.0024*lower+.00104*helix)+lobe*lower*.00271
+    z+=.0016*lobe*lower-.00112*pinna*helix
     if z>-.027 or y<1.495:return (x,y,z)
     fade=min(1.,(-.027-z)/.085)*min(1.,(y-1.495)/.026)
     def falloff(a,b,w,h):
@@ -58,12 +62,15 @@ def contour(v):
     cup=falloff(0,1.554,.024,.00356)
     z+=.00461*mouth+.00297*hollow+.0012*groove+.00257*chin
     z+=.00106*fold+.00316*subnasal+.00131*philtrum+.00241*cup+.0009*temple
-    z-=.00408*bridge+.00109*tip+.00052*wing+.00076*arch+.00291*malar+.00139*brow
-    y+=.00332*tip-.00051*chin+.00109*malar+.00179*mouth-.00086*brow
+    z-=.00376*bridge+.00151*tip+.00043*wing+.00082*arch+.00216*malar+.00147*brow
+    y+=.00388*tip-.00051*chin+.00097*malar+.00179*mouth-.00113*brow
     # Keep the nasal root recessed under the glabella. The bridge broadens
     # into the tip below it, with a narrow valley over the lateral cartilage.
     z+=.00152*falloff(0,1.635,.011,.009)+.00115*falloff(.0092,1.606,.0038,.0065)
-    z-=.00176*falloff(.002,1.615,.0075,.0107)
+    z-=.00163*falloff(.002,1.615,.0075,.0107)
+    z+=.00128*falloff(.0114,1.603,.0091,.0077)
+    z+=.00102*falloff(.017,1.596,.0045,.0073)
+    y+=.00074*falloff(.0098,1.593,.006,.0031)
     # Lift the underside of the nasal rim and preserve the opening
     # between the lateral wing and septum when smoothing the head.
     rim=falloff(.0097,1.595,.0074,.0036)
@@ -98,8 +105,8 @@ def contour(v):
     # masseter near the ear. Lift its lower surface to meet the neck.
     jowl=falloff(.031,1.53,.025,.016)
     y+=.00173*jowl+.00078*jaw+.00117*falloff(.008,1.523,.018,.009)
-    z+=.0023*jowl+.0014*jaw
-    x*=1.-.137*jaw-.021*jowl+.020*mouth-.119*wing-.013*hollow+.021*malar
+    z+=.0014*jowl+.0011*jaw
+    x*=1.-.117*jaw-.014*jowl+.016*mouth-.104*wing-.017*hollow+.016*malar
     x+=.00049*tip-.00066*bridge+.00061*mouth
     return (x,y,z)
 
@@ -182,13 +189,13 @@ def face():
         rand=Random(791+side)
         def brow(t,offset=0,lift=.00031):
             x=.0106+.046*t
-            y=1.64403+.00583*sin(t*2.51)-.00309*t**4+.00046*side*t+offset
+            y=1.64294+.00607*sin(t*2.69)-.00288*t**4+.00058*side*t+offset
             return skin_point(side*x,y,lift)
         for i in range(437):
             t=rand.uniform(.0,1.)
             q=t**1.5
             slope=.013+.067*t+rand.uniform(.006,.036)
-            root=rand.gauss(-.00112,.00135)*(1.-.63*q)
+            root=rand.gauss(-.00117,.00123)*(1.-.58*q)
             span=rand.uniform(.00187,.00394)*(1.-.74*q)
             radius=rand.uniform(.000061,.000116)*(1.-.51*q)
             strand((25,rand.choice(('443024','35241a','251914','3c2c20'))),
@@ -203,6 +210,12 @@ def face():
         ellipsoid((6,'77634c'),pt,(.0023,.0029,.003),14,9)
         ellipsoid((23,'c89051'),pt+V((side*.00103,0,-.0032)),(.00063,.00117,.00043),10,6)
         auricle(side,skin,strand)
+    # Loose drops catch the light on the cheek and at the hairline.
+    # Keep the brow and eyelid deformation zones free of rigid lenses.
+    for x,y,r,h in [(.0413,1.6134,.00076,.00128),(-.0128,1.6738,.00084,.00143),
+                    (.0312,1.6669,.00073,.00132),(-.052,1.607,.00064,.00111)]:
+        p=skin_point(x,y,.00017)
+        ellipsoid((55,'9e654e'),p,(r,h,r*.73),10,7)
     # Dark mouth interior is visible through the lip line in profile.
     ellipsoid((24,'381a16'),(.0005,1.5693,-.147),(.0211,.0046,.0051),28,12)
     vertebrae(skin,strand)

@@ -62,10 +62,10 @@ def eyes(side, skin_point, strand, skin, head):
     def lid(t,upper):
         curve=sin(pi*t)**.82
         px=.01746+.02894*t
-        py=1.63257+.00156*t+(.00576 if upper else -.00432)*curve
-        py+=(.00036 if upper else -.00026)*sin(t*tau)
+        py=1.63257+.00202*t+(.00568 if upper else -.00419)*curve
+        py+=(.00048 if upper else -.00019)*sin(t*tau)
         py+=.00037*side*t
-        pz=-.14164+.00913*t-.00566*curve
+        pz=-.14164+.00891*t-.00595*curve
         return V((side*px,py,pz))
     # Join the lens to the two lids, including both corners. This stops the
     # sclera escaping through the outside of the eye during a blink.
@@ -97,8 +97,8 @@ def eyes(side, skin_point, strand, skin, head):
                 u=k/(m-1)
                 q=p.lerp(border,u)
                 # Roll the lid into a recessed crease under the brow bone.
-                fold=.00079*math.exp(-((u-.757)/.168)**2) if upper else 0
-                q.z-=(.00158 if upper else .00112)*sin(pi*u)*width-fold*width
+                fold=.00061*math.exp(-((u-.736)/.123)**2) if upper else 0
+                q.z-=(.00181 if upper else .00119)*sin(pi*u)*width-fold*width
                 grid.append(q)
                 if j and k:
                     a=j*m+k
@@ -107,7 +107,7 @@ def eyes(side, skin_point, strand, skin, head):
         def taper(width):
             return [.00008+width*sin(pi*i/40)**.59 for i in range(41)]
         if upper:
-            strand(brown,rim,taper(.000414),7)
+            strand(brown,rim,taper(.000372),7)
             for j in range(71):
                 t=.093+.868*(j+hairs.uniform(-.4,.4))/71
                 a=lid(t,True)
