@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from undertow import BIN, ROOT, PROTOCOL, Session, agent_path
+from undertow import BIN, ROOT, PROTOCOL, INSPECT_AGENT, INSPECTOR, Session, agent_path
 
 LEVEL = BIN / "data/station.utw"
 GAME = BIN / "HuntersWake.exe"
@@ -69,21 +69,39 @@ def doctor(args):
                            same_content_as_agent=meta["fingerprint"] == agent.get("content_id"))
         except (OSError, KeyError, ValueError):
             desktop = {"error": "Invalid cooked level manifest"}
-    ok = agent["ready"] if not args.desktop else client
+    inspector = {"files": inspector_ready(), "path": str(INSPECTOR), "offscreen": True}
+    if inspector["files"]:
+        meta_path = INSPECTOR.parent / "data/station.json"
+        try:
+            fingerprint = json.loads(meta_path.read_text(encoding="utf-8"))["fingerprint"]
+            inspector.update(content_id=fingerprint, same_content_as_agent=fingerprint == agent.get("content_id"))
+        except (OSError, KeyError, ValueError):
+            inspector["error"] = "Invalid cooked level manifest"
+    ok = agent["ready"]
+    if args.desktop:
+        ok = client
+    if args.inspect:
+        ok = inspector["files"] and inspector.get("same_content_as_agent", False)
     emit(ok=ok, platform=sys.platform, python=sys.version.split()[0], compiler=compiler,
-         protocol=PROTOCOL, agent=agent, desktop_files=client, source=source, desktop=desktop,
-         next="check" if ok else ("build" if args.desktop else "build --agent"))
+         protocol=PROTOCOL, agent=agent, desktop_files=client, source=source, desktop=desktop, inspector=inspector,
+         next=("check --render" if ok else "build --inspect") if args.inspect else
+              ("check" if ok else ("build" if args.desktop else "build --agent")))
     return 0 if ok else 1
 
 
 def build(args):
-    if args.agent:
+    portable = args.inspect and os.name != "nt"
+    if args.agent or portable:
         if args.reexport or args.hunters or args.station:
             raise ValueError("Run the desktop build with --reexport to regenerate Blender content.")
         from agent_build import build as build_agent
         exe = build_agent(args.offline)
+        info = {}
+        if portable:
+            from inspect_build import build as build_inspector
+            info["inspector"] = str(build_inspector(args.offline))
         with Session(executable=exe) as s:
-            emit(ok=True, executable=str(exe), map_id=s.request("observe")["map_id"])
+            emit(ok=True, executable=str(exe), map_id=s.request("observe")["map_id"], **info)
         return 0
     if os.name != "nt":
         raise ValueError("Desktop builds require Windows. Use build --agent for the portable simulation.")
@@ -141,13 +159,34 @@ def require_game():
         raise FileNotFoundError("Build the desktop client on Windows with uw.cmd build.")
 
 
+def inspector_ready():
+    data = INSPECTOR.parent / "data"
+    return all(item.is_file() for item in (INSPECTOR, INSPECT_AGENT, data / "station.utw",
+                                          data / "station.utm", data / "station.usf", data / "scenePS.spv"))
+
+
+def inspector(desktop=False):
+    if desktop:
+        require_game()
+        return [GAME, "--hidden", "--silent"]
+    if not inspector_ready():
+        raise FileNotFoundError("Build the Vulkan inspector with python tools/uw.py build --inspect")
+    return [INSPECTOR, "--offscreen", "--silent"]
+
+
+def backend(stdout):
+    line = next((s for s in stdout.splitlines() if s.startswith("Undertow / Vulkan")), "")
+    mode = "offscreen" if any(s.startswith("Offscreen ") for s in stdout.splitlines()) else "desktop"
+    return {"mode": mode, "device": line.split(" / ")[-1]}
+
+
 def image_reports(stdout):
     entries = [json.loads(line[9:]) for line in stdout.splitlines() if line.startswith("UW_IMAGE ")]
     return {entry["file"]: entry["metrics"] for entry in entries}
 
 
-def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first'):
-    require_game()
+def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first', desktop=False):
+    render = inspector(desktop)
     if output.suffix != ".png":
         raise ValueError("Capture path must end with .png")
     if replay is not None and not replay.is_file():
@@ -160,12 +199,12 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
     # Validate a new frame before replacing any existing capture.
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         image = Path(tmp) / "frame.png"
-        command = [GAME, "--hidden", "--silent", "--frames", "4", "--fps", "30",
+        command = [*render, "--frames", "4", "--fps", "30",
                    "--capture", image, "--width", str(width), "--height", str(height)]
         command += ["--replay", replay, "--seat", str(seat), "--camera", camera] if replay else ["--view", view or "low"]
         if hud:
             command.append("--hud")
-        result = subprocess.run(command, capture_output=True, timeout=60, text=True, errors="replace")
+        result = subprocess.run(command, capture_output=True, timeout=120, text=True, errors="replace")
         if result.returncode or not image.exists():
             raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "No frame returned")
         data = image.read_bytes()
@@ -174,7 +213,7 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
         image.replace(output)
     tick = re.search(r" / tick (\d+) / round ", result.stdout)
     return {"file": str(output.resolve()), "width": width, "height": height,
-            "source": str(replay or view or "low"), "hud": hud, "camera": camera,
+            "renderer": backend(result.stdout), "source": str(replay or view or "low"), "hud": hud, "camera": camera,
             "metrics": image_reports(result.stdout).get("frame.png"),
             "tick": int(tick[1]) if tick else None, "seat": seat if replay else None,
             "sha256": hashlib.sha256(data).hexdigest()}
@@ -182,12 +221,12 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
 
 def snapshot(args):
     emit(ok=True, **capture(args.output, view=args.view, replay=args.replay, seat=args.seat,
-                            hud=args.hud, width=args.width, height=args.height, camera=args.camera))
+                            hud=args.hud, width=args.width, height=args.height, camera=args.camera, desktop=args.desktop))
 
 
 def pace(args):
     """Replay a fixed segment. Do not overwrite a good capture on a bad request."""
-    require_game()
+    render = inspector(args.desktop)
     if not args.replay.is_file():
         raise FileNotFoundError(f"Replay not found at {args.replay}")
     if not 7 <= args.frames <= 36000 or not 15 <= args.fps <= 360 or args.from_tick < 1:
@@ -197,7 +236,7 @@ def pace(args):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
         image = Path(tmp) / "last.png"
-        query = [GAME, "--motion", "--hidden", "--silent", "--metrics", "--no-vsync",
+        query = [*render, "--motion", "--metrics", "--no-vsync",
                  "--replay", args.replay, "--seat", str(args.seat), "--from-tick", str(args.from_tick),
                  "--frames", str(args.frames), "--fps", str(args.fps), "--capture", image,
                  "--width", str(args.width), "--height", str(args.height), "--camera", args.camera]
@@ -215,7 +254,7 @@ def pace(args):
             raise RuntimeError("Playback ended before the requested frame.")
         report = image_reports(result.stdout)[image.name]
         image.replace(args.output)
-    emit(ok=True, frames=args.frames, warmup_frames=6, camera=args.camera, hud=args.hud, timing=timing,
+    emit(ok=True, renderer=backend(result.stdout), frames=args.frames, warmup_frames=6, camera=args.camera, hud=args.hud, timing=timing,
          replay=str(args.replay.resolve()), replay_sha256=hashlib.sha256(args.replay.read_bytes()).hexdigest(),
          frame=dict(file=str(args.output.resolve()), width=args.width, height=args.height,
                     metrics=report, sha256=hashlib.sha256(data).hexdigest()))
@@ -223,7 +262,7 @@ def pace(args):
 
 def gallery(args):
     """Render a consistent set of views without repeated Vulkan startup."""
-    require_game()
+    render = inspector(args.desktop)
     if args.replay:
         if args.views or not args.ticks or not args.replay.is_file():
             raise ValueError("Use --replay FILE --ticks N [M ...] without station views")
@@ -240,7 +279,7 @@ def gallery(args):
     args.output.mkdir(parents=True, exist_ok=True)
     results = []
     with tempfile.TemporaryDirectory(dir=args.output) as temporary:
-        command = [GAME, "--gallery", temporary, "--hidden", "--silent",
+        command = [*render, "--gallery", temporary,
                    "--width", str(args.width), "--height", str(args.height)]
         if args.hud:
             command.append("--hud")
@@ -251,7 +290,7 @@ def gallery(args):
         else:
             for view in names:
                 command.extend(["--view", view])
-        run = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=120)
+        run = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=120+20*len(names))
         if run.returncode:
             raise RuntimeError(run.stderr.strip() or run.stdout.strip() or "Gallery capture failed")
         reports = image_reports(run.stdout)
@@ -265,7 +304,8 @@ def gallery(args):
                             "sha256": hashlib.sha256(data).hexdigest()})
         for item in results:
             (Path(temporary) / (item["name"] + ".png")).replace(item["file"])
-    emit(ok=True, width=args.width, height=args.height, hud=args.hud, camera=args.camera, images=results)
+    emit(ok=True, renderer=backend(run.stdout), width=args.width, height=args.height, hud=args.hud,
+         camera=args.camera, images=results)
 
 
 def check(args):
@@ -293,23 +333,24 @@ def check(args):
     result = dict(scenario=scenario.name, map_id=engine_map, checks=checks, passes=2,
                   tick=state["tick"], phase=state["phase"], digest=state["digest"], events=events)
     if args.render:
-        require_game()
-        with Session(executable=BIN / "undertow_agent.exe") as desktop:
-            if run(desktop)[0]["digest"] != state["digest"]:
-                raise RuntimeError("Desktop and agent states differ. Rebuild both from the same sources.")
-        result["frame"] = capture(ROOT / "out/checks" / (scenario.stem + ".png"), replay=scenario)
+        inspector(args.desktop)
+        with Session(executable=INSPECT_AGENT) as native:
+            if run(native)[0]["digest"] != state["digest"]:
+                raise RuntimeError("Renderer and agent states differ. Rebuild both from the same sources.")
+        result["frame"] = capture(ROOT / "out/checks" / (scenario.stem + ".png"), replay=scenario,
+                                  desktop=args.desktop)
         if result["frame"]["tick"] != state["tick"]:
             raise RuntimeError("Renderer did not replay to the requested tick")
     emit(ok=True, **result)
 
 
 def listen(args):
-    require_game()
+    render = inspector()
     if args.output.exists() or args.output.suffix.lower() != ".wav":
         raise ValueError("Choose a new .wav file for audio")
     if not args.replay.is_file():
         raise FileNotFoundError(args.replay)
-    command = [GAME, "--replay", args.replay, "--seat", str(args.seat), "--listen", args.output,
+    command = [*render, "--replay", args.replay, "--seat", str(args.seat), "--listen", args.output,
                "--from-tick", str(args.from_tick)]
     run = subprocess.run(command, capture_output=True, text=True, timeout=120, errors="replace")
     if run.returncode:
@@ -357,7 +398,7 @@ def play(args):
     if args.hidden and not args.frames:
         raise ValueError("A hidden play session requires --frames N.")
     if os.name == "nt" and (args.build or not GAME.is_file() or not LEVEL.is_file() or not SERVER.is_file()):
-        status = build(argparse.Namespace(agent=False, headless=False, offline=False, reexport=False, hunters=False, station=False))
+        status = build(argparse.Namespace(agent=False, inspect=False, headless=False, offline=False, reexport=False, hunters=False, station=False))
         if status:
             return status
     require_game()
@@ -431,7 +472,7 @@ def mcp_server(args):
         return
     try:
         if args.render:
-            require_game()
+            inspector()
         from agent_mcp import serve
         serve(args.render, capture)
     except ImportError as e:
@@ -452,10 +493,13 @@ def cli():
         p.set_defaults(handler=handler)
         return p
     p = command("doctor", doctor, "Report tools, map, readiness and the next command as JSON.")
-    p.add_argument("--desktop", action="store_true", help="Check desktop files instead of the agent.")
-    p = command("build", build, "Build the Windows game or just the portable agent.")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--desktop", action="store_true", help="Check desktop files instead of the agent.")
+    mode.add_argument("--inspect", action="store_true", help="Check inspector files and agent content identity.")
+    p = command("build", build, "Build the Windows game, portable agent or Vulkan inspector.")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--agent", action="store_true", help="C++20, no CMake, server or GPU required.")
+    mode.add_argument("--inspect", action="store_true", help="Build Vulkan inspection plus simulation. Linux x86-64 or Windows.")
     mode.add_argument("--headless", action="store_true", help="Build the Windows server and agent.")
     p.add_argument("--offline", action="store_true", help="Use the existing dependency cache.")
     art = p.add_mutually_exclusive_group()
@@ -496,11 +540,13 @@ def cli():
     p.add_argument("--height", type=int, default=720)
     p = command("mcp", mcp_server, "Expose a private match over MCP stdio. Requires the optional Python MCP SDK.")
     p.add_argument("--config", action="store_true", help="Print a local client configuration and exit.")
-    p.add_argument("--render", action="store_true", help="Include the Windows Vulkan screenshot tool.")
+    p.add_argument("--render", action="store_true", help="Include the windowless Vulkan screenshot tool.")
     p = command("check", check, "Run a scenario twice and verify exact repeatability after reset.")
+    p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     p.add_argument("--file", type=Path, help="Defaults to scenarios/first-cell.jsonl.")
-    p.add_argument("--render", action="store_true", help="Verify the desktop build and capture the last tick.")
+    p.add_argument("--render", action="store_true", help="Verify the inspector and capture the last tick.")
     p = command("pace", pace, "Measure a Vulkan replay segment, including GPU pass times where available.")
+    p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     p.add_argument("--camera", default="first", choices=CAMERAS, help="Offline only. External angles require HUD off.")
     p.add_argument("--replay", required=True, type=Path)
     p.add_argument("--from-tick", type=int, required=True)
@@ -512,6 +558,7 @@ def cli():
     p.add_argument("--width", type=int, default=1920)
     p.add_argument("--height", type=int, default=1080)
     p = command("gallery", gallery, "Capture up to 24 named Vulkan views in one run.")
+    p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     p.add_argument("--camera", default="first", choices=CAMERAS, help="Offline only. External angles require HUD off.")
     p.add_argument("views", nargs="*", help=", ".join(VIEWS))
     p.add_argument("--replay", type=Path, help="JSONL simulation or server recording")
@@ -522,6 +569,7 @@ def cli():
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=720)
     p = command("capture", snapshot, "Capture a Vulkan frame from a view or the final tick of a replay.")
+    p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--view", choices=VIEWS)
     mode.add_argument("--replay", type=Path)

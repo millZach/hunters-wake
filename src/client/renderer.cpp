@@ -338,8 +338,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         region.imageSubresource={colorAspect,0,0,1};
         vkCmdCopyImageToBuffer(cmd,target.image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,slot.readback.buffer,1,&region);
     }
-    changeImage(cmd,target.image,colorAspect,capture?VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:colorTarget,
-                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    if(chain)changeImage(cmd,target.image,colorAspect,capture?VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:colorTarget,
+                         VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     check(vkEndCommandBuffer(cmd),"End frame");
 }
 void Renderer::Impl::saveFrame(FrameSlot& slot,const std::filesystem::path& path) {
@@ -369,34 +369,45 @@ bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
     auto& s=slots[cursor];
     check(vkWaitForFences(device,1,&s.fence,VK_TRUE,UINT64_MAX),"Frame fence");
     timings(s);
-    std::uint32_t imageIndex=0;
-    auto result=vkAcquireNextImageKHR(device,chain,UINT64_MAX,s.available,VK_NULL_HANDLE,&imageIndex);
-    if(result==VK_ERROR_OUT_OF_DATE_KHR){changed=true;return false;}
-    if(result==VK_SUBOPTIMAL_KHR) changed=true;
-    else check(result,"Acquire swapchain image");
+    auto imageIndex=std::uint32_t(cursor);
+    if(chain) {
+        auto result=vkAcquireNextImageKHR(device,chain,UINT64_MAX,s.available,VK_NULL_HANDLE,&imageIndex);
+        if(result==VK_ERROR_OUT_OF_DATE_KHR){changed=true;return false;}
+        if(result==VK_SUBOPTIMAL_KHR) changed=true;
+        else check(result,"Acquire swapchain image");
+    }
     auto& target=images[imageIndex];
     check(vkResetCommandPool(device,s.pool,0),"Reset frame pool");
     record(s,target,v,!path.empty());
     check(vkResetFences(device,1,&s.fence),"Reset frame fence");
     VkPipelineStageFlags wait=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.waitSemaphoreCount=1;submit.pWaitSemaphores=&s.available;submit.pWaitDstStageMask=&wait;
+    if(chain) {
+        submit.waitSemaphoreCount=1;submit.pWaitSemaphores=&s.available;submit.pWaitDstStageMask=&wait;
+        submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&target.ready;
+    }
     submit.commandBufferCount=1;submit.pCommandBuffers=&s.cmd;
-    submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&target.ready;
     check(vkQueueSubmit(queue,1,&submit,s.fence),"Queue frame");
     s.timestampReady=bool(s.timestamps);
-    VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-    p.waitSemaphoreCount=1;p.pWaitSemaphores=&target.ready;p.swapchainCount=1;
-    p.pSwapchains=&chain;p.pImageIndices=&imageIndex;
-    result=vkQueuePresentKHR(queue,&p);
-    if(result==VK_ERROR_OUT_OF_DATE_KHR || result==VK_SUBOPTIMAL_KHR) changed=true;
-    else check(result,"Present frame");
+    if(chain) {
+        VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+        p.waitSemaphoreCount=1;p.pWaitSemaphores=&target.ready;p.swapchainCount=1;
+        p.pSwapchains=&chain;p.pImageIndices=&imageIndex;
+        auto result=vkQueuePresentKHR(queue,&p);
+        if(result==VK_ERROR_OUT_OF_DATE_KHR || result==VK_SUBOPTIMAL_KHR) changed=true;
+        else check(result,"Present frame");
+    }
     if(!path.empty()) saveFrame(s,path);
     cursor=(cursor+1)%slots.size();
     return true;
 }
-Renderer::Renderer(SDL_Window* window,const std::filesystem::path& data,const Scene& scene,const World& world,bool vsync,Telemetry* report)
+Renderer::Renderer(SDL_Window* window,const std::filesystem::path& data,const Scene& scene,const World& world,bool vsync,Telemetry* report,
+                   int offscreenWidth,int offscreenHeight)
 :impl(std::make_unique<Impl>()) {
+    if(!window) {
+        if(offscreenWidth<=0||offscreenHeight<=0)throw std::invalid_argument("Missing offscreen resolution");
+        impl->size={std::uint32_t(offscreenWidth),std::uint32_t(offscreenHeight)};
+    }
     impl->report=report;
     impl->pickups=world.pickups;
     impl->footing=world;
@@ -411,9 +422,12 @@ void Renderer::finishCaptures(){
     }
 }
 void Renderer::resize(){
+#ifndef UNDERTOW_NO_WINDOW
+    if(!impl->window)return;
     int width=0,height=0;
     SDL_GetWindowSizeInPixels(impl->window,&width,&height);
     if(width!=int(impl->size.width)||height!=int(impl->size.height))impl->changed=true;
+#endif
 }
 bool Renderer::present(const View& view,const std::filesystem::path& path){return impl->frame(view,path);}
 std::string Renderer::deviceName() const {return impl->properties.deviceName;}

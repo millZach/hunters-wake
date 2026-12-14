@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP, Image
 from pydantic import BaseModel, ConfigDict, Field
-from undertow import BIN, Session
+from undertow import INSPECT_AGENT, Session
 
 
 Tactic = Literal["auto", "stalk", "rush", "flank", "ambush"]
@@ -31,7 +31,7 @@ def serve(render, capture):
     lock = RLock()
     with tempfile.TemporaryDirectory(prefix="undertow-") as folder:
         replay = Path(folder) / "current.jsonl" if render else None
-        exe = BIN / "undertow_agent.exe" if render else None
+        exe = INSPECT_AGENT if render else None
         with Session(record=replay, executable=exe) as sim:
             @server.tool()
             def describe() -> dict[str, Any]:

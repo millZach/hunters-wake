@@ -8,7 +8,8 @@ namespace undertow {
 struct Telemetry;
 class Renderer {
 public:
-    Renderer(SDL_Window*, const std::filesystem::path& data, const Scene&,const World&,bool vsync,Telemetry* report=nullptr);
+    Renderer(SDL_Window*, const std::filesystem::path& data, const Scene&,const World&,bool vsync,Telemetry* report=nullptr,
+             int offscreenWidth=0,int offscreenHeight=0);
     ~Renderer();
     Renderer(const Renderer&)=delete;
     Renderer& operator=(const Renderer&)=delete;

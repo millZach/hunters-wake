@@ -87,6 +87,14 @@ with Session() as match:
     match.expect("/players/0/carrying", True)
 ```
 
+To see a match without opening a window, run `python tools/uw.py build --inspect` on x86-64 Linux or build the Windows game. Either build supports the same Vulkan cameras and offline stereo mix. A Linux machine with Mesa software Vulkan can render these views on the CPU.
+
+```sh
+python tools/uw.py doctor --inspect
+python tools/uw.py capture --view temple --output out/portrait.png
+python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1451 1460 1463 --output out/contact
+```
+
 ## Build and inspect
 
 ```powershell

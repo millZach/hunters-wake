@@ -49,8 +49,13 @@ void Renderer::Impl::initDevice() {
     if (volkGetInstanceVersion()<VK_API_VERSION_1_3)
         throw std::runtime_error("Undertow needs a Vulkan 1.3 driver");
     std::uint32_t extCount{};
-    auto ext=SDL_Vulkan_GetInstanceExtensions(&extCount);
-    if (!ext) throw std::runtime_error(SDL_GetError());
+    const char* const* ext=nullptr;
+#ifndef UNDERTOW_NO_WINDOW
+    if(window) {
+        ext=SDL_Vulkan_GetInstanceExtensions(&extCount);
+        if(!ext)throw std::runtime_error(SDL_GetError());
+    }
+#endif
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName="Hunters Wake";app.pEngineName="Undertow";
     app.apiVersion=VK_API_VERSION_1_3;app.applicationVersion=app.engineVersion=VK_MAKE_VERSION(0,1,0);
@@ -58,8 +63,10 @@ void Renderer::Impl::initDevice() {
     ic.pApplicationInfo=&app;ic.enabledExtensionCount=extCount;ic.ppEnabledExtensionNames=ext;
     check(vkCreateInstance(&ic,nullptr,&instance),"vkCreateInstance");
     volkLoadInstance(instance);
-    if (!SDL_Vulkan_CreateSurface(window,instance,nullptr,&surface))
+#ifndef UNDERTOW_NO_WINDOW
+    if(window&&!SDL_Vulkan_CreateSurface(window,instance,nullptr,&surface))
         throw std::runtime_error(SDL_GetError());
+#endif
     std::uint32_t n{};
     check(vkEnumeratePhysicalDevices(instance,&n,nullptr),"Enumerate GPUs");
     std::vector<VkPhysicalDevice> gpus(n);
@@ -83,8 +90,8 @@ void Renderer::Impl::initDevice() {
         std::vector<VkQueueFamilyProperties> queues(families);
         vkGetPhysicalDeviceQueueFamilyProperties(gpu,&families,queues.data());
         for(std::uint32_t i=0;i<families;i++) {
-            VkBool32 present{};
-            check(vkGetPhysicalDeviceSurfaceSupportKHR(gpu,i,surface,&present),"Present capability");
+            VkBool32 present=VK_TRUE;
+            if(surface)check(vkGetPhysicalDeviceSurfaceSupportKHR(gpu,i,surface,&present),"Present capability");
             if(!present || !(queues[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)) continue;
             int score=props.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU?3:
                 props.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU?2:1;
@@ -107,7 +114,7 @@ void Renderer::Impl::initDevice() {
     anisotropic=enabled.samplerAnisotropy!=0;
     dc.pEnabledFeatures=&enabled;
     dc.pNext=&f13;dc.pQueueCreateInfos=&q;dc.queueCreateInfoCount=1;
-    dc.enabledExtensionCount=1;dc.ppEnabledExtensionNames=extensions;
+    if(surface){dc.enabledExtensionCount=1;dc.ppEnabledExtensionNames=extensions;}
     check(vkCreateDevice(physical,&dc,nullptr,&device),"vkCreateDevice");
     volkLoadDevice(device);
     vkGetDeviceQueue(device,family,0,&queue);

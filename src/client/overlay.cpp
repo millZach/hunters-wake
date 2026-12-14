@@ -1,5 +1,11 @@
 #include "overlay.hpp"
+#ifdef _WIN32
 #include <Windows.h>
+#else
+#include <fstream>
+#define STB_TRUETYPE_IMPLEMENTATION
+#include <stb_truetype.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -12,6 +18,7 @@ using glm::vec4;
 
 Overlay::Overlay():atlas(side*side,0) {
     // Rasterize a local system face once. No text work on the GPU until requested.
+#ifdef _WIN32
     BITMAPINFO info{};
     auto& h=info.bmiHeader;
     h.biSize=sizeof h;h.biWidth=side;h.biHeight=-side;
@@ -39,9 +46,41 @@ Overlay::Overlay():atlas(side*side,0) {
     }
     GdiFlush();
     for(std::size_t i=0;i<atlas.size();i++) atlas[i]=static_cast<std::uint8_t*>(bits)[4*i+1];
-    for(int y=0;y<4;y++)for(int x=0;x<4;x++) atlas[x+y*side]=255;
     SelectObject(dc,prevFont);SelectObject(dc,prevBitmap);
     DeleteObject(font);DeleteObject(dib);DeleteDC(dc);
+#else
+    // Offscreen Linux builds have no window system. Rasterize only a
+    // system-installed TTF, with the same atlas layout as the desktop.
+    for(const auto file:{"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                         "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+                         "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"}) {
+        std::ifstream in(file,std::ios::binary|std::ios::ate);
+        if(!in||in.tellg()<=0||in.tellg()>8388608)continue;
+        std::vector<unsigned char> data(static_cast<std::size_t>(in.tellg()));
+        in.seekg(0);
+        if(!in.read(reinterpret_cast<char*>(data.data()),data.size()))continue;
+        stbtt_fontinfo face{};
+        if(!stbtt_InitFont(&face,data.data(),0))continue;
+        int ascent{},descent{},gap{};
+        stbtt_GetFontVMetrics(&face,&ascent,&descent,&gap);
+        const float scale=stbtt_ScaleForPixelHeight(&face,48);
+        for(int c=32;c<127;c++) {
+            const int x=8+((c-32)%14)*70,y=8+((c-32)/14)*68;
+            int a{},left{},top{},right{},bottom{};
+            stbtt_GetCodepointHMetrics(&face,c,&a,nullptr);
+            stbtt_GetCodepointBitmapBox(&face,c,scale,scale,&left,&top,&right,&bottom);
+            const int origin=y+int(std::round(ascent*scale));
+            if(left<-8||right>61||top+origin<y-8||bottom+origin>y+59)
+                throw std::runtime_error("System font exceeds text atlas");
+            stbtt_MakeCodepointBitmap(&face,&atlas[(origin+top)*side+x+left],
+                                      right-left,bottom-top,side,scale,scale,c);
+            const float advance=std::round(a*scale);
+            glyphs[c]={vec2(x-2,y-2)/float(side),vec2(x+advance+2,y+50)/float(side),advance};
+        }
+        break;
+    }
+#endif
+    for(int y=0;y<4;y++)for(int x=0;x<4;x++)atlas[x+y*side]=255;
     verts.reserve(4096);
 }
 
@@ -64,6 +103,7 @@ void Overlay::arc(vec2 c,float r,float from,float to,vec4 col,float weight){
     }
 }
 void Overlay::text(std::string_view str,vec2 p,float size,vec4 color,float align,float tracking) {
+    if(!glyphs['A'].advance)throw std::runtime_error("Text capture requires a system font. Install fonts-dejavu-core.");
     const float scale=size/44.f;
     float width=0;
     for(unsigned char c:str) width+=glyphs[c<127?c:'?'].advance*scale+tracking;

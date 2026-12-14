@@ -21,8 +21,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build game simulation and cook the level
+      - name: Build the Windows simulation and cook the level
+        if: runner.os == 'Windows'
         run: python tools/uw.py build --agent
+      - name: Build the Linux simulation and Vulkan inspector
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core
+          python tools/uw.py build --inspect
+          python tools/uw.py doctor --inspect
       - name: Check JSON Lines and replay recovery
         run: python tests/agent_contract.py
       - name: Check each scenario
@@ -38,3 +46,12 @@ jobs:
         run: |
           python -m pip install "mcp==1.30.0"
           python tests/mcp_session.py
+      - name: Check screenless rendering, replay cameras and offline audio
+        if: runner.os == 'Linux'
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY
+          export VK_DRIVER_FILES=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -f "$VK_DRIVER_FILES"
+          python tests/mcp_session.py --render
+          python tests/audio_replay.py
+          python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1460 1463 --width 640 --height 360

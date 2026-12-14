@@ -12,6 +12,8 @@ BIN = ROOT / "out/bin"
 QUICK = ROOT / "out/agent" / sys.platform
 SUFFIX = ".exe" if os.name == "nt" else ""
 PROTOCOL = "undertow/1"
+INSPECTOR = BIN / "HuntersWake.exe" if os.name == "nt" else QUICK / "undertow_inspect"
+INSPECT_AGENT = INSPECTOR.parent / ("undertow_agent" + SUFFIX)
 
 
 def agent_path():

@@ -4,8 +4,10 @@
 #include "renderer.hpp"
 #include "overlay.hpp"
 #include "visibility.hpp"
+#ifndef UNDERTOW_NO_WINDOW
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
+#endif
 #include <array>
 #include <vector>
 #include <stdexcept>
@@ -50,9 +52,7 @@ struct FrameSlot {
     Buffer constants,overlay,readback;
     Image depth,shadow,reflection,mirrorDepth,sceneColor,bed,bedDepth,history;
 };
-struct PresentImage {
-    VkImage image{};
-    VkImageView view{};
+struct PresentImage : Image {
     VkSemaphore ready{};
 };
 enum Pipeline { Terrain, Reflected, Sun, Sky, Water, Rain, Temporal, Resolve, Hud, PipelineCount };
@@ -110,6 +110,7 @@ struct Renderer::Impl {
     void initDevice();
     void initDescriptors();
     void initSlots();
+    bool rebuildSurface();
     bool rebuild();
     void releaseChain();
     std::uint32_t memoryType(std::uint32_t mask,VkMemoryPropertyFlags required) const;

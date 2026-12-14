@@ -1,7 +1,9 @@
 #include "audio.hpp"
 #include "telemetry.hpp"
 #include "undertow/session.hpp"
+#ifndef UNDERTOW_NO_WINDOW
 #include <SDL3/SDL.h>
+#endif
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -332,6 +334,7 @@ public:
         }
     }
 };
+#ifndef UNDERTOW_NO_WINDOW
 namespace {
 std::vector<SDL_AudioDeviceID> playbackDevices() {
     int count=0;
@@ -388,6 +391,7 @@ void Sound::update(const View& v,bool inFocus) {
         bytes+=sizeof(block);
     }
 }
+#endif
 void renderAudio(const World& w,const fs::path& data,const fs::path& replay,const fs::path& output,
                  int seat,int firstTick) {
     if(fs::exists(output))throw std::runtime_error("Audio output already exists. Choose a new path.");

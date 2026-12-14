@@ -73,7 +73,7 @@ with Session() as match:
 - `events` reports interactions and phase transitions. A `tag` names its attacker, `target`, `reason` (`focus` or `contact`) and `outcome` (`recall` or `win`). Mantle emits `reach` on the first tick of the gesture. Turning away or falling out of range emits `miss` with `held_ticks`. Inspect `/players/1/reach_ticks` for the active count when Mantle is in seat 1. An `escaped` event explains an interrupted track. A recall and a tracking escape never describe the same tag. `"until":"result"` stops a step on the first result even if the bots would immediately start another round.
 - A digest identifies the observable state and map for regression checks on the same build. Floats may vary across compilers. For long-lived scenarios, assert the mechanics that matter.
 
-**MCP** is optional. Install `mcp==1.30.0` in your Python environment. Run `python tools/uw.py mcp --config` to print a configuration for this checkout. It does not edit client settings. The stdio server owns one private match, with `describe`, `level`, `observe`, `step`, `expect` and `reset`. After the Windows desktop build, add `--render` to the configuration command to enable `screenshot`. The server exposes no shell, path input or live player controls.
+**MCP** is optional. Install `mcp==1.30.0` in your Python environment. Run `python tools/uw.py mcp --config` to print a configuration for this checkout. It does not edit client settings. The stdio server owns one private match, with `describe`, `level`, `observe`, `step`, `expect` and `reset`. After `build --inspect`, add `--render` to the configuration command to enable `screenshot`. The server exposes no shell, path input or live player controls.
 
 ## Reproduce and inspect a failure
 
@@ -84,7 +84,23 @@ with Session() as match:
 .\uw.cmd capture --replay out/take.jsonl --seat 1 --hud --output out/north.png
 ```
 
-For a bad transition, shorten a replay to the last good command, reduce the next step's tick count and discard expectations that refer to later ticks. Capture both seats at the same tick. The capture path uses the native Vulkan renderer on Windows, so it needs a desktop session and a compatible graphics device even with a hidden window. The camera uses the simulated pose without network smoothing. The deterministic state is the regression signal. Pixels can vary with the driver.
+For a bad transition, shorten a replay to the last good command, reduce the next step's tick count and discard expectations that refer to later ticks. Capture both seats at the same tick. Capture runs the real Vulkan renderer without a window. The camera uses the simulated pose without network smoothing. The deterministic state is the regression signal. Pixels can vary with the driver.
+
+## Inspect without a desktop
+
+A Windows game build includes the inspector. On x86-64 Linux, use a C++20 compiler and a Vulkan 1.3 driver. A CPU driver works on machines without a GPU. For example, Ubuntu provides `libvulkan1`, `mesa-vulkan-drivers` and `fonts-dejavu-core`. The font is needed for text overlays. There is no X server, audio device or SDL dependency.
+
+```sh
+python3 tools/uw.py build --inspect
+python3 tools/uw.py doctor --inspect
+python3 tools/uw.py capture --view temple --width 960 --height 540 --output out/face.png
+python3 tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1451 1460 1463 --output out/contact
+python3 tools/uw.py listen --replay scenarios/reach.jsonl --seat 1 --from-tick 1420 --output out/reach.wav
+```
+
+The first Linux build downloads hash-checked graphics headers, the Vulkan loader source and the Linux shader compiler. Subsequent builds accept `--offline`. Rebuild with `--inspect` after changes to the renderer, materials or scene. `doctor --inspect` checks files and compares content IDs. A successful capture also checks that a driver can draw the scene.
+
+Screenshots use four frames per view to settle temporal history. The JSON includes the device and render path. On Windows, add `--desktop` to `capture`, `gallery`, `pace` or `check --render` to compare the hidden desktop client. Image hashes can differ across drivers, and the Linux text atlas uses a local system font. Treat CPU-rendered frames as visual evidence only. Use the desktop client for gameplay performance checks.
 
 ## Gather evidence
 
@@ -111,7 +127,7 @@ For a bad transition, shorten a replay to the last good command, reduce the next
 - For a moving contact check use `.\uw.cmd gallery --camera left --replay scenarios/reach.jsonl --seat 1 --ticks 1451 1461 1463 1464 --output out/reach`. Inspect the hand, guard and shoulders together in the final two frames.
 - `gallery` accepts up to 24 increasing replay ticks or a list of named views, such as `low high tunnel bridge roost portrait mantle`. Use the same ticks from the opposite seat to inspect a sightline. `listen` uses the client mixer to save stereo audio at 48 kHz. It runs the full mix from tick zero, then writes the samples after `--from-tick`. A cut should match the corresponding bytes of a full export, with 800 stereo frames per tick.
 - `audio-devices` enumerates local playback outputs. Keep names local and query fresh indices after changing devices. For a silent connection check, use `play --duel --hidden --frames 12`. The frame count starts when both seats have joined.
-- `pace` samples the same segment by frame number with the hidden client. The last frame is at `from_tick + floor((frames - 1) * 60 / fps)`. Supply one extra simulation tick for interpolation if the last frame falls between ticks. The timing report omits six startup frames. GPU durations use Vulkan timestamps where supported. The frame interval includes the requested cap. Both measurements stop short of physical display latency.
+- `pace` samples the same segment by frame number. The default offscreen path skips presentation and display synchronization. The last frame is at `from_tick + floor((frames - 1) * 60 / fps)`. Supply one extra simulation tick for interpolation if the last frame falls between ticks. The timing report omits six startup frames. GPU durations use Vulkan timestamps where supported. The frame interval includes the requested cap. Both measurements stop short of physical display latency.
 - Compare the image's 8 × 5 luminance grid, percentiles and mean neighbor contrast to a known good view before inspecting the PNG. In audio, inspect the RMS, peak, clipping count and stereo correlation before listening. A metric can flag a change without judging how it looks or sounds.
 - `doctor` reports the checkout revision, local modifications and the selected agent's SHA-256. Use `doctor --desktop` to compare content across builds. A checkout revision alone cannot identify stale binaries.
 - The top-level `map_id` identifies the playable layout. `content_id` additionally covers the exported model data. The desktop client and server verify the complete world fingerprint at connection. A recording can survive an art-only change if the playable map and simulated outcomes still match.

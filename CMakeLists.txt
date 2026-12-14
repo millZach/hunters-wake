@@ -87,7 +87,7 @@ compile_shader(resolve resolvePS ps)
 compile_shader(overlay overlayVS vs)
 compile_shader(overlay overlayPS ps)
 add_custom_target(undertow_shaders DEPENDS ${COMPILED_SPV})
-add_executable(undertow_client src/client/main.cpp src/client/renderer.cpp
+add_executable(undertow_client src/client/main.cpp src/client/inspection.cpp src/client/renderer.cpp
   src/client/device.cpp src/client/swapchain.cpp src/client/pipelines.cpp src/client/visibility.cpp
   src/client/overlay.cpp src/client/audio.cpp src/client/play.cpp src/client/telemetry.cpp src/client/motion.cpp src/client/gait.cpp src/client/controls.cpp)
 file(GLOB FOLEY CONFIGURE_DEPENDS "content/audio/*.wav" "content/audio/CREDITS.txt")

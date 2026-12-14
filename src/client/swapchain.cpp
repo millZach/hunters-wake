@@ -51,7 +51,7 @@ void Renderer::Impl::initSlots() {
         VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fc.flags=VK_FENCE_CREATE_SIGNALED_BIT;
         check(vkCreateFence(device,&fc,nullptr,&frame.fence),"Frame fence");
         VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        check(vkCreateSemaphore(device,&sc,nullptr,&frame.available),"Acquire semaphore");
+        if(window)check(vkCreateSemaphore(device,&sc,nullptr,&frame.available),"Acquire semaphore");
         VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         da.descriptorPool=descriptorPool;da.descriptorSetCount=1;da.pSetLayouts=&setLayout;
         check(vkAllocateDescriptorSets(device,&da,&frame.descriptor),"Descriptor set");
@@ -90,7 +90,8 @@ void Renderer::Impl::releaseChain() {
         destroy(slot.sceneColor);destroy(slot.bed);destroy(slot.bedDepth);
     }
     for(auto& i:images) {
-        if(i.view) vkDestroyImageView(device,i.view,nullptr);
+        if(i.memory)destroy(i); // Offscreen colour attachment owned by this renderer.
+        else if(i.view)vkDestroyImageView(device,i.view,nullptr);
         if(i.ready) vkDestroySemaphore(device,i.ready,nullptr);
     }
     images.clear();
@@ -98,7 +99,8 @@ void Renderer::Impl::releaseChain() {
     chain={};
 }
 
-bool Renderer::Impl::rebuild() {
+#ifndef UNDERTOW_NO_WINDOW
+bool Renderer::Impl::rebuildSurface() {
     int width=0,height=0;
     SDL_GetWindowSizeInPixels(window,&width,&height);
     if(width<=0 || height<=0 || (SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED)) return false;
@@ -121,7 +123,7 @@ bool Renderer::Impl::rebuild() {
             && fmt.colorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     });
     if(selected==formats.end()) throw std::runtime_error("The window requires an SDR 8-bit UNORM presentation mode");
-    auto prev=format; format=selected->format;
+    format=selected->format;
     check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical,surface,&count,nullptr),"Present modes");
     std::vector<VkPresentModeKHR> presentModes(count);
     check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical,surface,&count,presentModes.data()),"Read present modes");
@@ -149,6 +151,28 @@ bool Renderer::Impl::rebuild() {
         VkSemaphoreCreateInfo s{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         check(vkCreateSemaphore(device,&s,nullptr,&img.ready),"Present semaphore");
     }
+    std::cout<<"Surface "<<size.width<<" x "<<size.height<<" / "<<images.size()<<" buffers, "
+             <<(present==VK_PRESENT_MODE_FIFO_KHR?"FIFO":present==VK_PRESENT_MODE_MAILBOX_KHR?"mailbox":"immediate")<<std::endl;
+    return true;
+}
+#endif
+
+bool Renderer::Impl::rebuild() {
+    const auto prev=format;
+#ifndef UNDERTOW_NO_WINDOW
+    if(window) {
+        if(!rebuildSurface())return false;
+    } else
+#endif
+    {
+        // A fixed-size colour target per frame slot. Its fence guarantees
+        // the previous use is complete before discard, just like depth.
+        format=VK_FORMAT_R8G8B8A8_UNORM;
+        images.resize(slots.size());
+        for(auto& target:images)
+            static_cast<Image&>(target)=image(size,format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        std::cout<<"Offscreen "<<size.width<<" x "<<size.height<<std::endl;
+    }
     const VkExtent2D half{(size.width+1)/2,(size.height+1)/2};
     for(auto& slot:slots) {
         constexpr auto readable=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -164,8 +188,6 @@ bool Renderer::Impl::rebuild() {
     for(auto& slot:slots)writeDescriptors(slot);
     historyValid=false;
     if(prev!=format || !pipes[Terrain]) makePipelines();
-    std::cout<<"Surface "<<size.width<<" x "<<size.height<<" / "<<images.size()<<" buffers, "
-             <<(present==VK_PRESENT_MODE_FIFO_KHR?"FIFO":present==VK_PRESENT_MODE_MAILBOX_KHR?"mailbox":"immediate")<<std::endl;
     changed=false;return true;
 }
 Renderer::Impl::~Impl() {
@@ -190,7 +212,9 @@ Renderer::Impl::~Impl() {
         destroy(noise);destroy(atlas);destroy(vertices);destroy(indices);
         vkDestroyDevice(device,nullptr);
     }
+#ifndef UNDERTOW_NO_WINDOW
     if(surface) SDL_Vulkan_DestroySurface(instance,surface,nullptr);
+#endif
     if(instance) vkDestroyInstance(instance,nullptr);
 }
 } // namespace undertow
