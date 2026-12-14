@@ -660,6 +660,43 @@ void checkFeedback(const Scene& scene,const World& world,Role role) {
     }
 }
 
+// At rest the weight can shift between planted feet. Starting a vault
+// while standing up must not bypass the torso's crouch transition.
+void checkRest(const World& w,const Scene& scene,Role role) {
+    View v{};
+    v.seat=1;
+    v.match=newMatch(w);v.match.phase=Phase::Hunt;
+    auto& p=v.match.players[0];
+    p.role=role;p.active=true;
+    v.match.players[1].role=role==Role::Alien?Role::Cyborg:Role::Alien;
+    p.feet={11.546512f,0,-16.858658f};p.yaw=4.73672f;
+    const auto& bind=scene.bind[int(role)];
+    Matrices pose{};
+    auto where=[&](int j){return vec3(pose[j]*glm::vec4(xyz(bind[j]),1));};
+    vec3 toe[2]{},head{};
+    float travel=0;
+    for(int i=0;i<=360;++i) {
+        v.seconds=i*dt;
+        advanceStride(v,scene.bind,w,dt);
+        animate(pose,scene.bind,v,w);
+        if(!i){toe[0]=where(16);toe[1]=where(20);head=where(4);}
+        if(distance(toe[0],where(16))>.002f||distance(toe[1],where(20))>.002f)
+            throw std::runtime_error("The resting stance moved a planted foot");
+        travel=std::max(travel,distance(head,where(4)));
+    }
+    if(travel<.012f||travel>.09f)throw std::runtime_error("Unnatural weight shift");
+    v.remoteLow=1;
+    for(int i=0;i<16;++i)advanceStride(v,scene.bind,w,dt);
+    v.remoteLow=.75f;
+    advanceStride(v,scene.bind,w,dt);
+    if(!vaultTarget(w,v.match,0,p,p.vaultTo))throw std::runtime_error("Missing test surface");
+    p.vaultFrom=p.feet;p.vault=vaultTicks-1;p.grounded=false;
+    const float low=v.gait[0].low;
+    v.remoteLow=.57f;
+    advanceStride(v,scene.bind,w,dt);
+    if(low-v.gait[0].low>.091f)throw std::runtime_error("Stood up in one frame at vault entry");
+}
+
 void checkRecall(const World& w,const Scene& scene,Role role) {
     View v{};
     v.match.phase=Phase::Hunt;
@@ -703,6 +740,7 @@ int main(int argc,char** argv) try {
         Stats s;
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
         checkVault(scene,w,role);
+        checkRest(w,scene,role);
         checkRecall(w,scene,role);
         checkFeedback(scene,w,role);
         checkTransfer(w,scene,role);

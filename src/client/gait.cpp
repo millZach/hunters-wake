@@ -203,8 +203,12 @@ void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& 
         if(previous.active && next.active) {
             // Preserve upper body momentum on an abrupt stop, turn or
             // first vault tick, without delaying the player's view.
-            next.drive.easeFrom(previous.drive,1-std::exp(-10.9f*delta));
+            const float response=next.drive.moving<previous.drive.moving&&next.ready?7.5f:10.9f;
+            next.drive.easeFrom(previous.drive,1-std::exp(-response*delta));
             next.guard=std::max(next.guard,previous.guard-4.65f*delta);
+            // Release a crouch at the same speed even if a jump or vault
+            // takes the feet off the floor halfway through standing up.
+            next.low=std::clamp(next.low,previous.low-5.3f*delta,previous.low+5.3f*delta);
         }
         // Redirecting a stride can select another tread during a single
         // tick. Limit the correction before inverse kinematics so the leg
@@ -212,7 +216,6 @@ void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& 
         if(previous.ready && next.ready) {
             const float speed=std::hypot(p.velocity.x,p.velocity.z);
             const float travel=delta*(3.15f+.718f*speed);
-            next.low=std::clamp(next.low,previous.low-5.3f*delta,previous.low+5.3f*delta);
             next.tuck=std::clamp(next.tuck,previous.tuck-9*delta,previous.tuck+9*delta);
             for(int j=0;j<2;++j) {
                 const auto& a=previous.feet[j];

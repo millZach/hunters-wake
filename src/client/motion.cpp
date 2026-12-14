@@ -301,13 +301,17 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     // free shoulder and the head balance the weight in opposite directions.
     const float quiet=(1-moving)*(1-low)*(1-aim)*(1-std::max({pursuit.b,protect.b,task.b,flinch}));
     const float idle=quiet*drive.rest*(1-stagger.a);
-    const float poise=idle*(alien?-.91f:1.f)*(.84f+.19f*std::sin(.93f*time+.72f));
+    // Ease the weight across the soles and hold it there for a breath.
+    // The clavicles counter the loaded hip while the boots stay planted.
+    const float drift=std::sin((alien?.768f:.832f)*time+.57f*std::sin(.512f*time)+.74f);
+    const float loaded=glm::smoothstep(-.86f,.79f,drift);
+    const float poise=idle*(alien?-.91f:1.f)*(.42f+.71f*loaded);
     const float settle=std::sin(time*(alien?1.27f:1.68f)+.8f);
     const float tuck=gait.tuck;
     const float braceWeight=glm::smoothstep(.0f,.28f,climbTime)*(1-glm::smoothstep(.465f,.78f,climbTime));
     const float fold=p.vault?(1.f-glm::smoothstep(1.01f,1.41f,p.vaultTo.y-p.vaultFrom.y))*
         braceWeight:0.f;
-    const float crouch=(alien?.083f:.209f)*fold+(alien?.392f:.456f)*low-(alien?.074f:.119f)*tuck+(alien?.021f:.005f)+.026f*run+carry.a*moving+idle*(alien?.043f:.013f)
+    const float crouch=(alien?.083f:.209f)*fold+(alien?.392f:.456f)*low-(alien?.074f:.119f)*tuck+(alien?.021f:.005f)+.026f*run+carry.a*moving+idle*(alien?.068f:.013f)
         +.013f*aim+(own?.046f*v.landing:0.f)+.193f*pick+(.043f-.02f*low)*flinch+.142f*brace.b+.084f*push+
         (.031f*pursuit.b+.027f*protect.b)*(1.f-low)+collapse*(alien?.019f:.034f);
     // Keep the loaded knee planted as breathing and recoil move the trunk.
@@ -334,7 +338,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         vaultCarry=hold.outward*(clear*std::max(0.f,.43f+.047f*pushOff-space));
         vaultCarry.y=climb*(.111f+.232f*high+.044f*(1-high)*pushOff);
     }
-    const float lean=.047f+.301f*fold+(alien?0.f:.099f)*braceWeight+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.124f:.021f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
+    const float lean=.047f+.301f*fold+(alien?0.f:.099f)*braceWeight+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.237f:.037f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
         .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+climbLean+stagger.b*(alien?.352f:.073f)-.449f*kneel;
     const float recoil=tagged?follow.c:0.f;
     const float align=p.vault?.63f*std::atan2(hold.outward.x,hold.outward.z)*
@@ -365,11 +369,16 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     }
     // Keep the hands clear of the coat and let a resting hunter balance
     // the head against the loaded hip. The eyes track in head space.
-    const float listen=alien?(.043f*settle-.031f*breathe)*idle:0.f;
+    const float listen=alien?(.067f*settle-.046f*breathe)*idle:0.f;
+    // Short glances, with time to look between them. These use no rival
+    // information and yield to the player's aim and the posed portraits.
+    const float glanceTime=std::sin(.946f*time+.51f*std::sin(1.17f*time));
+    const float scan=(v.glance==0?1.f:0.f)*idle*(
+        glm::smoothstep(.56f,.918f,glanceTime)-.74f*glm::smoothstep(.43f,.941f,-glanceTime));
     const float glance=own?0.f:v.glance*(1-stagger.b);
-    skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.52f*gazeLift+.31f*p.pitch*(1-stagger.b)-(alien?.49f:.54f)*stagger.b,-.54f*turn-.53f*carry.c*moving+.37f*glance,0});
+    skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.52f*gazeLift+.31f*p.pitch*(1-stagger.b)-(alien?.49f:.54f)*stagger.b,-.54f*turn-.53f*carry.c*moving+.37f*glance+.042f*scan,0});
     skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.48f*gazeLift+.42f*p.pitch*(1-stagger.b)+.239f*flinch-.474f*stagger.b-(alien?0.f:.069f)*(1.f-aim),
-        -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance,.017f*breathe+.108f*flinch-.069f*glance+.036f*poise+.067f*lateral+listen});
+        -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance+(alien?.134f:.076f)*scan,.017f*breathe+.108f*flinch-.069f*glance+.036f*poise+.067f*lateral+listen});
     FootPlacement feet[2];
     float hipAdjust=0;
     for(int s=0;s<2;++s) {
@@ -480,6 +489,19 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             side*(.087f+.42f*pulse.b+idle*(alien?.106f:(s?.143f:.223f))),-side*((alien?.044f:.061f)+.074f*run-.011f*idle)});
         skin[arm+3]=skin[arm+2]*spin(pivot(arm+3),{
             -.11f+.113f*run+.032f*breathe+.12f*extend,side*(.13f+.91f*extend+(alien?.183f:s?.15f:.294f)*idle),side*.09f*run});
+        if(idle>.0001f) {
+            // The belt hand turns inward while the other arm hangs a
+            // little straighter. Mantle carries one long hand out in front
+            // of the knee, with the palm folded down towards the water.
+            if(!alien&&!s) {
+                const auto belt=point(skin[1],{-.168f,1.117f+.005f*settle,-.121f});
+                const auto rest=mat3(skin[1])*vec3(.158f,-.066f+.009f*settle,-.019f);
+                taskPose(skin,bind,arm+1,side,false,idle,belt,rest);
+            } else if(alien&&!s) {
+                const auto wrist=point(skin[1],{-.39f,.897f+.026f*settle,-.375f-.043f*loaded});
+                taskPose(skin,bind,arm+1,side,true,idle,wrist,{.149f,-.22f,-.123f});
+            }
+        }
         if(!alien && aim>.0001f)scanPose(skin,bind,arm+1,side,glm::smoothstep(.0f,1.f,aim)*(1-task.a));
         // The free hand turns towards a confirmed trace. Keep the other
         // hand free for Kestrel's sensor, or a separate return gesture when
