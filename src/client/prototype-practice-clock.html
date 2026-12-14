@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- Where should the field guide show that solo practice is paused while a duel stays live? Three variants, selected with ?variant=A, B or C. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunters Wake · Practice clock</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080a0b;color:#f4f1e8;font-family:"Segoe UI",sans-serif}
+#stage{height:100dvh;display:grid;place-items:center;padding:0 0 56px}
+article{width:min(100vw,calc((100dvh - 56px)*1.77778));aspect-ratio:16/9;container-type:inline-size;position:relative;overflow:hidden}
+.full{position:absolute;inset:0}h1,h2,p{margin:0;font-weight:400}small,.cap{text-transform:uppercase;font-weight:600;font-size:1.32cqw;letter-spacing:.23em}
+
+article{background:#161f22 url("../../docs/tide-station.png") center/cover;--glow:#8ad9ce;text-shadow:0 .11em .34em #03161b}
+#scene{font-size:1.65cqw}#scene.alien{--glow:#f4b36c}#scene:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#080e1720,transparent 30%,transparent 65%,#01070b65)}
+b,.cap,small,kbd{color:var(--glow)}kbd{font:600 1.54cqw "Segoe UI",sans-serif;margin-right:1.15cqw}
+
+#scene{font-size:1.55cqw}h2{font:400 4cqw/1.15 "Segoe UI",sans-serif}
+p{line-height:1.5}small{font-size:1.16cqw}kbd{font-size:1.42cqw}
+#A{background:linear-gradient(90deg,#03171eea 37%,#02161cce 51%,transparent);padding:6.8cqw 6.5cqw}
+#A h2{margin:1.18cqw 0}#A p{margin-bottom:.33cqw}#A hr{width:4.7cqw;margin:1.64cqw 0;border:none;border-top:.14cqw solid var(--glow)}
+#A dl{display:grid;grid-template-columns:11.2cqw 1fr;line-height:2.78cqw;margin:0 0 1.66cqw}dt{color:var(--glow)}dd{margin:0}
+footer{color:var(--glow);margin-top:1.7cqw;font-weight:600;font-size:1.42cqw}
+#B{display:flex;align-items:flex-end;background:linear-gradient(0deg,#021417fb 1%,#041319e3 29%,transparent 58%)}
+#B header{position:absolute;top:3.8cqw;right:4.3cqw;text-align:right;background:#03161bd9;padding:1.4cqw 1.7cqw}
+#B header strong{font-weight:300;font-size:3.2cqw;display:block;font-variant-numeric:tabular-nums}
+#B section{width:100%;margin:4cqw 5cqw;display:grid;grid-template-columns:39% 35% 26%;align-items:end}
+#B h2{margin:.55cqw 0 1cqw}
+#B p{margin:.86cqw 0}#C{display:grid;place-items:center;text-align:center;background:#02181dd9}
+#C section{width:67cqw;border-block:1px solid #537278;padding:2.6cqw 0}
+#C strong{display:block;font-size:3.5cqw;font-weight:400;margin:1.3cqw auto}
+#C small{letter-spacing:.28em}#C p{font-size:1.7cqw;margin:1cqw 0 0}#C footer{margin-top:2.8cqw}
+nav{display:flex;align-items:center;justify-content:center;position:fixed;left:50%;transform:translateX(-50%);bottom:9px;gap:5px;padding:5px;border-radius:32px;background:#fbfbfb;color:#222;box-shadow:0 0 0 1px #ffffff33,0 8px 24px #0009;white-space:nowrap;font-size:13px}
+button{background:#eeefef;border:0;border-radius:24px;padding:0 12px;line-height:32px;cursor:pointer;font:600 13px/32px "Segoe UI",sans-serif;color:#1a2425}button:focus-visible{outline:2px solid #3e869d}button:hover{background:#dce4e4}#label{min-width:121px;text-align:center;font-weight:600}
+
+@media(max-width:530px){nav{flex-wrap:wrap;width:94vw;border-radius:15px}#label{min-width:88px}button{line-height:28px;padding:0 8px}#stage{padding-bottom:94px}}
+</style></head>
+<body><main id="stage"><article id="scene"></article></main>
+<nav aria-label="Prototype switcher"><button id="prev" aria-label="Previous">←</button><span id="label"></span><button id="next" aria-label="Next">→</button><button id="device"></button><button id="hunter"></button><button id="state"></button></nav>
+<script>
+const $=id=>document.getElementById(id),u=new URL(location.href),q=u.searchParams
+let index=Math.max(0,['A','B','C'].indexOf(q.get('variant'))),pad=q.get('device')==='pad',alien=q.get('hunter')==='mantle',live=q.get('clock')==='live'
+
+function VariantA(){return '<div id="A" class="full"><small>Tide Station　 /　 '+statusLabel()+'</small><h2>'+hunter()+'</h2><p style="font-size:1.78cqw">'+cue()+'</p><p>'+(alien?'Pulse breaks tracking and delays a strike.':'Stay on target for 1.15 seconds. Cover breaks the track.')+'</p><hr><dl><dt>'+(pad?'Left stick':'W A S D')+'</dt><dd>'+(pad?'LB to run, B to crouch':'Shift to run, Ctrl to crouch')+'</dd><dt>'+(pad?'A':'Space')+'</dt><dd>Jump or vault low cargo</dd><dt>'+gather()+'</dt><dd>Take cell or fit seals at shelter</dd><dt>'+build()+'</dt><dd>Build shelter or set footstep lure</dd><dt>'+(pad?'Back':'H')+'</dt><dd>Toggle senses</dd></dl><p>Shelter recalls you once.</p><p>After 45 s, earn 7 s alone on the upper beacon to win.</p><footer>'+back()+'　　　'+(pad?'Y':'Tab')+'　Options</footer></div>'}
+function VariantB(){return '<div id="B" class="full"><header><small>'+statusLabel()+'</small><strong data-clock>00:18</strong></header><section><div><small>Tide Station　/　Prepare</small><h2>'+hunter()+'</h2><p>'+cue()+'</p><footer>'+back()+'</footer></div><div><p><kbd>'+gather()+'</kbd>Take a cell</p><p><kbd>'+build()+'</kbd>Build shelter</p><p><kbd>'+(pad?'Back':'H')+'</kbd>Toggle senses</p></div><div><p>Hold the upper beacon for seven seconds.</p><p>It opens 45 seconds into the hunt.</p></div></section></div>'}
+function VariantC(){return '<div id="C" class="full"><section><small>'+hunter()+'　 /　 Round 01</small><strong>'+statusLabel()+'</strong><p>Take a cell with <b>'+gather()+'</b>, then build shelter with <b>'+build()+'</b>.<br>It brings you back once.</p><p>'+cue()+'</p><footer>'+back()+'　 　 '+(pad?'Y':'Tab')+'　All controls</footer></section></div>'}
+const statusLabel=()=>live?'Duel live':'Practice paused',hunter=()=>alien?'Mantle':'Kestrel',gather=()=>pad?'X':'E',build=()=>pad?'Y':'Q'
+function cue(){return alien?(pad?'RT to strike. LT to pulse.':'Left click to strike. Right click to pulse.'):(pad?'Hold RT to track your rival.':'Hold left mouse to track your rival.')}
+function back(){return (pad?'Start':'F1')+'　'+(live?'Return':'Resume')}
+function show(){
+ $('scene').className=alien?'alien':''
+ $('scene').innerHTML=[VariantA,VariantB,VariantC][index]()
+ $('device').textContent=pad?'Controller':'Keyboard'
+ $('hunter').textContent=hunter()
+ $('state').textContent=live?'Duel':'Practice'
+ $('label').textContent='ABC'[index]+' · '+['Guide','Clock','Interlude'][index]
+ for(const [key,val]of Object.entries({variant:'ABC'[index],hunter:hunter().toLowerCase(),device:pad?'pad':'keys',clock:live?'live':'paused'}))q.set(key,val)
+ history.replaceState(null,'',u)
+}
+setInterval(()=>{const t=document.querySelector('[data-clock]');if(live&&t)t.textContent='00:'+String(18-(Math.floor(performance.now()/1000)%18)).padStart(2,'0')},250)
+function cycle(n){index=(index+n+3)%3;show()}
+$('prev').onclick=()=>cycle(-1);$('next').onclick=()=>cycle(1)
+$('device').onclick=()=>{pad=!pad;show()};$('hunter').onclick=()=>{alien=!alien;show()};$('state').onclick=()=>{live=!live;show()}
+onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return
+ if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1)}
+show()
+</script></body></html>
