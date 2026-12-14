@@ -311,24 +311,32 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             batchOffset+=bytes;
         };
         auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
-            DrawData d{model,{mirror,float(a),speed,cycle}};push(d);
+            const DrawData d{model,{mirror,float(a),speed,cycle}};
             if(a!=CyborgBody && a!=AlienBody) {
+                push(d);
                 const Draw range=a==Cover && speed<.5f?visibility.steelCover:draws[a];
                 issue(range);
                 return;
             }
             const auto role=a==AlienBody?1:0;
-            if(pass!=Terrain)
+            if(pass!=Terrain) {
+                push(d);
                 issue((pass==Sun&&!nearTile?visibility.silhouette:visibility.midDetail)[role]);
-            else if(speed<0 && !v.observer) {
+                return;
+            }
+            // Push after each bind. On lavapipe a depth-only draw could
+            // leave the next fragment shader reading the station's asset
+            // ID, losing the iris, cloth grain and shell highlights.
+            const auto hunterPass=[&](Pipeline p){pipeline(p);push(d);};
+            if(speed<0 && !v.observer) {
                 const auto local=std::span(frame.bones).subspan<jointCount,jointCount>();
                 visibility.firstPerson[role].collect(visibleBody,matrix*model,local);
                 // Reject hidden layers of cloth and shell before shading
                 // them. The depth and colour passes share the collar cut.
                 if(clipWater) {
-                    pipeline(HandDepth);batch(visibleBody);
-                    pipeline(Hands);
-                } else pipeline(Terrain);
+                    hunterPass(HandDepth);batch(visibleBody);
+                }
+                hunterPass(clipWater?Hands:Terrain);
                 batch(visibleBody);
             } else {
                 // Use projected size, so a narrow field of view or a higher
@@ -341,9 +349,9 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 if(nearSide>std::max(8.5f,1.27f*focal*Visibility::mediumCell))range=visibility.midDetail[role];
                 else if(nearSide>std::max(3.85f,1.27f*focal*Visibility::nearCell))range=visibility.nearDetail[role];
                 else if(!echo) {
-                    pipeline(BodyDepth);issue(range);
+                    hunterPass(BodyDepth);issue(range);
                 }
-                pipeline(echo?Terrain:Actor);
+                hunterPass(echo?Terrain:Actor);
                 issue(range);
             }
         };
