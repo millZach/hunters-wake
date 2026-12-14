@@ -332,22 +332,15 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         if(pass==Sun&&!nearTile) {
             for(const auto& part:windCasters)issue(part);
         } else {
-            visibility.collect(visible,frustum,v.eye,deck?frame.beacon.y:pass==Reflected?frame.screen.w:-1e9f);
-            if(pass==Sun) {
-                for(auto k:visible)issue(visibility.chunks[k].indices);
-            } else {
-                // Reuse the shadow split. Resolve solid silhouettes before
-                // paying for the many overlapping, alpha-tested leaf cards.
-                for(bool leaves : {false,true}) {
-                    if(leaves)pipeline(pass==Reflected?MirrorFoliage:Foliage);
-                    for(auto k:visible) {
-                        const auto& chunk=visibility.chunks[k];
-                        for(auto c=chunk.firstCaster;c<chunk.pastCaster;++c) {
-                            const auto& span=visibility.casters[c];
-                            if(span.moves==leaves)issue(span.draw);
-                        }
-                    }
-                }
+            const float floor=deck?frame.beacon.y:pass==Reflected?frame.screen.w:-1e9f;
+            visibility.collect(visible,frustum,v.eye,floor);
+            // The depth pass uses one pipeline. In the colour passes draw
+            // opaque geometry before overlapping alpha-tested leaves.
+            visibility.surfaces(visibleStation,visible,frustum,floor,pass!=Sun);
+            for(const auto& part:visibleStation.solid)issue(part);
+            if(!visibleStation.leaves.empty()) {
+                pipeline(pass==Reflected?MirrorFoliage:Foliage);
+                for(const auto& part:visibleStation.leaves)issue(part);
             }
         }
         if(report) {

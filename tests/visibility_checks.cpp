@@ -85,6 +85,31 @@ int main() try {
         const auto expected=moving?std::vector<unsigned>{32,44,45}:std::vector<unsigned>{4,1,49};
         if(actual!=expected)throw std::runtime_error("Missing, repeated or misclassified shadow triangle");
     }
+    // One 4 m cell spans both sides of a reflection plane. The upper
+    // group crosses it at one vertex. A gust can bend the leaf just
+    // outside the right clip plane into view.
+    Scene layers;
+    auto strip=[&](float y,float x,unsigned material,unsigned copies) {
+        const auto base=std::uint32_t(layers.vertices.size());
+        for(auto p:{Vec3{x,y,.4f},Vec3{x+.12f,y,.4f},Vec3{x,y+.2f,.4f}})
+            layers.vertices.push_back({p,{},0,material});
+        for(unsigned i=0;i<copies;++i)
+            layers.indices.insert(layers.indices.end(),{base,base+1,base+2});
+    };
+    strip(.1f,0,1,576);strip(.41f,0,1,576);strip(.68f,1.016f,32,1);strip(.62f,2.2f,1,1);
+    layers.draws[Station]={0,std::uint32_t(layers.indices.size())};
+    vis.partition(layers);
+    std::vector<std::uint32_t> cells;
+    Visibility::Surfaces visible;
+    vis.collect(cells,camera,{0,0,0},.5f);
+    vis.surfaces(visible,cells,camera,.5f,true);
+    if(visible.solid.size()!=1 || visible.solid[0].first!=576*3 || visible.solid[0].count!=576*3 ||
+       visible.leaves.size()!=1 || visible.leaves[0].first!=1152*3 || visible.leaves[0].count!=3)
+        throw std::runtime_error("Missed a crossing triangle or reflected an invisible range");
+    vis.surfaces(visible,cells,camera,-1.f,false);
+    if(!visible.leaves.empty() || visible.solid.size()!=1 || visible.solid[0].first!=0 ||
+       visible.solid[0].count!=1153*3)
+        throw std::runtime_error("Close shadow runs did not rejoin in their original order");
     // A post crosses all tide levels, a hanging section only the two
     // highest. Neither the floor nor an unplaced asset can emit foam.
     Scene coast;
@@ -137,7 +162,7 @@ int main() try {
     }
     if(field.data.at(LampField::address(3,2,16)).y!=0)
         throw std::runtime_error("Lamp spilled into a distant cell");
-    std::cout<<"Body visibility, draw order, sun casters, water contacts and local lights passed\n";
+    std::cout<<"Body visibility, reflection planes, draw order, sun casters, water contacts and local lights passed\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<'\n';

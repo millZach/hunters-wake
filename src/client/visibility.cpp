@@ -161,12 +161,28 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
                           {dst,count}});
         auto& chunk=chunks.back();
         chunk.firstCaster=std::uint32_t(casters.size());
+        // A cell can contain the foot of a piling and the whole deck
+        // above it. Bound shorter runs so the upper reflection does not
+        // process underwater hardware, even if both share a material.
+        constexpr unsigned run=288*3;
         for(auto k=dst;k<dst+count;k+=3) {
             const auto material=scene.vertices[packed[k]].material;
             // Matches the station branches of bend() in scene.hlsl.
             const bool wind=material==32 || material==44 || material==45;
-            if(k==dst || casters.back().moves!=wind)casters.push_back({{k,3},wind});
+            if(k==dst || casters.back().moves!=wind || casters.back().draw.count==run)
+                casters.push_back({{k,3},wind});
             else casters.back().draw.count+=3;
+        }
+        for(auto i=chunk.firstCaster;i<casters.size();++i) {
+            auto& span=casters[i];
+            vec3 low(1e9f),high(-1e9f);
+            for(auto k=span.draw.first;k<span.draw.first+span.draw.count;++k) {
+                const auto& p=scene.vertices[packed[k]].position;
+                const vec3 point(p.x,p.y,p.z);
+                low=glm::min(low,point);high=glm::max(high,point);
+            }
+            span.center=(low+high)*.5f;
+            span.extent=(high-low)*.5f+(span.moves?vec3(.06f,.01f,.04f):vec3(.0001f));
         }
         chunk.pastCaster=std::uint32_t(casters.size());
         dst+=count;
@@ -200,6 +216,24 @@ void Visibility::collectSun(std::vector<Draw>& out,const Frustum& clip,bool movi
             if(casters[k].moves!=moving)continue;
             const auto part=casters[k].draw;
             if(!out.empty() && out.back().first+out.back().count==part.first)out.back().count+=part.count;
+            else out.push_back(part);
+        }
+    }
+}
+
+void Visibility::surfaces(Surfaces& lists,std::span<const std::uint32_t> visible,
+                          const Frustum& clip,float minimumY,bool separateLeaves) const {
+    lists.solid.clear();
+    lists.leaves.clear();
+    for(auto i:visible) {
+        const auto& chunk=chunks[i];
+        for(auto k=chunk.firstCaster;k<chunk.pastCaster;++k) {
+            const auto& span=casters[k];
+            if(span.center.y+span.extent.y<minimumY || !clip.sees(span.center,span.extent))continue;
+            auto& out=separateLeaves&&span.moves?lists.leaves:lists.solid;
+            const auto part=span.draw;
+            if(!out.empty() && out.back().first+out.back().count==part.first)
+                out.back().count+=part.count;
             else out.push_back(part);
         }
     }

@@ -103,6 +103,7 @@ struct Renderer::Impl {
     Visibility visibility;
     std::vector<std::uint32_t> visible;
     std::vector<Draw> visibleBody;
+    Visibility::Surfaces visibleStation;
     std::array<Draw,AssetCount> draws{};
     std::array<Vec3,supplyCount> pickups{};
     std::array<BindPose,2> bind{};

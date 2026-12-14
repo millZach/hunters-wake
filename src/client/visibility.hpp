@@ -28,11 +28,20 @@ struct BodyRanges {
 };
 struct Visibility {
     std::vector<Batch> chunks;
-    struct Caster { Draw draw; bool moves; };
+    struct Caster {
+        Draw draw;
+        bool moves;
+        glm::vec3 center{},extent{};
+    };
     std::vector<Caster> casters;
     // The wide projection and static scene are fixed for the map lifetime.
     // Only foliage bends. Preserve triangle order within each draw class.
     void collectSun(std::vector<Draw>&,const Frustum&,bool moving) const;
+    // Reject only complete runs of triangles, then rejoin neighbouring
+    // survivors. Keep the cell and material ordering of the colour pass.
+    struct Surfaces { std::vector<Draw> solid,leaves; };
+    void surfaces(Surfaces&,std::span<const std::uint32_t> visible,
+                  const Frustum&,float minimumY,bool separateLeaves) const;
     static constexpr float mediumCell=.007f, nearCell=.0031f;
     std::array<Draw,2> silhouette{},midDetail{},nearDetail{};
     std::array<BodyRanges,2> firstPerson;
