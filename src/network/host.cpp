@@ -90,7 +90,7 @@ class Server {
     std::vector<Client> clients;
     std::minstd_rand rng{0x2411};
     bool hadConnection{};
-    Time emptySince{Clock::now()};
+    Time emptySince{Clock::now()},nextHeartbeat{};
     // GNS invokes the listen socket's callback synchronously from RunCallbacks.
     static inline Server* instance{};
 
@@ -185,12 +185,29 @@ class Server {
         }
     }
 
+    void publish(Time now,MatchClock clock) {
+        for (auto& c : clients) if (c.seat >= 0) {
+            auto packet = encode(match,c.seat,clock);
+            if (!c.impaired) runtime.transmit(c.conn,packet);
+            else if (!loss()) c.outgoing.push_back({delivery(now),packet});
+        }
+    }
     void advance(Time now) {
         std::array<Input,2> in{};
         for (auto& c : clients) {
             if (c.seat < 0) continue;
             auto& input=in[c.seat];
             input=c.consume(match.players[c.seat],now);
+            // Only the lone human on a practice host can stop the clock.
+            // Consume guide commands normally so held inputs cannot leak
+            // into play and a resume is ordered after its pause.
+            if(options.practice && c.latest.guide) {
+                if(now>=nextHeartbeat) {
+                    publish(now,MatchClock::Paused);
+                    nextHeartbeat=now+100ms;
+                }
+                return;
+            }
             const auto age=match.tick+1-input.viewTick;
             if(!(input.buttons&Focus) || match.players[c.seat].role!=Role::Cyborg ||
                !age || age>(c.impaired?maxViewAge:9u))input.viewTick=0;
@@ -202,12 +219,9 @@ class Server {
             frames.push_back(in);
         step(world,match,in);
         if(frames.size()>=tickRate)flushFrames();
+        nextHeartbeat={};
         if (match.tick % (tickRate/snapshotRate)) return;
-        for (auto& c : clients) if (c.seat >= 0) {
-            auto packet = encode(match,c.seat);
-            if (!c.impaired) runtime.transmit(c.conn,packet);
-            else if (!loss()) c.outgoing.push_back({delivery(now),packet});
-        }
+        publish(now,options.practice?MatchClock::Practice:MatchClock::Duel);
     }
 
 public:

@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x0d575455; // UTW, revision 13
+constexpr std::uint32_t protocol = 0x0e575455; // UTW, revision 14
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,6> pulse{Jump,Interact,Shelter,Ready,Strike,Focus};
@@ -19,6 +19,7 @@ struct Command {
     Input input;
     // Every newer sample also covers short presses missing from the stream.
     Presses presses{};
+    bool guide{};
     // Recover brief strike and pulse taps for Mantle. Never prolong
     // Kestrel's continuous track by reconstructing a released focus.
     std::uint16_t missed(const Presses& processed,Role role) const {
@@ -95,6 +96,7 @@ inline Writer encode(const CommandBatch& batch) {
         w.scalar(in.seq);w.scalar(in.forward);w.scalar(in.strafe);
         w.scalar(in.yaw);w.scalar(in.pitch);w.scalar<std::uint16_t>(in.buttons&held);w.scalar(in.viewTick);
         for(auto n:batch.data[i].presses)w.scalar(n);
+        w.scalar<std::uint8_t>(batch.data[i].guide);
     }
     return w;
 }
@@ -108,15 +110,18 @@ inline bool decode(Reader r,CommandBatch& batch) {
         in.seq=r.scalar<std::uint32_t>();in.forward=r.scalar<float>();in.strafe=r.scalar<float>();
         in.yaw=r.scalar<float>();in.pitch=r.scalar<float>();in.buttons=r.scalar<std::uint16_t>();in.viewTick=r.scalar<std::uint32_t>();
         for(auto& n:command.presses)n=r.scalar<std::uint32_t>();
-        if(!r.ok || in.buttons&~held || std::abs(in.yaw)>1e6f || std::abs(in.pitch)>1.6f ||
+        const auto guide=r.scalar<std::uint8_t>();
+        command.guide=guide!=0;
+        if(!r.ok || guide>1 || in.buttons&~held || std::abs(in.yaw)>1e6f || std::abs(in.pitch)>1.6f ||
             std::abs(in.forward)>1.001f || std::abs(in.strafe)>1.001f ||
             (i && !newer(in.seq,batch.data[i-1].input.seq)))return false;
     }
     return r.done();
 }
-inline Writer encode(const Match& m, int seat) {
+inline Writer encode(const Match& m, int seat,MatchClock clock=MatchClock::Duel) {
     Writer w(Kind::State);
     w.scalar<std::uint8_t>(static_cast<std::uint8_t>(seat));
+    w.scalar(clock);
     w.scalar(m.tick); w.scalar(m.round); w.scalar(m.remaining); w.scalar(m.huntElapsed);
     w.scalar(m.phase); w.scalar(m.winner); w.scalar(m.water);
     for (auto id : m.pickupOwner) w.scalar(id);
@@ -141,6 +146,8 @@ inline Writer encode(const Match& m, int seat) {
 inline bool decode(Reader r, Snapshot& out) {
     if (!r.header(Kind::State)) return false;
     out.seat = r.scalar<std::uint8_t>();
+    out.clock=r.scalar<MatchClock>();
+    if(out.clock>MatchClock::Paused)return false;
     Match& m = out.match;
     m.tick = r.scalar<std::uint32_t>(); m.round = r.scalar<std::uint32_t>();
     m.remaining = r.scalar<std::uint32_t>(); m.huntElapsed = r.scalar<std::uint32_t>();

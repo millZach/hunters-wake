@@ -275,7 +275,7 @@ int run(const Options& opt) {
             else huntControls(input,view.match.players[view.seat].role,(click&&captureMouse)||(trigger&&available),
                               (mouse&SDL_BUTTON_RMASK)||(available&&pad.secondary));
             game->update(delta,input,view,pulsePressed);
-            advanceStride(view,rigs,world,std::clamp(delta,.0f,.125f));
+            if(!view.paused || !view.help)advanceStride(view,rigs,world,std::clamp(delta,.0f,.125f));
             const int title=int(view.match.players[view.seat].role)+2*int(view.pad);
             if(view.connected && (lastRole!=title || lastSenses!=view.keys[9])){
                 lastRole=title;lastSenses=view.keys[9];
@@ -292,7 +292,7 @@ int run(const Options& opt) {
                 SDL_Delay(8);next=Clock::now();
                 continue;
             }
-            audio.update(view,!opt.hidden&&(focused||opt.audioDevice>=0));
+            audio.update(view,!opt.hidden && !(view.paused && view.help) && (focused||opt.audioDevice>=0));
         }
         inspection.prepare(view,frame,screenshot);
         if(renderer.present(view,screenshot)) {

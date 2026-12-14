@@ -158,7 +158,9 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         auto row=[&](std::string_view label,float x,float y,float size,vec4 tone,float space=0.f) {
             text(label,{left+x*u,top+y*u},size*u,tone,0,space*u);
         };
-        std::snprintf(buf,sizeof buf,"TIDE STATION     /     ROUND %02u",m.round);
+        const char* clock=v.failed?"OFFLINE":waiting?"WAITING":v.paused?"PRACTICE PAUSED":
+                          v.practice?"PRACTICE":result?"ROUND OVER":"DUEL LIVE";
+        std::snprintf(buf,sizeof buf,"TIDE STATION    /    %s    /    %02u",clock,m.round);
         row(buf,0,0,14,color,1.9f);
         row(v.options?"Options":synth?"Kestrel":"Mantle",0,53,42,white);
         if(!v.options) {
@@ -220,7 +222,9 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                 v.pad?"D-pad to select and adjust":"Up and down to select. Left and right to adjust.";
             row(note,0,394,15,white);
         }
-        row(v.pad?"START    Return":"F1    Return",0,448,15,color);
+        const char* back=v.pad?(v.paused?"START    Resume":"START    Return"):
+                               (v.paused?"F1    Resume":"F1    Return");
+        row(back,0,448,15,color);
         row(v.pad?(v.options?"Y    Guide":"Y    Options"):(v.options?"TAB    Guide":"TAB    Options"),150,448,15,color);
     } else if(result) {
         // Keep the contact and reaction visible first. Ready input is

@@ -165,7 +165,8 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         m.water=.75f;m.phase=Phase::Hunt;m.remaining=beaconTicks-7*tickRate;v.hunt=1;
         m.control={5*tickRate,2*tickRate};
     } else if(name==L"guide"||name==L"guide-alien"){
-        v.help=true;v.seat=name==L"guide"?0:1;v.eye={-4.2f,1.65f,19.65f};
+        v.help=true;v.practice=v.paused=name==L"guide";
+        v.seat=name==L"guide"?0:1;v.eye={-4.2f,1.65f,19.65f};
     } else if(name==L"pumps") {
         v.eye={1.216f,5.156f,-1.06f};v.yaw=-1.198f;v.pitch=-.071f;v.fov=67.f;
     } else if(name==L"operations") {

@@ -13,7 +13,7 @@ struct Peer::Impl {
     std::string state{"Connecting to localhost"};
     std::uint32_t tick{}, ack{};
     int seat{-1};
-    bool closed{}, sentHello{}, sampled{}, dirty{}, edge{};
+    bool closed{}, sentHello{}, sampled{}, dirty{}, edge{}, paused{};
 
     Impl(std::uint64_t fingerprint, NetworkOptions options) : hello{fingerprint,options.impaired} {
         try {
@@ -42,7 +42,7 @@ struct Peer::Impl {
             dirty = edge = false;
         }
     }
-    void send(const Input& input) {
+    void send(const Input& input,bool guide) {
         if (closed || (sampled && !newer(input.seq,cmd.input.seq))) return;
         for (std::size_t i = 0; i < pulse.size(); ++i) {
             if ((input.buttons & pulse[i]) && !(cmd.input.buttons & pulse[i])) {
@@ -50,6 +50,8 @@ struct Peer::Impl {
                 edge = true;
             }
         }
+        if(cmd.guide!=guide)edge=true;
+        cmd.guide=guide;
         cmd.input = input;
         history.append(cmd);
         dirty = sampled = true;
@@ -92,8 +94,16 @@ struct Peer::Impl {
                 return {};
             }
             const auto processed = snap.match.players[snap.seat].ack;
-            if (seat >= 0 && (snap.seat != seat || !newer(snap.match.tick,tick) || newer(ack,processed)))
-                continue;
+            if (seat >= 0 && (snap.seat != seat || newer(ack,processed)))continue;
+            const bool stopped=snap.clock==MatchClock::Paused;
+            if(seat>=0 && !newer(snap.match.tick,tick)) {
+                // A pause may begin on a tick already displayed. Accept
+                // that transition once. Later copies only prove liveness.
+                if(!stopped || tick!=snap.match.tick || ack!=processed)continue;
+                lastReceive=Clock::now();
+                if(paused)continue;
+            }
+            paused=stopped;
             ack = processed;
             tick = snap.match.tick;
             seat = snap.seat;
@@ -111,7 +121,7 @@ struct Peer::Impl {
 Peer::Peer(std::uint64_t mapFingerprint, NetworkOptions options)
     : impl(std::make_unique<Impl>(mapFingerprint,options)) {}
 Peer::~Peer() = default;
-void Peer::send(const Input& input) { impl->send(input); }
+void Peer::send(const Input& input,bool guide) { impl->send(input,guide); }
 std::optional<Snapshot> Peer::poll() { return impl->poll(); }
 const std::string& Peer::status() const { return impl->state; }
 bool Peer::failed() const { return impl->closed; }

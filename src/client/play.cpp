@@ -105,6 +105,7 @@ void Play::confirm(const Snapshot& snap) {
     const bool rivalRecalled=m.players[1-seat].recalled&&!state.players[1-seat].recalled;
     const auto previousAck=before.ack;
     state=m;joined=true;
+    if(snap.clock==MatchClock::Paused)pending.clear();
     while(!pending.empty()&&static_cast<std::int32_t>(pending.front().seq-me.ack)<=0) pending.pop_front();
     predicted=me;
     projected=m;lookahead=0;
@@ -174,9 +175,16 @@ Hunter Play::interpolate() const {
     return remote.back().pose;
 }
 void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
-    float delta=std::clamp(realSeconds,0.f,.125f);time+=delta;
-    if(auto snap=peer.poll())confirm(*snap);
-    if(v.help)buttons={};
+    // Keep the transport alive while the server clock is stopped. Leave
+    // the interpolation fraction and both poses exactly where they were.
+    const float delta=v.paused && v.help?0.f:std::clamp(realSeconds,0.f,.125f);
+    time+=delta;
+    if(auto snap=peer.poll()) {
+        v.practice=snap->clock!=MatchClock::Duel;
+        v.paused=snap->clock==MatchClock::Paused;
+        confirm(*snap);
+    }
+    if(v.help){buttons={};input={};}
     else buttons.sample(input.buttons,pulsePressed,state.players[seat].role==Role::Alien);
     if(joined&&!peer.failed()) {
         accumulator+=delta;
@@ -184,6 +192,10 @@ void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
             accumulator-=dt;
             input.seq=++seq;input.yaw=yaw;input.pitch=pitch;
             input.buttons=buttons.take();
+            if(v.help && v.practice) {
+                peer.send(input,true);
+                continue;
+            }
             if(!input.viewTick && !remote.empty() && (input.buttons&Focus)) {
                 // Date the pose on the previous frame, not a newly polled
                 // snapshot which the player has not yet seen.

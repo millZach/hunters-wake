@@ -13,7 +13,9 @@ static std::optional<Snapshot> packet;
 struct Peer::Impl {};
 Peer::Peer(std::uint64_t,NetworkOptions) {}
 Peer::~Peer()=default;
-void Peer::send(const Input&) {}
+static Input sent;
+static bool requestedPause{};
+void Peer::send(const Input& input,bool guide) {sent=input;requestedPause=guide;}
 std::optional<Snapshot> Peer::poll() { return std::exchange(packet,std::nullopt); }
 const std::string& Peer::status() const { static const std::string status="connected";return status; }
 bool Peer::failed() const { return false; }
@@ -21,6 +23,38 @@ bool Peer::failed() const { return false; }
 
 namespace {
 using namespace undertow;
+void checkGuide(const World& w) {
+    auto m=newMatch(w);
+    m.phase=Phase::Hunt;m.tick=3101;m.huntElapsed=1661;m.remaining=huntTicks-m.huntElapsed;
+    m.water=.75f;
+    for(auto& p:m.players)p.active=p.grounded=true;
+    for(bool solo:{true,false}) {
+        Play game(w,{});View v{};
+        auto live=solo?MatchClock::Practice:MatchClock::Duel;
+        packet.emplace(m,0,live);
+        game.update(0,{},v);
+        v.help=true;
+        const Input accidental{0,1,0,0,0,Jump|Interact|Focus};
+        game.update(dt,accidental,v);
+        if(requestedPause!=solo || sent.forward!=0 || sent.buttons)
+            throw std::runtime_error("Guide leaked a held button or sent the wrong clock state");
+        if(solo)packet.emplace(m,0,MatchClock::Paused);
+        game.update(dt,accidental,v);
+        auto eye=v.eye;
+        auto seconds=v.seconds;
+        v.options=true;
+        for(int i=0;i<600;++i)game.update(.5f*dt,accidental,v);
+        if(v.paused!=solo || (v.seconds==seconds)!=solo || (solo && glm::distance(eye,v.eye)>.00001f))
+            throw std::runtime_error("Field guide clock or camera drifted");
+        v.help=v.options=false;
+        game.update(dt,{},v);
+        if(requestedPause || sent.buttons || v.seconds<=seconds)
+            throw std::runtime_error("Stale interaction on return from guide");
+        packet.emplace(m,0,live);
+        game.update(dt,{},v);
+        if(v.paused)throw std::runtime_error("Guide did not release practice");
+    }
+}
 // A runner leaves a 1.66 m container just as the other hunter arrives
 // underneath. Both clients saw a large correction on this frame. Rebuild
 // the same ten queued controls, then deliver the two-tick acknowledgment.
@@ -172,6 +206,7 @@ void checkFinish(const World& world,int seat,int rate) {
 
 int main(int argc,char** argv) try {
     const auto w=undertow::readWorld(argc>1?argv[1]:"out/bin/data/station.utw");
+    checkGuide(w);
     checkPredictionLimit(w);
     for(int seat:{0,1})checkCrossing(w,seat);
     for(int seat:{0,1})for(int hz:{30,60,90,120,144,240}) {

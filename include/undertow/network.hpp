@@ -14,14 +14,17 @@ struct NetworkOptions {
     Difficulty difficulty{Difficulty::Standard};
     std::uint32_t seed{1};
 };
-struct Snapshot { Match match; int seat{}; };
+// The practice clock belongs to the server. A pause is transport state
+// only and never appears as artificial simulation ticks in a recording.
+enum class MatchClock : std::uint8_t { Duel, Practice, Paused };
+struct Snapshot { Match match; int seat{}; MatchClock clock{}; };
 class Peer {
 public:
     Peer(std::uint64_t mapFingerprint, NetworkOptions);
     ~Peer();
     Peer(const Peer&) = delete;
     Peer& operator=(const Peer&) = delete;
-    void send(const Input&);
+    void send(const Input&,bool guide=false);
     std::optional<Snapshot> poll(); // latest valid snapshot, nonblocking
     const std::string& status() const; // connection/rejection status for display
     bool failed() const;

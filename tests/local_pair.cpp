@@ -38,10 +38,10 @@ void checkWire() {
         p.vault=vaultTicks-1;p.vaultFrom={1,2,3};p.vaultTo={4,5,6};
         p.burst=sidestepCycle;p.sideHeld=true;p.reachAge=reachTicks;p.lure=lureTicks;p.spare=Spare::Lure;p.lureOrigin={1,2,3};
     }
-    auto bytes = net::encode(m,1);
+    auto bytes = net::encode(m,1,MatchClock::Paused);
     net::Reader reader{{bytes.bytes.data(),bytes.used}};
     Snapshot snap;
-    require(net::decode(reader,snap) && snap.match.score == m.score && snap.match.winner == 1 &&
+    require(net::decode(reader,snap) && snap.clock==MatchClock::Paused && snap.match.score == m.score && snap.match.winner == 1 &&
             snap.match.players[1].ack == 34 && snap.match.players[1].splashing &&
             snap.match.control==m.control && snap.match.outcome==m.outcome &&
             snap.match.players[0].carrying && snap.match.pickupOwner == m.pickupOwner,"snapshot encoding");
@@ -75,6 +75,7 @@ void checkWire() {
     // the time the next batch arrives, only the cumulative press count.
     auto& released=commands.data[3];
     released.input.buttons=0;
+    released.guide=true;
     released.presses[released.presses.size()-2]=1;
     released.presses.back()=1;
     const auto payload=net::encode(commands);
@@ -82,7 +83,7 @@ void checkWire() {
     require(net::decode({{payload.bytes.data(),payload.used}},decoded) && decoded.count==4 &&
             decoded.data[0].input.viewTick==121 && decoded.data[3].input.viewTick==124,"view tick lost");
     const auto& last=decoded.data[3];
-    require(decoded.data.front().input.buttons==Strike && !last.input.buttons &&
+    require(!decoded.data.front().guide && last.guide && decoded.data.front().input.buttons==Strike && !last.input.buttons &&
             last.missed({},Role::Alien)==(Focus|Strike) &&
             !last.missed(last.presses,Role::Alien) && !last.missed({},Role::Cyborg),
             "lost, repeated or misattributed strike or pulse");
@@ -136,6 +137,38 @@ Snapshot waitFor(Peer& peer, Phase phase, int seat) {
     throw std::runtime_error("No expected phase, "+peer.status());
 }
 
+void readGuide(Peer& peer,std::uint32_t& seq) {
+    auto start=waitFor(peer,Phase::Prepare,0);
+    require(start.clock==MatchClock::Practice,"practice not advertised");
+    const auto deadline=Clock::now()+2s;
+    while(Clock::now()<deadline) {
+        peer.send(Input{++seq},true);
+        if(auto stopped=peer.poll();stopped && stopped->clock==MatchClock::Paused) {
+            const auto frozen=stopped->match;
+            const auto until=Clock::now()+5400ms;
+            while(Clock::now()<until) {
+                require(!peer.poll() && !peer.failed(),"pause advanced or timed out");
+                std::this_thread::sleep_for(5ms);
+            }
+            const auto resumeBy=Clock::now()+2s;
+            while(Clock::now()<resumeBy) {
+                peer.send(Input{++seq});
+                if(auto resumed=peer.poll()) {
+                    auto ticks=resumed->match.tick-frozen.tick;
+                    require(resumed->clock==MatchClock::Practice && ticks>0 && ticks<=12 &&
+                            frozen.remaining-resumed->match.remaining==ticks,"practice clock jumped");
+                    std::cout<<"Practice resumed after 5.4 s at tick "<<frozen.tick<<" + "<<ticks<<std::endl;
+                    return;
+                }
+                std::this_thread::sleep_for(16ms);
+            }
+            throw std::runtime_error("Unable to resume practice");
+        }
+        std::this_thread::sleep_for(16ms);
+    }
+    throw std::runtime_error("Practice clock did not stop");
+}
+
 void exercise(Peer& peer, const World& w, int seat, bool practice, std::uint32_t& seq) {
     auto snap = waitFor(peer,Phase::Prepare,seat);
     const auto start = Clock::now();
@@ -146,6 +179,7 @@ void exercise(Peer& peer, const World& w, int seat, bool practice, std::uint32_t
     std::uint32_t ack = snap.match.players[seat].ack;
     while (Clock::now()-start < 9s) {
         if (auto next = peer.poll()) {
+            require(next->clock==(practice?MatchClock::Practice:MatchClock::Duel),"Unexpected pause");
             require(net::newer(next->match.tick,snap.match.tick),"Stale snapshot");
             snap = *next;
             ++received;
@@ -177,7 +211,8 @@ void exercise(Peer& peer, const World& w, int seat, bool practice, std::uint32_t
         if (jumped && me.feet.y > .2f) airborne = true;
         // Send faster than the simulation. Single-sample E/Q/Jump must survive
         // the next input arriving before a simulation tick consumes them.
-        peer.send(input);
+        // Even an explicit pause request cannot stop a two-player host.
+        peer.send(input,!practice && seat==0);
         if (airborne && me.deployed && other.deployed && me.ack > 0 &&
             snap.match.pickupOwner[seat] == seat && snap.match.pickupOwner[1-seat] == 1-seat) {
             if (bothSince == Clock::time_point{}) bothSince = Clock::now();
@@ -286,6 +321,7 @@ int wmain(int argc, wchar_t** argv) try {
     {
         Peer first(w.fingerprint,options);
         if (options.practice) {
+            readGuide(first,seq);
             exercise(first,w,0,true,seq);
             Child extra(self,args+L" --overflow");
             extra.finish(7000);

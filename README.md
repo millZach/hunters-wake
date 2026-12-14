@@ -74,6 +74,8 @@ Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker 
 
 **Sound captions** start off. In Options, use the arrows or D-pad to turn them on. One line names a nearby sound and its general direction, even with senses hidden or sound muted. Decoys use the same captions as footsteps. Warnings and recalls take priority over footsteps.
 
+Opening the guide pauses solo practice, including the tide and the opponent. F1 or Start resumes play. In a two-player match the clock keeps running while you read. The heading shows whether practice is paused or a duel is live.
+
 Use the arrows or D-pad to adjust sensitivity, field of view, volume, display scale, contrast and vertical inversion. Keyboard bindings are editable in Options. Settings are saved locally. F3 shows diagnostics, F11 toggles fullscreen and F12 saves a PNG under `out/bin/captures`. Esc closes the guide, releases the mouse or exits when released.
 
 Move forward and jump against low cargo to vault. Kestrel can sprint sideways to dodge. Release before trying again. A sidestep takes five seconds to recharge.
