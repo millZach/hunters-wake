@@ -18,7 +18,7 @@ Match newMatch(const World& w) {
 bool canPlace(const World& w, const Match& m, int seat, Vec3& position) {
     if (seat < 0 || seat > 1) return false;
     const auto& p = m.players[seat];
-    position = {p.feet.x+2.05f*std::sin(p.yaw),p.feet.y,p.feet.z-2.05f*std::cos(p.yaw)};
+    position = {p.feet.x+2.05f*sim::math::sin(p.yaw),p.feet.y,p.feet.z-2.05f*sim::math::cos(p.yaw)};
     if (!p.active || !p.grounded || !p.carrying || p.deployed || p.recalled ||
         (m.phase != Phase::Prepare && m.phase != Phase::Hunt)) return false;
     if(std::abs(position.y-w.beacon.y)<.2f && flatDistance(position,w.beacon)<beaconRadius+1.2f)
@@ -52,10 +52,10 @@ bool sim::focused(const World& w, const Match& m, const Hunter& c, const Hunter&
     const float range = flatDistance(from,base);
     if (range > focusRange || veiled(a)) return false;
     Vec3 target = base;
-    target.y += std::clamp(from.y+range*std::tan(c.pitch)-base.y,.35f,height(a)-.05f);
+    target.y += std::clamp(from.y+range*sim::math::tan(c.pitch)-base.y,.35f,height(a)-.05f);
     const float dx = target.x-from.x, dy = target.y-from.y, dz = target.z-from.z;
-    const float dot = (dx*std::sin(c.yaw)-dz*std::cos(c.yaw))*std::cos(c.pitch) +
-                      dy*std::sin(c.pitch);
+    const float dot = (dx*sim::math::sin(c.yaw)-dz*sim::math::cos(c.yaw))*sim::math::cos(c.pitch) +
+                      dy*sim::math::sin(c.pitch);
     // Aim at any point along the visible body within a four-degree half cone.
     return dot >= .99756405f*std::sqrt(dx*dx+dy*dy+dz*dz) &&
            lineOfSight(w,m,from,target);
@@ -194,7 +194,7 @@ static bool tracking(const World& w,Match& m,const Hunter& c,const Hunter& a,con
 bool advanceReach(const World& w,const Match& m,Hunter& a,const Hunter& c) {
     const auto center=bodyOrigin(c);
     const float distance=flatDistance(center,a.feet);
-    const float forward=(center.x-a.feet.x)*std::sin(a.yaw)-(center.z-a.feet.z)*std::cos(a.yaw);
+    const float forward=(center.x-a.feet.x)*sim::math::sin(a.yaw)-(center.z-a.feet.z)*sim::math::cos(a.yaw);
     // Begin the gesture at the end of recovery, but never score during it.
     // Looking away or slipping behind cover costs the whole approach.
     if(m.phase!=Phase::Hunt || a.escape || c.escape || a.vault ||

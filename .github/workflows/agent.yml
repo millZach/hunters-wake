@@ -10,6 +10,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   portable:
+    outputs:
+      linux_recording: ${{ steps.recording.outputs.Linux }}
+      windows_recording: ${{ steps.recording.outputs.Windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -31,6 +34,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core
           python tools/uw.py build --inspect
           python tools/uw.py doctor --inspect
+      - name: Freeze both pilots and every checkpoint
+        id: recording
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/uw.py freeze --file scenarios/first-hunt.jsonl --output out/opening.jsonl
+          signature=$(tr -d '\r' < out/opening.jsonl | sha256sum | cut -d' ' -f1)
+          echo "$RUNNER_OS=$signature" >> "$GITHUB_OUTPUT"
       - name: Check JSON Lines and replay recovery
         run: python tests/agent_contract.py
       - name: Check each scenario
@@ -55,3 +66,15 @@ jobs:
           python tests/mcp_session.py --render
           python tests/audio_replay.py
           python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1460 1463 --width 640 --height 360
+  replay-parity:
+    needs: portable
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Compare Windows and Linux inputs and state hashes
+        env:
+          WINDOWS: ${{ needs.portable.outputs.windows_recording }}
+          LINUX: ${{ needs.portable.outputs.linux_recording }}
+        run: |
+          echo "Windows $WINDOWS / Linux $LINUX"
+          test -n "$WINDOWS" && test "$WINDOWS" = "$LINUX"

@@ -98,7 +98,7 @@ Vec3 bodyOrigin(const Hunter& p) {
     const auto& a=p.vaultFrom;
     const auto& b=p.vaultTo;
     const float forward=ease((t-.153f)/.847f);
-    return {std::lerp(a.x,b.x,forward),std::lerp(a.y,b.y,ease(t)),std::lerp(a.z,b.z,forward)};
+    return {sim::math::lerp(a.x,b.x,forward),sim::math::lerp(a.y,b.y,ease(t)),sim::math::lerp(a.z,b.z,forward)};
 }
 
 bool vaultTarget(const World& w,const Match& m,int seat,const Hunter& p,Vec3& destination) {
@@ -106,7 +106,7 @@ bool vaultTarget(const World& w,const Match& m,int seat,const Hunter& p,Vec3& de
     if(!p.active || !p.grounded || p.crouched || p.vault || sidestepping(p) || veiled(p) ||
        (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt))return false;
     const auto base=bounds(w);
-    const float dx=std::sin(p.yaw),dz=-std::cos(p.yaw);
+    const float dx=sim::math::sin(p.yaw),dz=-sim::math::cos(p.yaw);
     const auto front=[&](float distance) {
         return Vec3{p.feet.x+dx*distance,p.feet.y,p.feet.z+dz*distance};
     };
@@ -148,7 +148,7 @@ bool climb(const World& w,const Match& m,int seat,Hunter& p) {
     const auto& a=p.vaultFrom;
     const auto& b=p.vaultTo;
     const float crest=.053f*ease(t/.54f)*(1-ease((t-.7f)/.3f));
-    Vec3 next{std::lerp(a.x,b.x,over),std::lerp(a.y,b.y,lift)+crest,std::lerp(a.z,b.z,over)};
+    Vec3 next{sim::math::lerp(a.x,b.x,over),sim::math::lerp(a.y,b.y,lift)+crest,sim::math::lerp(a.z,b.z,over)};
     // Dynamic cover and a rival can arrive after takeoff. Drop back into
     // regular gravity at the last legal point. Never teleport through them.
     const auto& rival=m.players[1-seat];
@@ -174,7 +174,7 @@ void moveBody(const World& w,const Match& m,int seat,Hunter& p) {
     constexpr float separation=.80f;
     if (rival.active && rx*rx+rz*rz<1.21f &&
         rival.feet.y < p.feet.y+height(p) && p.feet.y < rival.feet.y+height(rival)) {
-        const float distance=std::hypot(rx,rz);
+        const float distance=sim::math::hypot(rx,rz);
         const float nx=distance>eps?rx/distance:(seat?1.f:-1.f);
         const float nz=distance>eps?rz/distance:0.f;
         const float closing=nx*p.velocity.x+nz*p.velocity.z;
@@ -253,25 +253,25 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     // keeps a safe line from above at the cost of giving up the short route.
     const float drag = (p.role==Role::Alien ? .158f : .42f)*waterDepth;
     const float f = axis(input.forward), s = axis(input.strafe);
-    const float length=std::hypot(f,s);
+    const float length=sim::math::hypot(f,s);
     const float heading=length>.001f?f/length:1.f;
     // A backpedal cannot match a forward sprint. Turning to run is faster,
     // but gives up sight of the other player. Smoothly interpolate strafing.
     const float pace=running?runSpeed:4.25f;
     const float lateral=evading?8.72f:running?5.45f:4.02f;
-    const float directional=heading>=0?std::lerp(lateral,pace,heading):
-                                         std::lerp(lateral,3.10f,-heading);
+    const float directional=heading>=0?sim::math::lerp(lateral,pace,heading):
+                                         sim::math::lerp(lateral,3.10f,-heading);
     const float speed=(p.crouched?2.25f:p.aiming?std::min(directional,3.16f):directional)*(1-drag);
     const float scale = speed/std::max(1.f,length);
-    const float dx = scale*(std::sin(p.yaw)*f+std::cos(p.yaw)*s)-p.velocity.x;
-    const float dz = scale*(-std::cos(p.yaw)*f+std::sin(p.yaw)*s)-p.velocity.z;
+    const float dx = scale*(sim::math::sin(p.yaw)*f+sim::math::cos(p.yaw)*s)-p.velocity.x;
+    const float dz = scale*(-sim::math::cos(p.yaw)*f+sim::math::sin(p.yaw)*s)-p.velocity.z;
     const float accel = (evading?78.f:p.grounded?43.f:13.f)*dt;
-    const float blend = accel/std::max(accel,std::hypot(dx,dz));
+    const float blend = accel/std::max(accel,sim::math::hypot(dx,dz));
     p.velocity.x += blend*dx;
     p.velocity.z += blend*dz;
     // Keep the collision step bounded even when predicting from a corrected velocity.
     const float cap=evading?8.72f:runSpeed;
-    const float limit = cap/std::max(cap,std::hypot(p.velocity.x,p.velocity.z));
+    const float limit = cap/std::max(cap,sim::math::hypot(p.velocity.x,p.velocity.z));
     p.velocity.x *= limit;
     p.velocity.z *= limit;
     // Remember a press just before landing and permit a late takeoff at a ledge.
@@ -287,6 +287,6 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     }
     moveBody(w,m,seat,p);
     p.splashing = p.grounded && running && p.feet.y < m.water &&
-                  std::hypot(p.velocity.x,p.velocity.z) > 1.f;
+                  sim::math::hypot(p.velocity.x,p.velocity.z) > 1.f;
 }
 } // namespace undertow

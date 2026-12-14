@@ -20,7 +20,7 @@ bool lineOfSight(const World& w, const Match& m, Vec3 from, Vec3 to) {
         // The ramp is a clipped box. Height relative to its plane is linear
         // along the segment, so only the two clipped endpoints are needed.
         auto below = [&](float t) {
-            Vec3 p{std::lerp(from.x,to.x,t),std::lerp(from.y,to.y,t),std::lerp(from.z,to.z,t)};
+            Vec3 p{sim::math::lerp(from.x,to.x,t),sim::math::lerp(from.y,to.y,t),sim::math::lerp(from.z,to.z,t)};
             return p.y <= sim::top(box,p);
         };
         return below(std::max(0.f,first)) || below(std::min(1.f,last));

@@ -6,7 +6,7 @@ namespace undertow {
 namespace {
 using namespace sim;
 
-float yawTo(Vec3 a, Vec3 b) { return std::atan2(b.x-a.x,a.z-b.z); }
+float yawTo(Vec3 a, Vec3 b) { return sim::math::atan2(b.x-a.x,a.z-b.z); }
 
 float turn(float yaw, float target,unsigned ticks=1) {
     float diff = std::remainder(target-yaw,2*std::numbers::pi_v<float>);
@@ -21,7 +21,7 @@ bool flatPath(const World& w,const Match& m,Vec3 p,Vec3 target) {
     const auto steps=std::clamp(int(flatDistance(p,target)/.145f)+1,1,12);
     for(int i=1;i<steps;++i) {
         const float t=float(i)/steps;
-        Vec3 at{std::lerp(p.x,target.x,t),p.y,std::lerp(p.z,target.z,t)};
+        Vec3 at{sim::math::lerp(p.x,target.x,t),p.y,sim::math::lerp(p.z,target.z,t)};
         if(!fits(w,m,at,standing))return false;
     }
     return true;
@@ -37,7 +37,7 @@ std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal,
         bool clear = true;
         for (int j = 1; j <= samples; ++j) {
             const float t = static_cast<float>(j)/samples;
-            Vec3 v{std::lerp(start.x,goal.x,t),start.y,std::lerp(start.z,goal.z,t)};
+            Vec3 v{sim::math::lerp(start.x,goal.x,t),start.y,sim::math::lerp(start.z,goal.z,t)};
             if (!fits(w,m,v,standing)) { clear = false; break; }
             if (start.y > 1.f) {
                 bool supported = false;
@@ -171,18 +171,18 @@ float angleDelta(float x) {return std::remainder(x,2*std::numbers::pi_v<float>);
 // Watch the current bearing. Body facing and travel direction are independent.
 void look(Input& cmd, const Hunter& p, Vec3 target, float ticks, float error=0.f) {
     if(cmd.buttons&Jump)return;
-    const float direction=std::atan2(cmd.strafe,cmd.forward)+cmd.yaw;
+    const float direction=sim::math::atan2(cmd.strafe,cmd.forward)+cmd.yaw;
     // Preserve movement direction while turning. Combining a full sidestep
     // with retreat can exceed unit length before the view-space rotation.
-    const float amount=std::min(1.f,std::hypot(cmd.strafe,cmd.forward));
+    const float amount=std::min(1.f,sim::math::hypot(cmd.strafe,cmd.forward));
     const float distance=flatDistance(p.feet,target);
     const float yaw=yawTo(p.feet,target)+error;
-    const float pitch=std::atan2(target.y-eyes(p).y,distance);
+    const float pitch=sim::math::atan2(target.y-eyes(p).y,distance);
     const float limit=3.55f*dt*ticks;
     cmd.yaw=angleDelta(p.yaw+std::clamp(angleDelta(yaw-p.yaw),-limit,limit));
     cmd.pitch=p.pitch+std::clamp(pitch-p.pitch,-.65f*limit,.65f*limit);
-    cmd.forward=amount*std::cos(direction-cmd.yaw);
-    cmd.strafe=amount*std::sin(direction-cmd.yaw);
+    cmd.forward=amount*sim::math::cos(direction-cmd.yaw);
+    cmd.strafe=amount*sim::math::sin(direction-cmd.yaw);
 }
 // A threatened pilot samples reachable points around its current stance.
 // Work from a remembered bearing. A hidden rival cannot steer this decision.
@@ -195,7 +195,7 @@ bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide,
     float best=1.e6f;
     for(int i=0;i<16;++i) {
         const float angle=i*std::numbers::pi_v<float>*.125f;
-        const float dx=std::sin(angle)*.59f,dz=std::cos(angle)*.59f;
+        const float dx=sim::math::sin(angle)*.59f,dz=sim::math::cos(angle)*.59f;
         Vec3 p=start;
         for(int j=1;j<=12;++j) {
             p.x+=dx;p.z+=dz;
@@ -382,8 +382,8 @@ void PracticePilot::steer(const World& w, const Match& m, int seat, Input& cmd, 
     }
     const float dir=yawTo(p.feet,point);
     cmd.yaw=turn(p.yaw,dir,turnTicks);
-    cmd.forward=std::cos(dir-cmd.yaw);
-    cmd.strafe=std::sin(dir-cmd.yaw);
+    cmd.forward=sim::math::cos(dir-cmd.yaw);
+    cmd.strafe=sim::math::sin(dir-cmd.yaw);
     if (sprint && flatDistance(p.feet,target)>1.65f) cmd.buttons|=Sprint;
 }
 
@@ -528,7 +528,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             steer(w,m,seat,cmd,stage,until<tickRate*6);
             return done("scout");
         }
-        const float scan=.31f*std::sin(m.tick*.024f);
+        const float scan=.31f*sim::math::sin(m.tick*.024f);
         cmd.yaw=turn(p.yaw,(sign<0?std::numbers::pi_v<float>:0.f)+scan,ticks);
         if(alien || !patrol)cmd.buttons|=Crouch;
         return done("watch");
@@ -579,7 +579,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     const float sight=rookie?(alien?23.f:27.f):veteran?36.f:32.f;
     const bool sees=range<sight && (std::abs(bearing)<(rookie?.91f:1.02f) || range<1.35f) &&
         open; // The shimmer is visible. It prevents a tag, not observation.
-    const float speed=std::hypot(other.velocity.x,other.velocity.z);
+    const float speed=sim::math::hypot(other.velocity.x,other.velocity.z);
     const float audible=other.splashing?18.f:veiled(other)?14.f:
         (!other.grounded||other.crouched||speed<1.f)?0.f:speed>4.5f?10.f:5.5f;
     const unsigned reaction=(rookie?(alien?26u:18u):veteran?(alien?8u:11u):13u)+(key>>10)%(rookie?16u:veteran?9u:13u)
@@ -701,7 +701,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         auto stair=w.beacon;
         stair.z+=5.36f*watchSide;
         stair.y+=.61f;
-        const float sway=.133f*std::sin(.049f*m.tick+float(key%13));
+        const float sway=.133f*sim::math::sin(.049f*m.tick+float(key%13));
         look(cmd,p,stair,float(ticks),sway);
         if(!switchAt && std::abs(angleDelta(cmd.yaw-yawTo(p.feet,stair)))<.213f)
             switchAt=m.tick+(rookie?85u:veteran?37u:55u)+mix(m.tick^key)%35;
@@ -736,21 +736,21 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     const bool remembered=stimulus && m.tick-stimulus<(heard?125u:235u);
     if(sees && seenTicks>=reaction) {
         Vec3 aim=above(lastSample,height(other)*.70f);
-        const float error=std::sin((m.tick+key%201)*.091f)*(rookie?.036f:veteran?.024f:.031f+.003f*routeId);
+        const float error=sim::math::sin((m.tick+key%201)*.091f)*(rookie?.036f:veteran?.024f:.031f+.003f*routeId);
         if(!alien) {
             // Preserve separation, particularly from a fast-moving shimmer.
             const float retreat=veiled(other)?(rookie?7.6f:veteran?14.2f:12.4f):
                                 (rushing?6.8f:flanking?8.7f:8.1f);
             if(range<retreat && p.grounded) {
                 cmd.forward=rookie?-.81f:-.882f;
-                cmd.strafe=std::sin(.045f*m.tick+routeId)*(flanking?.78f:.52f);
+                cmd.strafe=sim::math::sin(.045f*m.tick+routeId)*(flanking?.78f:.52f);
                 if(veiled(other) || range<3.f)cmd.buttons|=Sprint;
                 // Check the next half stride in body space before retreating
                 // into a crate. Prefer a clear shoulder when one is open.
                 auto clear=[&](float f,float s) {
                     auto foot=p.feet;
-                    foot.x+=f*std::sin(p.yaw)+s*std::cos(p.yaw);
-                    foot.z+=s*std::sin(p.yaw)-f*std::cos(p.yaw);
+                    foot.x+=f*sim::math::sin(p.yaw)+s*sim::math::cos(p.yaw);
+                    foot.z+=s*sim::math::sin(p.yaw)-f*sim::math::cos(p.yaw);
                     foot.y+=supportOffset(w,m,foot);
                     return fits(w,m,foot,standing);
                 };
@@ -759,7 +759,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
                 // side rather than backing up against cover.
                 if(!rookie && !p.burst && !p.sideHeld && !p.crouched && !p.focus &&
                    range<(veteran?1.97f:1.76f) && speed>2.f && recovering(other) && !veiled(other)) {
-                    const float side=std::sin(p.yaw)*other.velocity.z+std::cos(p.yaw)*other.velocity.x;
+                    const float side=sim::math::sin(p.yaw)*other.velocity.z+sim::math::cos(p.yaw)*other.velocity.x;
                     const float bias=std::abs(side)>.36f?(side<0?1.f:-1.f):(key&128?1.f:-1.f);
                     for(float s:{bias,-bias}) {
                         if(!clear(0,.65f*s)||!clear(0,1.33f*s)||!clear(0,1.96f*s))continue;
@@ -788,8 +788,8 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
            (warned>(rookie?38u:veteran?39u:16u) || (range<from && range>8.f)))
             cmd.buttons|=Focus;
         if(flanking && range>6.8f && range<10.4f && veiled(p)) {
-            const float direction=std::atan2(cmd.strafe,cmd.forward)+(key&256?.28f:-.28f);
-            cmd.forward=std::cos(direction);cmd.strafe=std::sin(direction);
+            const float direction=sim::math::atan2(cmd.strafe,cmd.forward)+(key&256?.28f:-.28f);
+            cmd.forward=sim::math::cos(direction);cmd.strafe=sim::math::sin(direction);
         }
         if(range<2.f) {cmd.forward=1;cmd.strafe=0;cmd.yaw=yawTo(p.feet,lastSample);}
         look(cmd,p,aim,float(ticks));
@@ -811,7 +811,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         if(!closeTo(p.feet,waypoint,.62f))steer(w,m,seat,cmd,waypoint,!stalking);
         else {
             cmd.buttons=Crouch;
-            cmd.yaw=turn(p.yaw,yawTo(p.feet,w.beacon)+1.21f*std::sin(.023f*m.tick),ticks);
+            cmd.yaw=turn(p.yaw,yawTo(p.feet,w.beacon)+1.21f*sim::math::sin(.023f*m.tick),ticks);
         }
         return done("reposition");
     }
@@ -822,7 +822,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
                         flanking?1u+(key>>12)%5:0u;
         if(elapsed<hold*tickRate) {
             const float base=sign<0?std::numbers::pi_v<float>:0.f;
-            float sweep=std::sin(.021f*elapsed+.008f*float(key%159))*(ambush?.47f:.88f);
+            float sweep=sim::math::sin(.021f*elapsed+.008f*float(key%159))*(ambush?.47f:.88f);
             if(p.feet.x<-9)sweep+=sign*.37f;
             if(p.feet.x>11)sweep-=sign*.42f;
             cmd.yaw=turn(p.yaw,base+sweep,ticks);
@@ -886,7 +886,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     if(m.tick<listenUntil) {
         cmd.buttons=Crouch;
         const auto sightline=stimulus?memory:w.beacon;
-        const float sweep=std::sin(float(listenUntil-m.tick)*.03f+routeId)*1.31f;
+        const float sweep=sim::math::sin(float(listenUntil-m.tick)*.03f+routeId)*1.31f;
         cmd.yaw=turn(p.yaw,yawTo(p.feet,sightline)+sweep,ticks);
         return done("watch");
     }
@@ -894,10 +894,10 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     const bool quiet=!rushing && ((alien && leg%3==0) || (stalking && leg%4<2)) && elapsed<34*tickRate;
     steer(w,m,seat,cmd,point,!quiet && (rushing || elapsed>34*tickRate));
     if(quiet&&!(cmd.buttons&Jump))cmd.buttons|=Crouch;
-    if(std::hypot(cmd.forward,cmd.strafe)>.1f){
-        const float dir=cmd.yaw+std::atan2(cmd.strafe,cmd.forward);
-        const float scan=std::sin(.043f*m.tick+routeId)*.56f+dir;
-        look(cmd,p,above({p.feet.x+std::sin(scan)*5.f,p.feet.y,p.feet.z-std::cos(scan)*5.f},1.34f),float(ticks));
+    if(sim::math::hypot(cmd.forward,cmd.strafe)>.1f){
+        const float dir=cmd.yaw+sim::math::atan2(cmd.strafe,cmd.forward);
+        const float scan=sim::math::sin(.043f*m.tick+routeId)*.56f+dir;
+        look(cmd,p,above({p.feet.x+sim::math::sin(scan)*5.f,p.feet.y,p.feet.z-sim::math::cos(scan)*5.f},1.34f),float(ticks));
     }
     return done(quiet?"stalk":"sweep");
 }
