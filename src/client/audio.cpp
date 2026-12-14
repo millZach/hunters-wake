@@ -322,6 +322,14 @@ class Mixer {
                 play(Boot+1,source,.431f,.85f);
             if(sidestepping(p)&&!sidestepping(was))play(Servo+1,source,.343f,1.163f);
             if(p.lure && !was.lure)play(Servo+4,source,.27f,1.46f);
+            if(p.spare==Spare::Seals && was.spare!=Spare::Seals) {
+                play(Servo+2,source,.29f,.79f);play(Grate+3,source,.15f,1.24f);
+                caption(v,"Tide seals",2,source,.29f,i!=v.seat);
+            }
+            if(i==v.seat && was.seals && !p.seals && p.spare==Spare::Seals) {
+                play(Servo+2,local,.163f,1.35f);
+                caption(v,"Seals empty",2,local,.163f,false);
+            }
             const auto beat=lureBeat(p);
             if(m.phase==Phase::Hunt && beat>=0 && beat!=lureBeat(was)) {
                 auto f=spatial(v,p.lureOrigin);
@@ -366,7 +374,10 @@ class Mixer {
             const int floor=surface(p.feet,m.water);
             auto atFeet=source;
             atFeet.origin=xyz(p.feet)+glm::vec3(0,.094f,0);
-            step(v,atFeet,p.role,floor,weight,foot[i]++,i,p.splashing||landed,i==v.seat);
+            // The seals soften wading. Landing, breathing, pulse and the
+            // sound of nearby equipment keep their normal volume.
+            const float level=quietWading(m,p)&&!landed?.134f*weight:weight;
+            step(v,atFeet,p.role,floor,level,foot[i]++,i,p.splashing||landed,i==v.seat);
         }
         last=m;
     }

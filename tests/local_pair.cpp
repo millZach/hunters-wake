@@ -36,7 +36,7 @@ void checkWire() {
     m.control={16,349};m.outcome=Outcome::Beacon;
     for(auto& p:m.players) {
         p.vault=vaultTicks-1;p.vaultFrom={1,2,3};p.vaultTo={4,5,6};
-        p.burst=sidestepCycle;p.sideHeld=true;p.reachAge=reachTicks;p.lure=lureTicks;p.lureUsed=true;p.lureOrigin={1,2,3};
+        p.burst=sidestepCycle;p.sideHeld=true;p.reachAge=reachTicks;p.lure=lureTicks;p.spare=Spare::Lure;p.lureOrigin={1,2,3};
     }
     auto bytes = net::encode(m,1);
     net::Reader reader{{bytes.bytes.data(),bytes.used}};
@@ -48,6 +48,19 @@ void checkWire() {
     for(const auto& p:snap.match.players)
         require(p.vault==vaultTicks-1 && p.vaultFrom.z==3 && p.vaultTo.y==5 &&
                 p.reachAge==reachTicks && p.burst==sidestepCycle && p.sideHeld && p.lure==lureTicks && p.lureOrigin.z==3,"missing movement state");
+    auto fitted=m;
+    auto& user=fitted.players[0];
+    user.lure=0;user.carrying=false;user.spare=Spare::Seals;user.seals=sealTicks-26;
+    auto receive=[&](){
+        const auto packet=net::encode(fitted,0);
+        return net::decode({{packet.bytes.data(),packet.used}},snap);
+    };
+    require(receive() && snap.match.players[0].seals==sealTicks-26 &&
+            snap.match.players[0].spare==Spare::Seals,"lost tide seals");
+    user.seals=sealTicks+1;
+    require(!receive(),"excess seal charge accepted");
+    user.seals=1;user.spare=Spare::Lure;
+    require(!receive(),"two items made from one cell");
     net::CommandBatch commands;
     for(unsigned n=1;n<=4;++n)commands.append({Input{n,0,1,0,0,Focus,n+120}});
     // Simulate an expired or dropped transition. No held bit remains by

@@ -135,7 +135,7 @@ def evidence():
     rounds = [row for row in rows if row["kind"] == "round"]
     assert [r["swapped"] for r in rounds] == [False, True]
     assert all(r["seed"] == 38 and len(r["positions"]) == len(r["tactics"]) == 2 for r in rounds)
-    for name in ("by_route", "by_tactic", "by_lane", "by_alien", "by_cyborg", "by_lure"):
+    for name in ("by_route", "by_tactic", "by_lane", "by_alien", "by_cyborg", "by_lure", "by_spare"):
         assert sum(row["rounds"] for row in rows if row.get("group") == name) == 2
     for row in rows:
         if row["kind"] == "group":

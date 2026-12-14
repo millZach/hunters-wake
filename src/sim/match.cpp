@@ -64,7 +64,7 @@ bool sim::focused(const World& w, const Match& m, const Hunter& c, const Hunter&
 int nearbyPickup(const World& w, const Match& m, int seat) {
     if (seat < 0 || seat > 1 || (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt)) return -1;
     const auto& p = m.players[seat];
-    if (!p.active || p.carrying || p.lureUsed || p.vault) return -1;
+    if (!p.active || p.carrying || p.spare!=Spare::Unspent || p.vault) return -1;
     float best = reach*reach;
     int id = -1;
     for (int i=0;i<int(w.pickups.size());++i) {
@@ -81,11 +81,31 @@ int nearbyPickup(const World& w, const Match& m, int seat) {
     return id;
 }
 
+bool canFitSeals(const World& w,const Match& m,int seat) {
+    if(seat<0 || seat>1 || (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt))return false;
+    const auto& p=m.players[seat];
+    if(!p.active || !p.grounded || p.vault || !p.deployed || !hasLure(p) ||
+       std::abs(p.feet.y-p.shelter.y)>.38f)return false;
+    const float dx=p.feet.x-p.shelter.x,dz=p.feet.z-p.shelter.z;
+    const float range=flatDistance(p.feet,p.shelter);
+    if(range>2.38f || dz*sim::math::cos(p.yaw)-dx*sim::math::sin(p.yaw)<.64f*range)return false;
+    // End the sight ray just outside the first panel it intersects.
+    const float edge=std::max(std::abs(dx)/coverHalf.x,std::abs(dz)/coverHalf.z);
+    const float t=1.012f/std::max(edge,1.f);
+    return lineOfSight(w,m,eyes(p),{p.shelter.x+t*dx,p.shelter.y+1.07f,p.shelter.z+t*dz});
+}
+
 namespace {
 void interact(const World& w, Match& m, int seat, std::uint16_t buttons) {
     auto& p = m.players[seat];
     if(p.lure && !--p.lure)p.lureOrigin={};
     if (buttons & Interact) {
+        // A separate press spends the spare. A simultaneous explicit
+        // placement retains its original meaning.
+        if(!(buttons&Shelter) && canFitSeals(w,m,seat)) {
+            p.spare=Spare::Seals;p.seals=sealTicks;p.carrying=false;
+            return;
+        }
         const int id = nearbyPickup(w,m,seat);
         if (id >= 0) {
             m.pickupOwner[id] = static_cast<std::int8_t>(seat);
@@ -93,9 +113,9 @@ void interact(const World& w, Match& m, int seat, std::uint16_t buttons) {
         }
     }
     if((buttons&Shelter) && hasLure(p) && m.phase==Phase::Hunt && p.grounded &&
-       !p.escape && !p.lureUsed) {
+       !p.escape) {
         p.lureOrigin=p.feet;
-        p.lure=lureTicks;p.lureUsed=true;p.carrying=false;
+        p.lure=lureTicks;p.spare=Spare::Lure;p.carrying=false;
         return;
     }
     Vec3 position;

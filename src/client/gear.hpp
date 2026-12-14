@@ -17,6 +17,12 @@ inline float transfer(const PoseFrame& v,int i) {
     const auto& hand=v.hands[i];
     const float pickup=glm::smoothstep(.226f,.353f,1-hand.collect);
     if(p.carrying)return pickup;
+    // The cuff briefly checks the seal before its light dims with use.
+    if(p.seals) {
+        const float fill=float(p.seals)/sealTicks;
+        const float fit=glm::smoothstep(.16f,.55f,1-hand.drop);
+        return pickup*std::lerp(1.f,.17f+.5f*fill,fit);
+    }
     const float release=std::max(1-glm::smoothstep(.316f,.446f,1-hand.place),
                                  1-glm::smoothstep(.278f,.416f,1-hand.drop));
     return pickup*release;

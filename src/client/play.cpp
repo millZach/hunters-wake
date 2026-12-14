@@ -66,9 +66,10 @@ void Play::confirm(const Snapshot& snap) {
         std::cout<<"Seat "<<seat<<" / round "<<m.round<<" / "<<phase<<" / "
                  <<(me.role==Role::Alien?"alien":"cyborg")<<" / tick "<<m.tick<<" / water "<<m.water<<std::endl;
     }
-    if(!reset && ((me.carrying&&!before.carrying)||(me.deployed&&!before.deployed)||(me.lureUsed&&!before.lureUsed))) {
+    if(!reset && ((me.carrying&&!before.carrying)||(me.deployed&&!before.deployed)||(me.spare!=before.spare))) {
         feedback=1;
-        std::cout<<"Confirmed "<<(me.carrying?hasLure(me)?"lure cell":"pickup":me.lureUsed?"lure":"shelter")<<" / tick "<<m.tick<<std::endl;
+        std::cout<<"Confirmed "<<(me.carrying?hasLure(me)?"spare cell":"pickup":
+                    me.spare==Spare::Seals?"tide seals":me.spare==Spare::Lure?"lure":"shelter")<<" / tick "<<m.tick<<std::endl;
     }
     if(reset){
         yaw=me.yaw;pitch=me.pitch;
@@ -254,5 +255,6 @@ void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
     Vec3 plant;
     v.placeable=canPlace(world,v.match,seat,plant);
     v.nearby=nearbyPickup(world,v.match,seat)>=0;
+    v.canFit=canFitSeals(world,v.match,seat);
 }
 } // namespace undertow

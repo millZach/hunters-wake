@@ -174,8 +174,8 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
             const auto run=v.pad?"LB to run, B to crouch":v.keys[4]+" to run, "+v.keys[5]+" to crouch";
             const std::array<std::pair<std::string,std::string>,5> rows{{
                 {movement,run},{v.pad?"A":v.keys[6],"Jump or vault low cargo"},
-                {v.pad?"X":v.keys[7],"Get a cell. A second powers a lure."},
-                {v.pad?"Y":v.keys[8],"Build shelter or set a footstep lure"},
+                {v.pad?"X":v.keys[7],"Take cell or fit seals at shelter"},
+                {v.pad?"Y":v.keys[8],"Build shelter or set footstep lure"},
                 {v.pad?"Back":v.keys[9],"Toggle senses"}}};
             float y=189;
             for(auto& [a,b]:rows) {
@@ -184,7 +184,9 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
             }
             row(synth?"Sprint sideways to dodge. Shelter recalls you once.":
                       "Water slows you less. Shelter recalls you once.",0,353,16,white);
-            if(m.phase==Phase::Prepare)
+            if(hasLure(me) || me.spare==Spare::Seals)
+                row("Seals use the spare cell for 8 s of quiet wading.",0,379,16,white);
+            else if(m.phase==Phase::Prepare)
                 row(v.pad?"Both built? D-pad up to start early.":"Both built? Enter to start early.",0,379,16,white);
             else row("At timeout the longer hold wins. Tags break ties.",0,379,16,white);
             row("After 45 s, earn 7 s alone on the upper beacon to win.",0,405,16,white);
@@ -306,7 +308,12 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                           contested?"Contested":"First to 7 s",tenths(m.control[v.seat]),tenths(m.control[1-v.seat]));
             hint=buf;
         } else if(me.vault)hint=nullptr;
-        else if(hasLure(me) && !prep) {
+        else if(v.canFit) {
+            const auto fit=v.pad?"X":v.keys[7].c_str();
+            if(prep)std::snprintf(buf,sizeof buf,"%s    Fit tide seals or save cell for lure",fit);
+            else std::snprintf(buf,sizeof buf,"%s    Fit tide seals       %s    Set lure",fit,v.pad?"Y":v.keys[8].c_str());
+            hint=buf;
+        } else if(hasLure(me) && !prep) {
             std::snprintf(buf,sizeof buf,"%s    Set footstep lure",v.pad?"Y":v.keys[8].c_str());
             hint=me.grounded?buf:nullptr;
         } else if(me.carrying && !hasLure(me)) {
@@ -314,7 +321,11 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
             hint=v.placeable?buf:"Find open ground";
         } else if(v.nearby) {
             std::snprintf(buf,sizeof buf,"%s    %s",v.pad?"X":v.keys[7].c_str(),
-                          me.deployed||me.recalled?"Take lure cell":"Gather cell");hint=buf;
+                          me.deployed||me.recalled?"Take spare cell":"Gather cell");hint=buf;
+        } else if(hasLure(me) && prep && !me.ready)hint="Face your shelter to fit seals or keep the lure";
+        else if(me.seals && !prep) {
+            std::snprintf(buf,sizeof buf,"Quiet wading    %.1f s",((me.seals+5)/6)*.1);
+            hint=buf;
         } else if(prep && me.deployed && rival.deployed) {
             hint=me.ready?"Ready    /    Waiting for rival":v.pad?"D-pad up    Ready to hunt":"Enter    Ready to hunt";
         } else if(prep && !me.deployed)hint="Find a glowing cell";

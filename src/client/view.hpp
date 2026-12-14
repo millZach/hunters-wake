@@ -79,7 +79,7 @@ struct View : PoseFrame {
     int option{}, rebind{};
     std::string keys[10]{"W","S","A","D","Left Shift","Left Ctrl","Space","E","Q","H"};
     std::string status{};
-    bool hud{}, help{}, debug{}, captured{}, connected{}, placeable{}, nearby{}, failed{};
+    bool hud{}, help{}, debug{}, captured{}, connected{}, placeable{}, nearby{}, canFit{}, failed{};
     bool showRemote{true};
 };
 inline glm::vec3 xyz(Vec3 v) { return {v.x,v.y,v.z}; }

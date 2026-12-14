@@ -574,7 +574,7 @@ void checkTransfer(const World& w,const Scene& scene,Role role) {
             if(tick==0) {self.carrying=true;next.pickupOwner[0]=0;}
             if(tick==25) {
                 self.carrying=false;
-                if(decoy) {self.lureUsed=true;self.lure=lureTicks;self.lureOrigin=self.feet;}
+                if(decoy) {self.spare=Spare::Lure;self.lure=lureTicks;self.lureOrigin=self.feet;}
                 else {self.deployed=true;self.shelter={-2,0,10.35f};}
             }
             updateGestures(v,next,dt,w);

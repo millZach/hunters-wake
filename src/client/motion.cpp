@@ -594,7 +594,10 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 guide(take.a,gear.source,glm::smoothstep(.218f,.564f,collect),.133f,
                       1-glm::smoothstep(.25f,.68f,collect),.109f);
                 const float leave=1-gear.drop;
-                guide(deposit.a,xyz(p.lureOrigin)+vec3(.14f,.31f,.17f),
+                if(p.spare==Spare::Seals)
+                    guide(deposit.a,xyz(p.shelter),glm::smoothstep(.073f,.376f,leave),
+                          .117f,1-glm::smoothstep(.28f,.63f,leave),.144f);
+                else guide(deposit.a,xyz(p.lureOrigin)+vec3(.14f,.31f,.17f),
                       1-glm::smoothstep(.476f,.741f,leave),.179f,glm::smoothstep(.243f,.616f,leave),.109f);
             }
             const float lock=1-gear.place;
@@ -720,7 +723,7 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         hand.protectedFor=follow(hand.protectedFor,after.escape);
         hand.veilFor=follow(hand.veilFor,after.pulse);
         decay(hand.collect);decay(hand.place);decay(hand.drop);
-        const unsigned flags=unsigned(after.carrying)+2u*after.deployed+4u*after.recalled+8u*after.lureUsed;
+        const unsigned flags=unsigned(after.carrying)+2u*after.deployed+4u*after.recalled+8u*(after.spare!=Spare::Unspent);
         const unsigned events=flags&~v.observed[i];
         v.observed[i]=std::uint8_t(flags);
         if(!fresh && (events&1)) {

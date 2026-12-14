@@ -487,7 +487,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         }
         // Decide whether to spend the remaining preparation time on a
         // second cell or go straight to cover. Never cross the closed gate.
-        if(p.deployed && !hasLure(p) && !rushing && !rookie && m.remaining>tickRate*(9+int((key>>6)%3))) {
+        if(p.deployed && p.spare==Spare::Unspent && !hasLure(p) && !rushing && !rookie && m.remaining>tickRate*(9+int((key>>6)%3))) {
             if(nearbyPickup(w,m,seat)>=0) {cmd.buttons=Interact;return done("pack lure");}
             float best=1e6f;Vec3 cache{};
             for(unsigned i=0;i<supplyCount;++i) {
@@ -500,6 +500,17 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
                 steer(w,m,seat,cmd,cache);
                 return done("second cell");
             }
+        }
+        // A stalker trades the false trail for a quiet crossing. Visit the
+        // same face used for deployment and allow time to reach the gate.
+        if(stalking && hasLure(p) && p.deployed && m.remaining>7*tickRate) {
+            const Vec3 service{p.shelter.x,p.shelter.y,p.shelter.z+2.05f*sign};
+            if(!closeTo(p.feet,service,.45f))steer(w,m,seat,cmd,service);
+            else {
+                cmd.yaw=turn(p.yaw,yawTo(p.feet,p.shelter),ticks);
+                if(canFitSeals(w,m,seat))cmd.buttons|=Interact;
+            }
+            return done("fit seals");
         }
         // Scout inside the home half, then set up behind a chosen lane. Vary
         // routes by round and role so swapping seats is consequential.
@@ -557,7 +568,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         returned=p.recalled;lostRival=other.recalled;
         stimulus=0;saw=false;seenTicks=0;heard=false;concealUntil=0;warningSince=0;
         routeId=(routeId+1+(key>>19)%3)%4;
-        nextPlan=0;leg=failures=0;hasSearch=false;listenUntil=lureUntil=0;lureHandled=p.lureUsed;
+        nextPlan=0;leg=failures=0;hasSearch=false;listenUntil=lureUntil=0;lureHandled=p.spare==Spare::Lure;
         if(!coverPoint(w,m,p.feet,threat,waypoint,mix(key+m.tick/57),p.escape?13.3f:11.7f,waypoint))
             waypoint=yard(p.feet.x<4.f?12.6f:-9.62f,14.7f);
         regroupUntil=m.tick+tickRate*(rushing?10u:stalking?16u:ambush?19u:13u)+key%137;
@@ -584,7 +595,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     const bool sees=range<sight && (std::abs(bearing)<(rookie?.91f:1.02f) || range<1.35f) &&
         open; // The shimmer is visible. It prevents a tag, not observation.
     const float speed=sim::math::hypot(other.velocity.x,other.velocity.z);
-    const float audible=other.splashing?18.f:veiled(other)?14.f:
+    const float audible=other.splashing?18.f:veiled(other)?14.f:quietWading(m,other)?2.25f:
         (!other.grounded||other.crouched||speed<1.f)?0.f:speed>4.5f?10.f:5.5f;
     const unsigned reaction=(rookie?(alien?26u:18u):veteran?(alien?8u:11u):13u)+(key>>10)%(rookie?16u:veteran?9u:13u)
         +(sees && other.crouched && range>7.f ? unsigned(std::min(29.f,.82f*range)):0u);

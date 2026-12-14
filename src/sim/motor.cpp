@@ -222,6 +222,9 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     if (std::isfinite(input.pitch)) p.pitch = std::clamp(input.pitch,-1.56f,1.56f);
     if (m.phase != Phase::Prepare && m.phase != Phase::Hunt) return;
 
+    // Bill the previous tick. Every quiet step, including the first and
+    // last, is presented with an active charge on client and server.
+    if(quietWading(m,p))--p.seals;
     p.crouched = (input.buttons & Crouch) || (p.crouched && !fits(w,m,p.feet,standing));
     p.aiming=p.role==Role::Cyborg && (input.buttons & Focus) && m.phase==Phase::Hunt;
     if (p.escape) --p.escape;
@@ -286,7 +289,7 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
         p.grounded = false;
     }
     moveBody(w,m,seat,p);
-    p.splashing = p.grounded && running && p.feet.y < m.water &&
+    p.splashing = p.grounded && running && p.feet.y < m.water && !quietWading(m,p) &&
                   sim::math::hypot(p.velocity.x,p.velocity.z) > 1.f;
 }
 } // namespace undertow

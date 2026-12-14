@@ -256,7 +256,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         v.fov=full?39.f:alien?29.f:25.f;v.yaw=-1.57079633f;v.pitch=full?-.021f:-.057f;
     } else if(name==L"decoy" || name==L"decoy-alien") {
         auto& actor=m.players[name.ends_with(L"-alien")?1:0];
-        actor.lureUsed=true;actor.lure=lureTicks-lureDelay;actor.lureOrigin={-3.34f,0,8.37f};
+        actor.spare=Spare::Lure;actor.lure=lureTicks-lureDelay;actor.lureOrigin={-3.34f,0,8.37f};
         v.eye={-3.752f,.38f,8.969f};v.yaw=.607f;v.pitch=-.384f;v.fov=32.f;
     } else if(name==L"shelter" || name==L"shelter-alien") {
         auto& actor=m.players[name.ends_with(L"-alien")?1:0];
@@ -374,6 +374,7 @@ std::vector<View> replayViews(const World& w,const Options& opt,const std::array
         Vec3 position;
         v.placeable=canPlace(w,m,v.seat,position);
         v.nearby=nearbyPickup(w,m,v.seat)>=0;
+        v.canFit=canFitSeals(w,m,v.seat);
         views.push_back(v);
         orbit(views.back(),w,opt.camera);
         if(!opt.motion)std::cout<<"Replay / seat "<<v.seat<<" / tick "<<m.tick<<" / round "<<m.round<<std::endl;

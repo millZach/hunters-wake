@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x0a575455; // UTW, revision 10
+constexpr std::uint32_t protocol = 0x0b575455; // UTW, revision 11
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,5> pulse{Jump,Interact,Shelter,Ready,Focus};
@@ -128,7 +128,7 @@ inline Writer encode(const Match& m, int seat) {
         w.scalar(p.pulse); w.scalar(p.grace); w.scalar(p.jumpWindow); w.scalar(p.groundWindow);
         w.scalar(p.reachAge);w.scalar(p.vault);w.scalar(p.burst);w.scalar<std::uint8_t>(p.sideHeld);
         if(p.vault){w.vec(p.vaultFrom);w.vec(p.vaultTo);}
-        w.scalar(p.lure);w.scalar<std::uint8_t>(p.lureUsed);
+        w.scalar(p.lure);w.scalar(p.spare);w.scalar(p.seals);
         if(p.lure)w.vec(p.lureOrigin);
         w.scalar(p.ack); w.scalar(p.role); w.scalar(p.escape); w.scalar<std::uint8_t>(p.aiming);
         w.scalar<std::uint8_t>(int(p.active) | p.grounded<<1 | p.crouched<<2 | p.carrying<<3 |
@@ -168,9 +168,9 @@ inline bool decode(Reader r, Snapshot& out) {
         if(p.vault){p.vaultFrom=r.vec();p.vaultTo=r.vec();}
         else p.vaultFrom=p.vaultTo={};
         p.lure=r.scalar<std::uint16_t>();
-        const auto spent=r.scalar<std::uint8_t>();
-        if(p.lure>lureTicks||spent>1||(!spent&&p.lure))return false;
-        p.lureUsed=spent!=0;
+        p.spare=r.scalar<Spare>();p.seals=r.scalar<std::uint16_t>();
+        if(p.spare>Spare::Seals || p.lure>lureTicks || p.seals>sealTicks ||
+           (p.lure && p.spare!=Spare::Lure) || (p.seals && p.spare!=Spare::Seals))return false;
         p.lureOrigin=p.lure?r.vec():Vec3{};
         p.ack = r.scalar<std::uint32_t>(); p.role = r.scalar<Role>();
         p.escape = r.scalar<std::uint8_t>();

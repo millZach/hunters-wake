@@ -8,7 +8,10 @@ Two hunters start on opposite sides of the station. There are 24 seconds to salv
 
 Look for a yellow case with lit bars. Collecting its cell lights Kestrel’s cuff or Mantle’s forearm. The case drops below the deck and the shutters slide closed. A closed hatch means the supply is gone for this round.
 
-After you build, you can spend time on a second cell or take up a position. Two spare cells lie near the sides of the lower yard. The cell under the bridge becomes available when the divider opens. A second cell powers a single lure. Set it on the ground during the hunt, slip away and listen for the false footsteps.
+After building, take up a position or go back for a **spare cell**. Look along the sides of the lower yard. A third supply opens under the bridge when the divider drops. Choose one use for your spare.
+
+- **Footstep lure.** During the hunt, press Q or Y to set it on the ground. Move away and listen for the false steps.
+- **Tide seals.** Face your shelter from close by and press E or X again. The seals quiet eight seconds of wading. Standing still, crouching and moving on dry ground preserve the charge. Landings and pulses are still audible, and your feet still disturb the water.
 
 When the barriers drop, the hunt lasts up to two minutes. The lower yard floods over the first 23 seconds. Mantle moves through deep water more easily. Kestrel can stay dry and keep a long sightline on the exposed upper walk.
 
@@ -60,7 +63,8 @@ Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker 
 | Move and look | WASD and mouse | Left and right sticks |
 | Sprint | Left Shift | Left shoulder or press left stick |
 | Crouch, jump | Left Ctrl or C, Space | B, A |
-| Gather a cell, build shelter or place a lure | E, Q | X, Y |
+| Gather a cell or fit tide seals at your shelter | E | X |
+| Build shelter or set a footstep lure | Q | Y |
 | Hold focus or trigger pulse | Left mouse | Right trigger |
 | Start early or swap roles at the result | Enter | D-pad up |
 | Toggle senses | H | Back |

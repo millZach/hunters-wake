@@ -245,7 +245,55 @@ void gear(const World& w) {
     check(m.winner == 0 && m.score[0] == 1,"cyborg tag");
 }
 
+void tideSeals() {
+    for(const auto role:{Role::Cyborg,Role::Alien}) {
+        auto w=fixture();
+        auto m=live(w,Phase::Prepare);
+        auto& p=m.players[0];
+        p.role=role;m.players[1].role=role==Role::Alien?Role::Cyborg:Role::Alien;
+        p.feet=w.pickups[0];p.shelter=p.feet;p.shelter.z-=2.05f;p.deployed=true;
+        const Input take{0,0,0,0,0,Interact};
+        step(w,m,{take,Input{}});
+        check(hasLure(p)&&canFitSeals(w,m,0)&&!p.seals,"pickup spent the spare");
+        auto lookAway=take;lookAway.yaw=pi;
+        step(w,m,{lookAway,Input{}});
+        check(hasLure(p)&&!canFitSeals(w,m,0),"fitted behind the player");
+        w.solids.push_back({{-3,0,10},{-1,2,10.3f}});
+        step(w,m,{take,Input{}});
+        w.solids.pop_back();
+        check(hasLure(p),"fitted through a wall");
+        step(w,m,{take,Input{}});
+        check(!p.carrying && p.deployed && p.spare==Spare::Seals &&
+              p.seals==sealTicks&&!canFitSeals(w,m,0),"seal fitting");
+        const Input run{0,1,0,pi*.5f,0,Sprint};
+        for(int i=0;i<12;++i)step(w,m,{run,Input{}});
+        check(p.seals==sealTicks,"dry running spent charge");
+        m.phase=Phase::Hunt;m.water=.75f;m.remaining=huntTicks-floodTicks;
+        p.velocity={};
+        for(int i=0;i<10;++i)step(w,m,{});
+        check(p.seals==sealTicks,"waiting spent charge");
+        int wet=0;
+        for(int t=0;t<600 && p.seals;++t) {
+            Input input=run;
+            if(t/60%2)input.yaw=-input.yaw;
+            if(t>60 && t<93)input.buttons=Crouch;
+            step(w,m,{input,Input{}});
+            if(quietWading(m,p)) {
+                check(!p.splashing&&!p.crouched,"quiet step revealed or charged");
+                ++wet;
+            }
+        }
+        check(wet==sealTicks&&!p.seals && p.deployed,"quiet wading did not last eight moving seconds");
+        for(int i=0;i<12;++i)step(w,m,{run,Input{}});
+        check(p.splashing,"exhausted seals muted steps");
+        p.feet=w.pickups[3];p.velocity={};
+        step(w,m,{take,Input{}});
+        check(!p.carrying && m.pickupOwner[3]<0 && !p.lure,"spent seals allowed another cell");
+    }
+}
+
 void signals() {
+    tideSeals();
     const auto w=fixture();
     auto m=live(w);
     auto& c=m.players[0];auto& a=m.players[1];
@@ -260,7 +308,7 @@ void signals() {
     check(lureBeat(c)==0,"lure not audible at first step");
     c.feet=w.pickups[0];
     for(int i=0;i<lureTicks;++i)step(w,m,{take,Input{}});
-    check(!c.lure && c.lureUsed && !c.carrying && m.pickupOwner[0]<0,"lure reused");
+    check(!c.lure && c.spare==Spare::Lure && !c.carrying && m.pickupOwner[0]<0,"lure reused");
     // Replay a delayed placement command arriving six ticks into the
     // escape window. The remaining cell is a lure, never a second anchor.
     m=live(w);c.feet={-5,0,14};c.shelter=c.feet;

@@ -10,7 +10,7 @@ inline constexpr int prepTicks = 24*tickRate, huntTicks = 120*tickRate;
 inline constexpr int floodTicks=23*tickRate, beaconTicks=75*tickRate;
 inline constexpr int beaconGoal=7*tickRate;
 inline constexpr float beaconRadius=2.08f;
-inline constexpr int lureTicks=8*tickRate, lureDelay=48;
+inline constexpr int lureTicks=8*tickRate, lureDelay=48, sealTicks=8*tickRate;
 enum class Outcome : std::uint8_t { Pending, Contact, Focus, Beacon, Recall, Draw };
 // A mantle pulse trades contact for a short, conspicuous break in tracking.
 inline constexpr int veilDuration = 84, veilRecovery = 20, veilCycle = 480;
@@ -32,18 +32,21 @@ struct Input {
     std::uint16_t buttons{};
     std::uint32_t viewTick{}; // displayed rival pose, zero for the current tick
 };
+// The second cell can be spent exactly once, even after the effect ends.
+enum class Spare : std::uint8_t { Unspent, Lure, Seals };
 struct Hunter {
     Vec3 feet{}, velocity{}, shelter{}, vaultFrom{}, vaultTo{}, lureOrigin{};
     float yaw{}, pitch{}, focus{}; // focus is normalized progress towards a tag
     std::uint32_t ack{};
     std::uint16_t pulse{}; // ticks until the alien can initiate another pulse
     std::uint8_t grace{}, jumpWindow{}, groundWindow{}, escape{}, vault{}, reachAge{};
-    std::uint16_t burst{},lure{};
-    bool sideHeld{},lureUsed{};
+    std::uint16_t burst{},lure{},seals{};
+    Spare spare{};
+    bool sideHeld{};
     Role role{};
     bool active{}, grounded{}, crouched{}, carrying{}, deployed{}, splashing{}, ready{}, recalled{}, aiming{};
 };
-inline bool hasLure(const Hunter& p) {return p.carrying&&(p.deployed||p.recalled);}
+inline bool hasLure(const Hunter& p) {return p.carrying && p.spare==Spare::Unspent && (p.deployed||p.recalled);}
 inline int lureBeat(const Hunter& p) {
     // A short delay lets the owner leave the source before the first step.
     // The broken rhythm and brief rest match a stop-and-go approach.
@@ -70,6 +73,12 @@ struct Match {
     std::array<Sight,maxViewAge> trail{};
     std::uint8_t sightAge{};
 };
+// Quiet the steps that would have made noise. Dry travel, standing still,
+// crouching and the louder pulse leave the rest of the charge intact.
+inline bool quietWading(const Match& m,const Hunter& p) {
+    return p.seals && p.grounded && !p.crouched && !veiled(p) && p.feet.y<m.water &&
+           p.velocity.x*p.velocity.x+p.velocity.z*p.velocity.z>1.f;
+}
 inline bool beaconActive(const Match& m) {return m.phase==Phase::Hunt&&m.remaining<=beaconTicks;}
 bool onBeacon(const World&,const Hunter&);
 const char* outcomeName(Outcome);
@@ -93,6 +102,7 @@ float supportOffset(const World&,const Match&,Vec3 floorPoint);
 // Nearest available supply within reach, or -1. Identical for play, HUD and agents.
 int nearbyPickup(const World&, const Match&, int seat);
 bool canPlace(const World&, const Match&, int seat, Vec3& position);
+bool canFitSeals(const World&,const Match&,int seat);
 enum class Tactic : std::uint8_t { Auto, Stalk, Rush, Flank, Ambush };
 enum class Difficulty : std::uint8_t { Relaxed, Standard, Veteran };
 struct PracticePlan {

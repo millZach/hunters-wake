@@ -109,7 +109,7 @@ Json snapshot(const World& w, const Match& m) {
             {"feet",vec(p.feet)},{"velocity",vec(p.velocity)},{"eye",vec(view)},
             {"yaw",p.yaw/radians},{"pitch",p.pitch/radians},{"grounded",p.grounded},{"crouched",p.crouched},
             {"carrying",p.carrying},{"shelter",p.deployed?vec(p.shelter):Json(nullptr)},
-            {"lure_ready",hasLure(p)},{"lure_ticks",p.lure},{"lure_spent",p.lureUsed},
+            {"lure_ready",hasLure(p)},{"lure_ticks",p.lure},{"lure_spent",p.spare==Spare::Lure},
             {"lure_origin",p.lure?vec(p.lureOrigin):Json(nullptr)},{"on_beacon",onBeacon(w,p)},
             {"can_place",canBuild},{"placement",canBuild?vec(prospective):Json(nullptr)},
             {"splashing",p.splashing},{"focus",p.focus},{"focus_grace",p.grace},{"aiming",p.aiming},
@@ -122,6 +122,9 @@ Json snapshot(const World& w, const Match& m) {
             {"can_tag",p.role==Role::Alien && m.phase==Phase::Hunt && !recovering(p) && !p.vault &&
                 !p.escape && !m.players[1-i].escape},{"ready",p.ready},{"nearby",near},
             {"sees_other_eye",lineOfSight(w,m,view,target)}});
+        // Hash persistent equipment state only when it exists. Older
+        // recordings never used that cell and keep their original hashes.
+        if(p.spare==Spare::Seals)players.back()["seal_ticks"]=p.seals;
     }
     for(unsigned i=0;i<supplyCount;i++) pickups.push_back({{"id",i},{"feet",vec(w.pickups[i])},{"owner",int(m.pickupOwner[i])}});
     Json result={{"tick",m.tick},{"round",m.round},{"remaining",m.remaining},{"phase",phase(m.phase)},
@@ -136,6 +139,11 @@ Json snapshot(const World& w, const Match& m) {
     // the published prediction follows the same geometry and timing as play.
     for(int seat=0;seat<2;++seat) {
         auto& player=result["players"][seat];
+        const auto& p=m.players[seat];
+        player["can_fit_seals"]=canFitSeals(w,m,seat);
+        player["seals_fitted"]=p.spare==Spare::Seals;
+        player["seal_ticks"]=p.seals;
+        player["quiet_wading"]=quietWading(m,p);
         player["tag_available"]=player.at("can_tag");
         auto pose=m.players[seat];
         const bool mantle=pose.role==Role::Alien;
@@ -169,6 +177,8 @@ Json info(){
             {"shelter","One recall to the shelter on first tag. Neither hunter can tag during escape. The returning hunter cannot earn control until it ends."},
             {"lure","After building, take another cell. During the hunt use shelter on the ground to leave a footstep lure."},
             {"lure_ticks",lureTicks},{"lure_delay",lureDelay},
+            {"seals","Face your shelter with a spare cell. Use interact to fit tide seals instead of a lure. Only noisy wading spends charge."},
+            {"seal_ticks",sealTicks},
             {"beacon","The upper beacon opens 45 seconds into the hunt. Accumulate 7 seconds alone on it to win. At timeout compare ticks, then tags."},
             {"ready","With both shelters built, both players can ready to open early. Ready at result swaps roles."},
             {"vault","Jump while moving forward into low cargo. The landing must be clear."},
@@ -338,7 +348,11 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
                 }
                 if(!old.players[i].carrying && m.players[i].carrying)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action",hasLure(m.players[i])?"lure_ready":"pickup"}});
-                if(!old.players[i].lureUsed&&m.players[i].lureUsed)
+                if(old.players[i].spare!=Spare::Seals && m.players[i].spare==Spare::Seals)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","fit_seals"}});
+                if(old.players[i].seals && !m.players[i].seals && m.players[i].spare==Spare::Seals)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","seals_empty"}});
+                if(old.players[i].spare!=Spare::Lure && m.players[i].spare==Spare::Lure)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","lure"},{"feet",vec(m.players[i].lureOrigin)}});
                 if(old.control[i]==0 && m.control[i])
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","control"}});
