@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- How can a hunter learn about a spare cell without a permanent HUD? Three variants, selected with ?variant=A, B or C. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunters Wake · Spare cell</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080a0b;color:#f4f1e8;font-family:"Segoe UI",sans-serif}
+#stage{height:100dvh;display:grid;place-items:center;padding:0 0 56px}
+article{width:min(100vw,calc((100dvh - 56px)*1.77778));aspect-ratio:16/9;container-type:inline-size;position:relative;overflow:hidden}
+.full{position:absolute;inset:0}h1,h2,p{margin:0;font-weight:400}small,.cap{text-transform:uppercase;font-weight:600;font-size:1.32cqw;letter-spacing:.23em}
+
+article{background:#161f22 url("../../docs/tide-station.png") center/cover;--glow:#8ad9ce;text-shadow:0 .11em .34em #03161b}
+#scene{font-size:1.65cqw}#scene.alien{--glow:#f4b36c}#scene:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#080e1720,transparent 30%,transparent 65%,#01070b65)}
+b,.cap,small,kbd{color:var(--glow)}kbd{font:600 1.54cqw "Segoe UI",sans-serif;margin-right:1.15cqw}
+#A .top{position:absolute;left:50%;top:6%;transform:translateX(-50%);background:#091419a6;padding:.35cqw 1.6cqw;letter-spacing:.09em;font-size:1.32cqw}
+#A .one{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);background:#050f14d9;padding:.51cqw 1.41cqw;text-align:center;white-space:nowrap}
+#A .aim{position:absolute;inset:calc(50% - .21cqw);background:var(--glow);border-radius:50%}
+#B{background:linear-gradient(90deg,#061315e6,transparent 58%);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2cqw;padding:5.8cqw}
+#B div{display:grid;grid-template-columns:4.6cqw auto}#B div kbd{font-size:2.26cqw}#B div span{display:block;color:#c6ceca;font-size:1.39cqw;margin-top:.25cqw}h2{font-size:2.59cqw;font-weight:400}
+#C{background:linear-gradient(90deg,#061315ef 0,#061315df 40%,transparent 69%);display:grid;align-content:center;gap:1.15cqw;padding-left:5.5cqw}
+#C h2{font-size:3.62cqw;margin:.74cqw 0}
+#C p{font-size:1.53cqw}
+#C i{width:4cqw;height:1px;background:var(--glow);margin:.85cqw 0}
+#C footer{margin-top:1.95cqw;color:#c9d7d5;font-size:1.42cqw}
+nav{display:flex;align-items:center;justify-content:center;position:fixed;left:50%;transform:translateX(-50%);bottom:9px;gap:5px;padding:5px;border-radius:32px;background:#fbfbfb;color:#222;box-shadow:0 0 0 1px #ffffff33,0 8px 24px #0009;white-space:nowrap;font-size:13px}
+button{background:#eeefef;border:0;border-radius:24px;padding:0 12px;line-height:32px;cursor:pointer;font:600 13px/32px "Segoe UI",sans-serif;color:#1a2425}button:focus-visible{outline:2px solid #3e869d}button:hover{background:#dce4e4}#label{min-width:121px;text-align:center;font-weight:600}
+
+@media(max-width:530px){nav{flex-wrap:wrap;width:94vw;border-radius:15px}#label{min-width:88px}button{line-height:28px;padding:0 8px}#stage{padding-bottom:94px}}
+</style></head>
+<body><main id="stage"><article id="scene"></article></main>
+<nav aria-label="Prototype switcher"><button id="prev" aria-label="Previous">←</button><span id="label"></span><button id="next" aria-label="Next">→</button><button id="device"></button><button id="hunter"></button><button id="state"></button></nav>
+<script>
+const $=id=>document.getElementById(id),u=new URL(location.href),q=u.searchParams
+let index=Math.max(0,['A','B','C'].indexOf(q.get('variant'))),pad=q.get('device')==='pad',alien=q.get('hunter')==='mantle',fitted=q.get('seals')==='on'
+function VariantA(e,y,h){return '<div id="A" class="full"><div class="top">HUNT　01 49</div><i class="aim"></i><div class="one">'+(fitted?'Quiet wading　6.3 s':'<kbd>'+e+'</kbd>Fit tide seals　　<kbd>'+y+'</kbd>Set lure')+'</div></div>'}
+function VariantB(e,y,h){return '<div id="B" class="full"><small>'+h+'　/　Senses</small><h2>'+(fitted?'Tide seals fitted':'One spare cell')+'</h2>'+(fitted?'<div>6.3<span>seconds of quiet wading left</span></div>':'<div><kbd>'+e+'</kbd><p>Fit tide seals<span>Eight seconds of quiet wading</span></p></div><div><kbd>'+y+'</kbd><p>Set a lure<span>Leave false footsteps behind</span></p></div>')+'</div>'}
+function VariantC(e,y,h){return '<div id="C" class="full"><small>Tide Station　 /　 Round 01</small><h2>'+h+'</h2><p>'+(alien?(pad?'RT to strike. LT to pulse.':'Left click to strike. Right click to pulse.'):(pad?'Hold RT to focus for 1.15 seconds.':'Hold left mouse to focus for 1.15 seconds.'))+'</p><i></i><p><kbd>'+e+'</kbd>Collect a cell. Return with a spare to fit seals.</p><p><kbd>'+y+'</kbd>Build shelter or leave a footstep lure.</p><p>Tide seals give eight seconds of quiet wading.</p><footer>'+(pad?'Start':'F1')+'　Close guide　　'+(fitted?'Seals fitted':'Spare cell held')+'</footer></div>'}
+function show(){
+ const h=alien?'Mantle':'Kestrel';
+ $('scene').className=alien?'alien':''
+ $('scene').innerHTML=[VariantA,VariantB,VariantC][index](pad?'X':'E',pad?'Y':'Q',h)
+ $('device').textContent=pad?'Controller':'Keyboard'
+ $('hunter').textContent=h
+ $('state').textContent=fitted?'Seals fitted':'At shelter'
+ $('label').textContent='ABC'[index]+' · '+['Cue','Choice','Guide'][index]
+ for(const [key,val]of Object.entries({variant:'ABC'[index],hunter:h.toLowerCase(),device:pad?'pad':'keys',seals:fitted?'on':'off'}))q.set(key,val)
+ history.replaceState(null,'',u)
+}
+function cycle(n){index=(index+n+3)%3;show()}
+$('prev').onclick=()=>cycle(-1);$('next').onclick=()=>cycle(1)
+$('device').onclick=()=>{pad=!pad;show()};$('hunter').onclick=()=>{alien=!alien;show()};$('state').onclick=()=>{fitted=!fitted;show()}
+onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return
+ if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1)}
+show()
+</script></body></html>
