@@ -19,7 +19,7 @@ bool canPlace(const World& w, const Match& m, int seat, Vec3& position) {
     if (seat < 0 || seat > 1) return false;
     const auto& p = m.players[seat];
     position = {p.feet.x+2.05f*std::sin(p.yaw),p.feet.y,p.feet.z-2.05f*std::cos(p.yaw)};
-    if (!p.active || !p.grounded || !p.carrying || p.deployed ||
+    if (!p.active || !p.grounded || !p.carrying || p.deployed || p.recalled ||
         (m.phase != Phase::Prepare && m.phase != Phase::Hunt)) return false;
     if(std::abs(position.y-w.beacon.y)<.2f && flatDistance(position,w.beacon)<beaconRadius+1.2f)
         return false;

@@ -261,6 +261,17 @@ void signals() {
     c.feet=w.pickups[0];
     for(int i=0;i<lureTicks;++i)step(w,m,{take,Input{}});
     check(!c.lure && c.lureUsed && !c.carrying && m.pickupOwner[0]<0,"lure reused");
+    // Replay a delayed placement command arriving six ticks into the
+    // escape window. The remaining cell is a lure, never a second anchor.
+    m=live(w);c.feet={-5,0,14};c.shelter=c.feet;
+    c.carrying=c.recalled=true;c.escape=escapeWindow-6;
+    Vec3 candidate;
+    check(!canPlace(w,m,0,candidate),"second shelter proposed after recall");
+    step(w,m,{put,Input{}});
+    check(!c.deployed && hasLure(c) && !c.lure,"late command spent a protected cell");
+    while(c.escape)step(w,m,{});
+    step(w,m,{put,Input{}});
+    check(c.lure==lureTicks && !c.deployed,"saved decoy unavailable after recall");
     m=live(w);m.remaining=beaconTicks+1;
     c.feet=w.beacon;
     step(w,m,{});
