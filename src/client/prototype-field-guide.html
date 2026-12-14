@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Throwaway study. Three ways to show guidance only when F1 is pressed. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hunters Wake · F1 guide prototype</title>
+<style>
+*{box-sizing:border-box}html,body{padding:0;margin:0;width:100%;height:100%;font:16px "Segoe UI",sans-serif;background:#081319;color:#ecf2ef}body{background:url("prototype-tide.png") 50% 48%/cover no-repeat fixed}#scene{min-height:100%;min-height:100svh;display:grid;align-content:center;padding:8vh 8vw 110px}body[data-style="A"] #scene{background:linear-gradient(90deg,rgba(3,17,22,.97),rgba(4,19,23,.77) 37%,transparent 81%)}body[data-style="B"] #scene{background:rgba(3,15,19,.8);justify-content:center}body[data-style="C"] #scene{align-content:end;background:linear-gradient(0deg,rgba(3,16,20,.98) 0%,rgba(3,16,20,.87) 31%,transparent 75%)}h1{font-weight:490;font-size:clamp(32px,3.6vw,56px);line-height:1;margin:.6em 0 .42em;letter-spacing:-.025em}h2{font-weight:500;font-size:22px;margin:0 0 9px}p{line-height:1.5;margin:10px 0;color:#cdd9d8}.accent,.over{color:var(--accent);font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase}.over span{color:#aabdbf;margin-left:14px}.rows{display:grid;grid-template-columns:minmax(90px,auto) minmax(160px,1fr);gap:13px 24px;margin:2rem 0;align-items:baseline}.rows b{font-weight:600;color:var(--accent);font-size:14px}aside{width:min(440px,85vw)}footer{font-size:14px;letter-spacing:.05em;color:#cae8e3;margin-top:28px}footer b{color:var(--accent);margin-right:8px}footer i{margin:0 .85rem}.line{width:48px;height:2px;background:var(--accent);margin:25px 0}.chapter{text-align:center}.spread{display:grid;grid-template-columns:1fr 1fr;gap:3rem;width:min(920px,85vw);margin:2.8rem 0 .6rem}.spread section+section{border-left:1px solid #799792;padding-left:2.6rem}.strip{display:grid;grid-template-columns:repeat(3,1fr);gap:3.4vw;margin:1.3rem 0 1.8rem}.strip section{border-top:1px solid #849b9b;padding-top:1.15rem}.strip h2{color:var(--accent)}button{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:7px}.switch{position:fixed;bottom:20px;border:1px solid #ffffff45;background:#061317f2;border-radius:32px;box-shadow:0 5px 30px #0006;padding:5px 10px;display:flex;gap:8px;align-items:center;left:50%;transform:translateX(-50%);white-space:nowrap;font-weight:500;font-size:14px}.switch button{font-size:20px;border-radius:50%;padding:5px 10px}.switch button:hover{background:#ffffff20}.switch small{font-size:12px;opacity:.65;margin-left:6px}#role{font-size:12px;border-radius:0;border-left:1px solid #74888e;color:var(--accent)}@media(max-width:750px){#scene{padding:40px 7vw 100px;background:rgba(3,16,20,.88)!important}.spread,.strip{grid-template-columns:1fr;gap:10px;margin:18px 0}.spread section+section{border:0;padding:0}.chapter{text-align:left}.rows{margin:1.2rem 0;gap:10px}.switch small{display:none}.switch{gap:3px;font-size:13px}.switch button{padding:.4rem}p{font-size:15px}footer i{margin:0 .35rem}}
+</style>
+<body><main id="scene"></main><nav class="switch"><small>Prototype</small><button aria-label="Previous" id="prev">←</button><span id="variant"></span><button aria-label="Next" id="next">→</button><button id="role">Swap</button></nav>
+<script>
+const title=['A  /  Field notes','B  /  Two roles','C  /  Three steps'];
+const params=new URLSearchParams(location.search);
+let current=Math.max(0,'ABC'.indexOf(params.get('variant')||'A')),alien=params.get('role')==='alien',shown=true;
+const get=id=>document.getElementById(id);
+function VariantA(role,focus){
+return '<aside><div class="over">Tide Station <span>Hunt 01</span></div><h1>'+role+'</h1><p>'+focus+'</p><div class="line"></div><div class="rows"><b>W A S D</b>Move. Shift to run, Ctrl to crouch.<b>E</b>Take a glowing cell.<b>Q</b>Build a shelter on open ground.<b>Space</b>Jump or clear an obstacle.<b>H</b>Toggle your senses.</div><p>Your shelter brings you back once. After that, a tag ends the hunt.</p></aside>'}
+function VariantB(role,focus){
+return '<div class="chapter"><div class="over">Tide Station</div><h1>Two ways to hunt</h1><p>You are '+role+'. Collect a cell with E. Build with Q to earn one return.</p></div><div class="spread"><section><h2 style="color:#aef2ef">Kestrel</h2><p>Hold the left mouse button to keep your rival in focus. Cover and pulses break the track.</p></section><section><h2 style="color:#ffc492">Mantle</h2><p>Close the gap to tag on contact. Left click to pulse. You cannot tag until the pulse fades.</p></section></div><p class="chapter">WASD to move　·　Shift to run　·　Ctrl to crouch　·　Space to jump　·　H for senses</p>'}
+function VariantC(role,focus){
+return '<div class="over">'+role+' <span>Tide Station</span></div><div class="strip"><section><h2>Gather</h2><p>Approach a glowing cell. Press E to take it before the gates open.</p></section><section><h2>Build</h2><p>Face open ground and press Q. Your shelter brings you back once.</p></section><section><h2>Hunt</h2><p>'+focus+'</p></section></div><p>WASD to move　·　Shift to run　·　Ctrl to crouch　·　Space to jump　·　H for senses</p>'}
+function show(){
+const name=alien?'Mantle':'Kestrel';
+const copy=alien?'Tag on contact. Left click to break a track. Contact is disabled until the pulse fades.':'Hold the left mouse button to track your rival. Keep them in sight for just over a second.';
+document.body.dataset.style='ABC'[current];document.body.style.setProperty('--accent',alien?'#ffc492':'#aef2ef');
+get('scene').innerHTML=[VariantA,VariantB,VariantC][current](name,copy)+'<footer><b>F1</b>Return<i></i><b>Tab</b>Options</footer>';
+get('scene').style.visibility=shown?'visible':'hidden';
+get('variant').textContent=shown?title[current]:'F1 closed · Clear';get('role').textContent=name+' ⇆';
+const u=new URL(location);u.searchParams.set('variant','ABC'[current]);u.searchParams.set('role',alien?'alien':'cyborg');history.replaceState(null,'',u);
+}
+const go=d=>{current=(current+3+d)%3;shown=true;show()};
+get('prev').onclick=()=>go(-1);get('next').onclick=()=>go(1);get('role').onclick=()=>{alien=!alien;show()};onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return;
+if(e.key==='ArrowRight')go(1);if(e.key==='ArrowLeft')go(-1);if(e.key==='F1'){e.preventDefault();shown=!shown;show()}};
+show()</script></body></html>
