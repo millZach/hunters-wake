@@ -600,6 +600,24 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float3 signal=f.beacon.w==2.?float3(.23,1.,.96):f.beacon.w==3.?float3(1.,.41,.097):
                       f.beacon.w==4.?float3(1.,.28,.095):float3(.95,.87,.63);
         c=f.beacon.w>0.?signal*(1.25+.94*pulse):float3(.197,.234,.21);
+        // Each stair sees seven lights per role. Alternate between the
+        // near and far pairs, one half-second per lamp. The central lens
+        // and door lamps signal the occupant even after a role swap.
+        float2 offset=p.xz-f.beacon.xz;
+        float ring=dot(offset,offset);
+        if(f.beacon.w>0. && ring>3.71 && ring<4.96 && abs(p.y-f.beacon.y)<.09) {
+            float angle=atan2(offset.y,offset.x);
+            float cell=floor(angle*4.4563384+.5);
+            cell+=cell<0.?28.:0.;
+            float farSide=step(14.,cell);
+            float slot=cell-14.*farSide;
+            bool human=slot<7.;
+            float index=(human?6.-slot:slot-7.)*2.+farSide;
+            float level=saturate((human?f.control.x:f.control.y)*14.-index);
+            float3 color=human?float3(.058,.931,.894):float3(1.,.399,.066);
+            float3 inactive=lerp(float3(.281,.278,.251),color,.091);
+            c=lerp(inactive,color*(1.267+.384*pulse),smoothstep(.0,.88,level));
+        }
         emissive=f.beacon.w>0.?1.:.133;
         rough=.28;
     } else if(i.kind==7||i.kind==8||i.kind==23){

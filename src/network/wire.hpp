@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x09575455; // UTW, revision 9
+constexpr std::uint32_t protocol = 0x0a575455; // UTW, revision 10
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,5> pulse{Jump,Interact,Shelter,Ready,Focus};
@@ -152,7 +152,7 @@ inline bool decode(Reader r, Snapshot& out) {
     m.outcome=r.scalar<Outcome>();
     if(m.outcome>Outcome::Draw)return false;
     for(auto& ticks:m.control)ticks=r.scalar<std::uint16_t>();
-    if(m.control[0]+m.control[1]>beaconTicks)return false;
+    if(m.control[0]+m.control[1]>beaconTicks || m.control[0]>beaconGoal || m.control[1]>beaconGoal)return false;
     for (auto& p : m.players) {
         p.feet = r.vec(); p.velocity = r.vec(); p.shelter = r.vec();
         p.yaw = r.scalar<float>(); p.pitch = r.scalar<float>(); p.focus = r.scalar<float>();

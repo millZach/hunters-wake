@@ -284,6 +284,21 @@ void signals() {
     m.remaining=1;
     step(w,m,{});
     check(m.winner==0 && m.outcome==Outcome::Beacon,"beacon tiebreak");
+    // Control survives a contest. Neither a returning player nor an
+    // airborne player can score by passing through the receiver.
+    m=live(w);m.remaining=beaconTicks;
+    c.feet=w.beacon;a.feet=w.beacon;a.feet.x+=1.68f;
+    m.control[0]=beaconGoal-1;m.control[1]=beaconGoal-3;
+    step(w,m,{});
+    check(m.phase==Phase::Hunt&&m.control[0]==beaconGoal-1,"contested win");
+    a.feet=w.spawns[1].feet;c.escape=3;
+    step(w,m,{});
+    check(m.phase==Phase::Hunt&&m.control[0]==beaconGoal-1,"recall stole control");
+    c.escape=0;c.grounded=false;c.feet.y+=.21f;step(w,m,{});
+    check(m.phase==Phase::Hunt&&m.control[0]==beaconGoal-1,"midair win");
+    c.feet=w.beacon;c.grounded=true;step(w,m,{});
+    check(m.phase==Phase::Result&&m.winner==0&&m.outcome==Outcome::Beacon&&
+          m.control[0]==beaconGoal&&m.control[1]==beaconGoal-3,"hold did not complete");
     m=live(w);m.remaining=1;c.recalled=true;
     step(w,m,{});
     check(m.winner==1 && m.outcome==Outcome::Recall,"tag lead at the bell");

@@ -119,7 +119,7 @@ void Overlay::text(std::string_view str,vec2 p,float size,vec4 color,float align
         p.x+=g.advance*scale+tracking;
     }
 }
-const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
+const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bool contested) {
     verts.clear();
     // During play, H off means absolutely no screen-space artwork, even for pickups.
     const auto& m=v.match;
@@ -185,8 +185,8 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
                       "You move faster in deep water. Shelter recalls you once.",0,353,16,white);
             if(m.phase==Phase::Prepare)
                 row(v.pad?"Both built? D-pad up to start early.":"Both built? Enter to start early.",0,379,16,white);
-            else row("At the last bell, hold the beacon on the upper walk.",0,379,16,white);
-            row("At timeout, time on the beacon wins. Tags break ties.",0,405,16,white);
+            else row("At timeout the longer hold wins. Tags break ties.",0,379,16,white);
+            row("After 45 s, earn 7 s alone on the upper beacon to win.",0,405,16,white);
         } else {
             static const char* names[]{"Look speed","Vertical field of view","Sound","Senses size","High contrast",
                                        "Invert vertical look","Keyboard","Restore defaults"};
@@ -292,7 +292,11 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
         else if(!synth && rival.focus>0)hint="Tracked";
         else if(!synth && recovering(me))hint=veiled(me)?"Pulsing":"Recovering";
         else if(beaconActive(m)) {
-            std::snprintf(buf,sizeof buf,"Upper beacon    %.1f s  /  %.1f s",m.control[v.seat]*dt,m.control[1-v.seat]*dt);
+            // Do not display a completed hold while the last tick is still
+            // contestable, even with the larger accessible text size.
+            auto tenths=[](int ticks){return (10*ticks/tickRate)*.1;};
+            std::snprintf(buf,sizeof buf,"%s    You %.1f    Rival %.1f",
+                          contested?"Contested":"First to 7 s",tenths(m.control[v.seat]),tenths(m.control[1-v.seat]));
             hint=buf;
         } else if(me.vault)hint=nullptr;
         else if(hasLure(me) && !prep) {

@@ -157,8 +157,22 @@ class Mixer {
                 tone(f,2.44f,21.f/f,0,at.pan*.74f);
             play(Grate+2,at,.49f,.59f);
         }
-        if(beaconActive(m)&&m.control[v.seat]&&!last.control[v.seat])
-            tone(541,.25f,.062f);
+        if(beaconActive(m)) {
+            // The receiver clicks once per earned second, with a rising
+            // interval for the last two. Use crossed thresholds rather
+            // than exact ticks so the two network seats hear the same beat.
+            for(int i=0;i<2;++i) {
+                const int count=m.control[i]/tickRate;
+                const bool first=m.control[i]&&!last.control[i];
+                if(!first && count<=last.control[i]/tickRate)continue;
+                const auto at=spatial(v,world.beacon);
+                const auto role=m.players[i].role;
+                const float pitch=(role==Role::Cyborg?430.f:287.f)*(1.f+.061f*count);
+                tone(pitch,.335f,i==v.seat?.059f:.072f,-4,at.pan*.72f);
+                if(count>=beaconGoal/tickRate-2)
+                    tone(1.494f*pitch,.47f,.054f,-7,at.pan*.72f);
+            }
+        }
         if(m.phase==Phase::Prepare && m.remaining<=180 && (m.remaining+59)/60!=(last.remaining+59)/60)
             {
                 play(Grate+4,local,.177f,1.187f);tone(264,.34f,.052f);

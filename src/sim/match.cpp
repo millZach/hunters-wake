@@ -286,7 +286,13 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
     }
     if(beaconActive(m)) {
         const bool left=onBeacon(w,m.players[0]),right=onBeacon(w,m.players[1]);
-        if(left!=right)++m.control[left?0:1];
+        if(left!=right) {
+            const int owner=left?0:1;
+            if(++m.control[owner]>=beaconGoal) {
+                finish(m,owner,Outcome::Beacon);
+                return;
+            }
+        }
     }
     --m.remaining;
     m.water = -.25f+std::min(1.f,float(m.huntElapsed)/floodTicks);

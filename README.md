@@ -15,7 +15,9 @@ When the barriers drop, the hunt lasts up to two minutes. The lower yard floods 
 
 A first tag consumes the victim’s shelter and gives both sides four seconds to separate. A tag without a shelter wins. At close range your view follows the other hunter as they drop to one knee. Move the camera to take control immediately. Ready up to trade roles and play another round.
 
-The final bell opens the upper beacon for the last 25 seconds. Standing alone inside its lights earns control time. A tag can still win on the last tick. At timeout the longer hold wins. Equal control goes to whoever forced a recall, with a draw if both records match.
+The upper beacon opens 45 seconds into the hunt. Be the first to spend **seven seconds alone inside the lit ring** to win. You keep the time you earn when you step out. The deck lights record half-second steps, teal for Kestrel and amber for Mantle. Both sets face each stair. A hunter returning from a recall can earn time again when protection ends.
+
+A tag can still win on the last tick. At the two-minute limit, the longer hold wins. Equal control goes to whoever forced a recall, with a draw if both records match.
 
 This first playable build covers the station, a practice opponent and local multiplayer. The shell settlement across the water is a landmark. The larger island, wildlife and final character art are still in development.
 

@@ -193,6 +193,9 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             signal=signal>1.f?4.f:p.role==Role::Cyborg?2.f:3.f;
     }
     frame.beacon=vec4(xyz(footing.beacon),signal);
+    const int kestrel=v.match.players[0].role==Role::Cyborg?0:1;
+    frame.control=vec4(float(v.match.control[kestrel])/beaconGoal,
+                       float(v.match.control[1-kestrel])/beaconGoal,0,0);
     const float stillWeight=frameNumber<4?float(frameNumber)/float(frameNumber+1):1.f;
     const float weight=cut||!v.temporal?0.f:(v.still?stillWeight:.8f);
     frame.previousViewProj=lastViewProj;
@@ -222,7 +225,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         }
     }
     std::memcpy(slot.constants.host,&frame,sizeof frame);
-    const auto& overlay=ui.draw(v,size.width,size.height);
+    const auto& overlay=ui.draw(v,size.width,size.height,signal==4.f);
     if(overlay.size()>maxUiVertices) throw std::runtime_error("Overlay vertex budget exceeded");
     if(!overlay.empty()) std::memcpy(slot.overlay.host,overlay.data(),overlay.size()*sizeof(UiVertex));
     const VkCommandBuffer cmd=slot.cmd;

@@ -23,6 +23,7 @@ struct Frame {
     float4 departure; // Motion and time at the last pose before recall.
     float4 lens; // Focus and radius (studies only), projected focal length in pixels.
     float4 grip; // Finger curl for the other hunter, local hunter and recall echo.
+    float4 control; // Fraction of the beacon earned by Kestrel and Mantle.
     float4 soles[4]; // World position and half width of each boot or foot.
     float4 footAxis; // Lateral directions for remote and local feet.
     column_major float4x4 bones[63]; // other, local, last departure
