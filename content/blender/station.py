@@ -1,10 +1,11 @@
 """Tide Station, with identical north and south access to the main deck."""
 from geometry import *
+from concrete import pavement
 from yard import glazing, pump_panel, service_islands
 from relay import hatch, scuppers
 from harbor import intake, service_pier
 from maintenance import lamp, pier_hardware, pipe_end, ceiling_lines
-from intertidal import waterline
+from intertidal import waterline, west_rail
 from roofs import dish_mount, weather_roof, intake_grille
 
 
@@ -160,7 +161,7 @@ def stairs(s):
 
 
 def deck():
-    slab(CON,(-15,-1.6,-24),(21,0,20),"apron")
+    pavement()
     slab(LIGHT,(-11,3.1,-6),(15,3.6,2),"landing")
     # The service tunnel and driver bays stay open all the way through.
     for i,(x1,x2) in enumerate([(-11,-10.22),(-5.48,-4.90),(-.55,.18),(3.55,4.88),(10.16,10.94),(14.12,15)]):
@@ -218,9 +219,6 @@ def deck():
     # Cross-deck service lines hang above the playable clearance.
     for j in range(3):
         cable(RUBBER,(-5.5,7.55,-1.9+j*.16),(12,10.9,-2.5+j*.16),2.0+.3*j,.039,24)
-    for z in (1.16,-5.26):
-        for x in (-9.45,-3.62,7.63,12.76):
-            box((19,'ba8b47'),(x,3.609,z),(2.23,.013,.075))
 
 
 from outfitting import cargo as crate, bolt, registration, FILM, TRIM, MOUNT
@@ -260,12 +258,7 @@ def details():
             tube(RUST,(x,4.09,z-3.57),(x,4.09,z+3.57),.121,12)
         intake(s,z)
     # Quayside paint, bollards, broken pickets and shore fenders.
-    for z in range(-23,20,4):
-        x=-14.73
-        tube(DARK,(x,.01,z),(x,.51,z),.19,12)
-        tube(RUST,(x,.48,z),(x,.58,z),.26,12)
-        if z%3!=0:
-            rails((x,0,z+.27),(x,0,z+3.62),3,METAL,.038,.92)
+    west_rail()
     for z in (-22,17,8,-10):
         for side in (-1,1):
             x=16.4 if side==1 else -13.8
@@ -279,9 +272,6 @@ def details():
                 theta=k*tau/8
                 a=V((x+.446*cos(theta),.082,z+.446*sin(theta)))
                 tube((49,'665e4c'),a,a+V((0,.036,0)),.024,6,smooth=False)
-    for x in (-12.5,16.1):
-        for j in range(16):
-            box((19,'b3a974'),(x,.009,-22.45+2.62*j),(.078,.012,1.65))
     service_pier()
     set_group("SERVICE")
     for number,x in enumerate((-9.3,12.8),21):

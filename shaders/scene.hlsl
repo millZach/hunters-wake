@@ -86,7 +86,7 @@ void bend(inout float3 p,InVertex v) {
     if(v.kind!=32)return;
     float gust=sin(f.eyeTime.w*1.56+p.x*.42+p.z*.32)+.4*sin(f.eyeTime.w*2.34+p.y*1.85+p.z);
     float tip=saturate((.44-v.uv.y)*2.45);
-    p.xz+=float2(.022,-.013)*gust*tip;
+    p.xz+=float2(.032,.011)*gust*tip;
 }
 // The lid margins share a curve with the sculpted tear line. Keep each
 // cornea behind the closing lids through a blink or a confirmed flinch.
@@ -243,7 +243,7 @@ float4 needles(float2 uv) {
     float axial=saturate((uv.y-.03)*2.36);
     float edge=abs(uv.x-.126)*9.4;
     float shape=smoothstep(.0,.18,axial)*(1.-smoothstep(.63,1.02,edge));
-    clip(twig.a*shape-lerp(.38,.101,smoothstep(1,32,footprint)));
+    clip(twig.a*shape-lerp(.384,.243,smoothstep(1,40,footprint)));
     return twig;
 }
 float4 frond(float2 uv,uint kind) {
@@ -456,11 +456,19 @@ float3 greenery(Surface i, bool mirror) {
     } else {
         float4 sprig=needles(i.uv);
         float4 tex=reliefMap.Sample(wrapSampler,float3(i.uv,9));
-        float light=.69+.24*tex.y+.18*tex.x;
-        float3 needlesColor=lerp(i.color,toDisplay(sprig.rgb)*float3(.64,.79,.74),.43)*light;
+        // Young tips catch the grey sky, the inner needles sit beneath
+        // their neighbours. Share the mask with the sun and mirror passes.
+        float tip=saturate((.427-i.uv.y)*2.614);
+        float light=.611+.238*tex.y+.172*tex.x;
+        float3 dye=lerp(i.color,toDisplay(sprig.rgb)*float3(.71,.858,.806),.344);
+        float3 foliage=dye*light*(.706+.577*tip);
         float thin=pow(saturate(dot(f.sun.xyz,-view)),4);
-        needlesColor+=float3(.067,.082,.035)*thin;
-        return fogAt(p,needlesColor*(.69+.31*visibility(p,float3(0,1,0))),depth);
+        float facing=abs(dot(f.sun.xyz,normalize(i.normal)));
+        float horizon=visibility(p,float3(0,1,0));
+        foliage*=.604+.236*horizon+.224*facing;
+        foliage+=float3(.071,.102,.047)*thin*(.417+.77*tip);
+        foliage+=float3(.045,.062,.072)*tip*tip*horizon*(.42+.58*facing);
+        return fogAt(p,foliage,depth);
     }
 }
 

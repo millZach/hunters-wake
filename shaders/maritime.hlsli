@@ -281,6 +281,27 @@ void saltConcrete(Surface i,float3 n,float2 plane,float4 fine,float4 flake,
     }
     if(up>.88&&p.y<.05)c*=.761+.29*patch;
     if(abs(p.y-3.6)<.04&&up>.7)c*=float3(.68,.733,.774)*(.74+.31*patch);
+    // Paint belongs to the concrete. A thin chalky film exposes aggregate
+    // at chips and joints, and shares the wet surface's normal and reflection.
+    if(up>.933 && (abs(p.y)<.0015 || abs(p.y-3.6)<.0015)) {
+        bool yard=p.y<.1;
+        float side=min(abs(p.x+12.5),abs(p.x-16.1));
+        float gap=abs(p.z+2.8)-20.47;
+        float position=(p.z+22.45)/2.62;
+        float dash=abs(frac(position+.5)-.5)*2.62;
+        float apron=max(max(side-.039,dash-.825),gap);
+        float strip=min(abs(p.z-1.16),abs(p.z+5.26));
+        float4 bay=abs(p.x-float4(-9.45,-3.62,7.63,12.76));
+        float deck=max(strip-.0375,min(min(bay.x,bay.y),min(bay.z,bay.w))-1.115);
+        float aa=clamp(.55*depth/max(200.,f.lens.z),.001,.043);
+        float border=(yard?apron:deck)+.006*(fine.x-.5)+.008*(grain.r-.5);
+        float mark=1.-smoothstep(-aa,aa,border);
+        float age=.34*flake.y+.261*grain.y+.239*fine.r+.166*patch+
+                  .161*dropout+.321*abrasion+.083*saturate(1.+31.*border);
+        float left=1.-smoothstep(.59,.738,age);
+        float3 pigment=yard?float3(.737,.664,.392):float3(.858,.527,.211);
+        c=lerp(c,pigment*(.691+.219*patch+.221*grain.r+.139*dye.g),mark*left);
+    }
     mat.color=c;
     float wet=saturate(soak*.85+runoff*.65+.13*large+.36*sunken);
     mat.normal=normalize(mat.normal+bump*(.488+dropout*.652+.67*abrasion)*nearField+

@@ -1,6 +1,6 @@
 """Wind-swept firs and jointed basalt for the station perimeter."""
 from array import array
-from geometry import Random, V, tube, blender, geom, mesh, tau, sin, cos
+from geometry import Random, V, tube, strand, blender, geom, mesh, tau, sin, cos
 from collections import defaultdict
 
 # Groups use the same UV island from the pine twig scan. Keep the directions
@@ -28,71 +28,131 @@ def finish_forest():
 
 
 def fir(x, h, z, height, near=False):
+    """Choose a growth habit per tree, independently of terrain generation."""
     random = Random((round(x*92) << 16) ^ round(z*153) ^ round(h*21))
     roll = random.uniform
     up = V((0,1,0))
-    wind = V((roll(-.085,.018),0,roll(-.018,.046)))
     root = V((x,h,z))
-    def stem(t):
-        return root+height*(up*t+wind*(t*t*.52+t*.48))
+    # Exposed crowns have grown away from the same prevailing wind
+    # that carries the rain. The sheltered trees have several leaders.
+    exposure = random.random()
+    snag = exposure < .064
+    swept = .064 <= exposure < .311
+    cedar = .311 <= exposure < .627
+    angle = roll(-.49,.98) if swept else roll(0,tau)
+    lean = roll(.174,.334) if swept else roll(.024,.136)
+    wind = V((cos(angle),0,sin(angle)))
+    across = V((-wind.z,0,wind.x))
+    crook = roll(-.071,.071)
     bark = (5,random.choice(("4a3c32","483830","463b35","342f29")))
-    radius = height*roll(.011,.019)
+    radius = height*roll(.011,.020)
+    if snag:
+        height *= roll(.57,.92)
+        bark = (5,random.choice(("918775","67665a","686052")))
+    levels = (-.11,.163,.45,.72,.995) if near else (-.09,.49,.993)
+    spine = [root+height*(up*t+wind*lean*t*(.313+.687*t)+across*(crook*t*(1.-t)*2.))
+             for t in levels]
+    def stem(t):
+        # Attach limbs to the piecewise trunk actually sent to the GPU.
+        j = next((i for i in range(1,len(levels)) if t<=levels[i]),len(levels)-1)
+        return spine[j-1].lerp(spine[j],(t-levels[j-1])/(levels[j]-levels[j-1]))
     if near:
-        tube(bark,stem(-.08),stem(.52),radius,7,radius*.62,caps=False)
-        tube(bark,stem(.52),stem(.997),radius*.62,6,.011,caps=False)
+        strand(bark,spine,[radius*1.22,radius*.961,radius*.73,radius*.433,
+                           radius*(.312 if snag else .077)],6)
     else:
-        tube(bark,stem(-.08),stem(.98),radius,4,.008,caps=False)
-    crown = roll(.12,.39) if near else roll(.065,.27)
-    width = height*roll(.136,.234)
+        strand(bark,spine,[radius,radius*.62,radius*.097],4)
+    if snag:
+        # Shattered tops retain a pale splinter and the stout ends of
+        # older limbs. Leave clear space between their last few forks.
+        tip=stem(.99)
+        tube((5,'a58f6d'),tip,tip+height*(up*.046+.014*across),radius*.311,5,.003)
+        for j in range(11 if near else 6):
+            a=j*2.4+roll(-.31,.31)
+            run=roll(.041,.192)*height
+            start=stem(.21+.71*random.random())
+            end=start+run*V((cos(a),roll(-.66,.38),sin(a)))
+            tube(bark,start,end,radius*.28,4,.009,caps=False)
+            if near and j%2:
+                tube(bark,start.lerp(end,.72),end+up*.29*run,.017,3,.004,caps=False)
+        return
+    base = roll(.146,.29) if cedar else roll(.264,.52) if swept else roll(.124,.44)
+    span = height*(roll(.231,.321) if cedar else roll(.146,.233))
     count = random.randint(10,14) if near else random.randint(6,8)
-    family = random.randrange(3)
+    family = random.randrange(2) if cedar else random.randrange(1,4)
     theta = roll(0,tau)
     for k in range(count):
         t = k/count
-        elevation = crown+(.96-crown)*t
-        reach = width*(1.-.87*t**1.36)*roll(.78,1.19)
-        # Spiral whorls, sparse toward the lower trunk. A few broken boughs
-        # are left attached below the living crown on the exposed side.
+        elevation = base+(.986-base)*t
+        # Long outer curtains on cedar, a narrower conical spruce crown,
+        # and a hollow windward face on the most exposed trees.
+        profile = 1.-.87*t**(.94 if cedar else 1.43)
+        reach = span*profile*roll(.84,1.17)
         spokes = random.randint(4,6) if near else 5
         theta += roll(1.48,2.72)
         for j in range(spokes):
-            if random.random() < (.14 if t<.17 else .055):
-                continue
-            az = theta+tau*j/spokes+roll(-.185,.185)
+            az = theta+tau*j/spokes+roll(-.207,.207)
             d = V((cos(az),0,sin(az)))
+            shelter = d.dot(wind)
+            if random.random() < (.154 if t<.17 else .046)+(.43 if swept and shelter<-.42 else 0.):
+                continue
+            if swept:
+                d = (d+wind*roll(.27,.68)).normalized()
             side = V((-d.z,0,d.x))
-            length = reach*roll(.64,1.21)
-            start = stem(elevation+roll(-.026,.026))
-            slope = roll(-.69,-.18)+t*.53
+            length = reach*roll(.77,1.17)*(1.+(.52 if swept else .103)*shelter)
+            start = stem(elevation+roll(-.027,.027))
+            slope = roll(-.47,-.131)+t*.5
+            if cedar:
+                slope = roll(-.47,-.214)+t*.216
+            if swept:
+                slope += .13*shelter
+            mid = start+length*(.54*d+up*(.43*slope-.114)+roll(-.095,.095)*side)
             end = start+length*(d+up*slope)
-            rise = height*(.009+.031*t)
-            color = shades[min(5,family+int(t*2)+random.randint(0,1))]
+            lift = .057 if cedar else .187
+            tip = end+length*(.235*d+up*(lift+.19*t))
+            color = shades[min(5,family+int(t*1.72)+random.randint(0,1))]
             if near:
-                if k<count-3:
-                    tube(bark,start,end,radius*.21,3,.009,caps=False)
+                if k<count-2:
+                    if length>.99:
+                        strand(bark,[start,mid,end],[.209*radius,.109*radius,.006],3)
+                    else:
+                        mid=start.lerp(end,.54)
+                        tube(bark,start,end,radius*.169,3,.006,caps=False)
                 for side_id in (-1,1):
-                    for f in (.18,.47):
-                        a = start.lerp(end,f)
-                        b = a+length*(d*roll(.28,.53)+side*side_id*roll(.15,.37))
-                        b.y += slope*length*.55+roll(-.03,.02)*height
-                        half = (up*roll(.097,.205)+side*side_id*.087)*(length+.13)
+                    for f in (.282,.83,1.28):
+                        a = start.lerp(mid,f) if f<1 else mid.lerp(end,f-1.)
+                        part = .63-.23*f
+                        run = length*part*roll(.83,1.35)
+                        hang = roll(.26,.81) if cedar else roll(-.21,.27)
+                        b = a+run*(d*roll(.52,.961)+side*side_id*roll(.45,.911))
+                        b.y += run*(slope*.48-hang)
+                        half = (up*roll(.194,.363)+side*side_id*.23)*(run+height*.011)
                         spray(a,b,half,color,side_id==1)
-            wing = (.28*up+side*roll(-.18,.18))*(length+height*.029)
+                spray(mid,tip,(side*.23+up*roll(-.19,.14))*length,color,j%2)
+            wing = (up*roll(.219,.358)+side*roll(-.293,.266))*(length+height*.024)
             if not near:
-                wing*=1.46
-                end+=d*length*.14
-            spray(start if not near else start.lerp(end,.16),end+up*rise,wing,color,k%2)
-            if near and random.random()<.8:
-                spray(start.lerp(end,.47),end+up*rise+d*.115,
-                      (side*.18+up*.024)*length,color,j%2)
-    tip=stem(1.005)
+                wing *= 1.37
+            spray(start,tip,wing,color,k%2)
+    # A short crown spike, with a second leader on spreading cedars.
+    tip = stem(1.017)
     for i in range(2):
-        spray(stem(.77),tip,V((1-i,0,i))*.025*height,shades[family+2],i)
+        spray(stem(.789),tip,V((1-i,0,i))*.033*height,shades[family+2],i)
+    if cedar:
+        foot=stem(.416)
+        bend=stem(.613)+across*.39*span
+        head=stem(roll(.82,.958))+across*.56*span
+        strand(bark,[foot,bend,head],[radius*.51,radius*.31,.009],4)
+        for j in range(12 if near else 6):
+            f=roll(.1,.958)
+            start=bend.lerp(head,f)
+            d=V((sin(j*2.4),0,cos(j*2.4)))
+            end=start+(d+up*(f-.67))*span*(.51-.376*f)
+            spray(start,end,up*span*(.168-.092*f),shades[family+1],j%2)
     if near:
-        for i in range(random.randint(3,9)):
-            p=stem(roll(.068,crown))
+        for i in range(random.randint(3,8)):
+            p=stem(roll(.068,base))
             a=roll(0,tau)
-            tube(bark,p,p+width*V((.46*cos(a),roll(-.44,.04),.46*sin(a))),.032,4,.007,caps=False)
+            stub=span*roll(.172,.572)
+            tube(bark,p,p+stub*V((cos(a),roll(-.88,.124),sin(a))),.028,4,.006,caps=False)
 
 
 def basalt(center, scale, seed, small=False):

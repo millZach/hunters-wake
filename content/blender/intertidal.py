@@ -360,6 +360,73 @@ def stranded_marker(x,z,s,rand):
     rope(line,.023,True)
 
 
+
+def west_rail():
+    """Sea-facing stanchions, keyed collars and the open mooring bays."""
+    rand=Random(446821)
+    oxide=(48,'ab5329')
+    salt=(49,'857966')
+    iron=(49,'625143')
+    x=-14.73
+    along=V((0,0,1))
+
+    def bolt(p,r):
+        tube(OIL,p,p+UP*.009,r*1.42,8)
+        tube(salt,p+UP*.009,p+UP*.032,r,6,smooth=False)
+
+    def crust(p,r,scale,count):
+        for k in range(count):
+            h=rand.uniform(.0,scale)
+            a=rand.uniform(-.57,3.67)
+            out=V((sin(a),0,cos(a)))
+            origin=p+out*(r-.003)+UP*h
+            radius=rand.uniform(.014,.038)
+            shell(origin,out,radius,[rand.random() for _ in range(18)])
+            if k%2:
+                offset=UP.cross(out)*radius*.74+UP*.013
+                shell(origin+offset,out,radius*.58,[rand.random() for _ in range(18)])
+
+    for bay,z in enumerate(range(-23,20,4)):
+        p=V((x,0,z))
+        # Mooring post cast in one piece. Water collects at the lower
+        # washer and peels the paint off the underside of the cap.
+        box(iron,p+UP*.032,(.483,.064,.48))
+        for i in (-1,1):
+            for j in (-1,1):
+                bolt(p+V((i*.189,.064,j*.188)),.026)
+        tube(IRON,p+UP*.056,p+UP*.128,.235,18,.191)
+        tube(iron,p+UP*.119,p+UP*.485,.193,18,.168,caps=False)
+        tube(BRACKET,p+UP*.446,p+UP*.493,.17,18,.247,caps=False)
+        tube(oxide,p+UP*.491,p+UP*.559,.248,20,.249)
+        tube(oxide,p+UP*.558,p+UP*.578,.249,20,.218)
+        tube((48,'ba693a'),p+UP*.577,p+UP*.581,.183,20)
+        crust(p+UP*.099,.188,.19,rand.randint(4,9))
+        if z%3==0:
+            continue
+        # Mating sockets and packed hold-downs around the immersed joints.
+        a=p+along*.38
+        b=p+along*min(3.62,19.584-z)
+        paint=oxide if bay in (2,5,6,9) else iron
+        for i in range(4):
+            base=a.lerp(b,i/3)
+            box(IRON,base+UP*.021,(.185,.042,.148))
+            for side in (-1,1):
+                bolt(base+V((side*.066,.042,.043*side)),.013)
+            tube(BRACKET,base+UP*.039,base+UP*.139,.068,10,.056)
+            tube(paint,base+UP*.135,base+UP*.92,.038,10)
+            tube(salt,base+UP*.136,base+UP*.162,.046,9)
+            for height,radius in ((.92,.054),(.481,.042)):
+                centre=base+UP*height
+                tube(iron,centre-along*.069,centre+along*.069,radius,10)
+                for sign in (-1,1):
+                    tube(salt,centre+along*(sign*.059),centre+along*(sign*.072),radius*1.077,10,caps=False)
+            crust(base+UP*.087,.057,.106,rand.randint(3,6))
+            crust(base+UP*.155,.038,rand.uniform(.108,.27),rand.randint(3,7))
+        for height,radius in ((.92,.042),(.481,.028)):
+            offset=UP*height
+            tube(paint,a+offset,b+offset,radius,12,caps=False)
+
+
 def waterline():
     """Portable dressing, outside all gameplay and collision groups."""
     rand=Random(16767)
@@ -390,5 +457,15 @@ def waterline():
         kelp(V((r(-14.81,-14.08),.007,r(-22,19))),rand)
     for z in (-18,-11,-4,3,12):
         tube(RUBBER,(-15.024,-1.4,z),(-15.024,.17,z),.271,17)
+        # A dished end and retaining washer close the rubber fender.
+        p=V((-15.024,.17,z))
+        tube(IRON,p-UP*.021,p+UP*.016,.25,22,.237)
+        tube((48,'955634'),p+UP*.015,p+UP*.024,.193,22)
+        tube(OIL,p+UP*.023,p+UP*.031,.081,16)
+        tube(BRACKET,p+UP*.03,p+UP*.067,.048,6,smooth=False)
+        for k in range(7):
+            angle=k*tau/7
+            bearing=p+UP*.023+V((cos(angle),0,sin(angle)))*.161
+            tube(IRON,bearing,bearing+UP*.02,.019,6,smooth=False)
         for j in range(4):
             tube(TREAD,(-15.024,-1+j*.28,z),(-15.024,-.95+j*.28,z),.294,17)
