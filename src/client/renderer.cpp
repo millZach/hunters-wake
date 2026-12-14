@@ -333,13 +333,17 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             } else if(a==Cover && speed<.5f)issue(visibility.steelCover);
             else issue(draws[a]);
         };
+        std::array<mat4,2> carrier{};
+        std::array<bool,2> equipped{};
         const auto& other=v.match.players[1-v.seat];
         if(other.active&&v.showRemote) {
             auto model=glm::rotate(moveTo(xyz(bodyOrigin(other))),-bodyYaw(other),vec3(0,1,0));
 
             const auto asset=other.role==Role::Cyborg?CyborgBody:AlienBody;
-            if(frustum.sees(xyz(other.feet)+vec3(0,.95f,0),vec3(1.52f,1.42f,1.52f)))
+            if(frustum.sees(xyz(other.feet)+vec3(0,.95f,0),vec3(1.52f,1.42f,1.52f))) {
                 draw(asset,model,v.remoteSpeed,v.stride);
+                carrier[1-v.seat]=model;equipped[1-v.seat]=true;
+            }
             const auto& echo=v.recall[1-v.seat];
             if(echo.posture && echo.age<.51f && pass==Terrain) {
                 const auto origin=glm::rotate(moveTo(echo.origin),-echo.yaw,vec3(0,1,0));
@@ -352,11 +356,17 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             if(v.observer)feet=xyz(bodyOrigin(me));
             auto model=glm::rotate(moveTo(feet),-(v.observer||me.vault?bodyYaw(me):v.yaw),vec3(0,1,0));
             if(pass==Terrain&&!v.observer)model=glm::translate(model,vec3(0,0,bodyShift(me,v.localLow)));
-            if(pass!=Reflected || frustum.sees(feet+vec3(0,1,0),vec3(1.01f,1.14f,1.01f)))
+            if(pass!=Reflected || frustum.sees(feet+vec3(0,1,0),vec3(1.01f,1.14f,1.01f))) {
                 draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,v.observer?-2.f:-1.f,v.localStride);
+                carrier[v.seat]=model;equipped[v.seat]=true;
+            }
         }
         if(pass==Terrain)stamp(6);
         if(pass!=Sun)pipeline(pass==Reflected?MirrorScenery:Scenery);
+        for(int i=0;i<2;++i)if(equipped[i]) {
+            const auto first=frame.bones.data()+(i==v.seat?jointCount:0);
+            gear::carried(v,i,bind[int(v.match.players[i].role)],first,carrier[i],draw);
+        }
         for(std::size_t i=0;i<v.match.pickupOwner.size();++i) {
             const auto p=xyz(pickups[i]);
             if(frustum.sees(p+vec3(0,.57f,0),vec3(.68f,.84f,.68f)))gear::supply(v,i,p,draw);

@@ -613,6 +613,47 @@ void checkEquipment(const Scene& scene,Role role) {
     }
 }
 
+// The two cameras must carry the same rigid piece on the posed wrist.
+// Standing near cover changes its angle, never its physical dimensions.
+void checkCarried(const Scene& scene,const World& world,Role role) {
+    View v{};
+    v.match=newMatch(world);
+    v.match.phase=Phase::Hunt;
+    const bool alien=role==Role::Alien;
+    const int seat=alien?1:0;
+    const auto& bind=scene.bind[seat];
+    for(auto& p:v.match.players)p.active=true;
+    for(int eye:{0,1})for(float pitch:{-.77f,0.f,.81f}) {
+        v.seat=eye;
+        auto& owner=v.match.players[seat];
+        owner.pitch=pitch;
+        std::array<float,2> scales{};
+        for(float room:{1.f,.5f,.0f}) {
+            v.gait[seat].armRoom=room;
+            Matrices pose{};
+            animate(pose,scene.bind,v,world);
+            auto* palette=pose.data()+(eye==seat?jointCount:0);
+            int n=0;
+            gear::carried(v,seat,bind,palette,glm::mat4(1),[&](Asset a,const glm::mat4& m,float,float) {
+                if(n==2||a!=(alien?Spur:Prism)||!scene.draws[a].count)throw std::runtime_error("Hunter gear assignment");
+                const auto joint=n?12:8;
+                const auto wrist=vec3(palette[joint]*glm::vec4(xyz(bind[joint]),1));
+                const auto scale=glm::length(vec3(m[2]));
+                if(!std::isfinite(glm::determinant(m))||distance(wrist,vec3(m[3]))>.08f)
+                    throw std::runtime_error("Detached wrist gear");
+                if(room==1.f)scales[n]=scale;
+                if(scale<.8f||std::abs(scales[n]-scale)>.001f)
+                    throw std::runtime_error("Gear changed size near cover");
+                ++n;
+            });
+            if(n!=(alien?2:1))throw std::runtime_error("Missing wrist gear");
+        }
+        owner.vault=vaultTicks/2;
+        if(gear::carryWeight(v,seat)!=0)throw std::runtime_error("Gear stayed out during vault");
+        owner.vault=0;
+    }
+}
+
 // Verify real wrist positions from both seats. A confirmed trace is
 // separate from holding the sensor button, and a pulse cancels it.
 void checkFeedback(const Scene& scene,const World& world,Role role) {
@@ -745,6 +786,7 @@ int main(int argc,char** argv) try {
         checkFeedback(scene,w,role);
         checkTransfer(w,scene,role);
         checkEquipment(scene,role);
+        checkCarried(scene,w,role);
         checkSideStep(w,scene,role);
         std::cout<<(role==Role::Cyborg?"Kestrel":"Mantle")<<", "<<s.samples
             <<" samples. Metres of drift "<<s.drift<<", penetration "<<s.below

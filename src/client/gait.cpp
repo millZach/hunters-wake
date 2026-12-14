@@ -5,6 +5,25 @@
 namespace undertow {
 namespace {
 using namespace glm;
+// Begin lowering the wrists before reaching a crate. Sample the space
+// on both sides at hand height, including the player's own shelter.
+float armRoom(const World& w,const Match& m,const Hunter& p,float low) {
+    if(p.vault)return 0;
+    const float c=std::cos(p.yaw),s=std::sin(p.yaw);
+    Vec3 start=p.feet;start.y+=1.12f-.475f*low;
+    int clear=4;
+    for(int side:{-1,1}) {
+        const float x=(p.role==Role::Alien?.39f:.226f)*side;
+        while(clear>0) {
+            const float reach=.62f+.175f*clear;
+            const Vec3 end{start.x+s*reach+c*x,start.y,start.z-c*reach+s*x};
+            if(lineOfSight(w,m,start,end))break;
+            --clear;
+        }
+    }
+    return float(clear)*.25f;
+}
+
 // The movement controller runs on a continuous ramp. Only the visible
 // feet should track the metal treads on top of it.
 const Collider* staircase(const World& world,const Hunter& p) {
@@ -61,6 +80,7 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
                        std::cos(p.yaw))*(stairs->climb<0?-1.f:1.f)):0.f;
     Gait gait{};
     gait.tuck=tuck;
+    gait.armRoom=armRoom(world,v.match,p,low);
     gait.low=low;
     gait.ready=p.active && p.grounded && !p.vault;
     // Inverse heading transforms world velocity into body-local travel.
@@ -206,6 +226,7 @@ void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& 
             const float response=next.drive.moving<previous.drive.moving&&next.ready?7.5f:10.9f;
             next.drive.easeFrom(previous.drive,1-std::exp(-response*delta));
             next.guard=std::max(next.guard,previous.guard-4.65f*delta);
+            if(!p.vault)next.armRoom=std::clamp(next.armRoom,previous.armRoom-6.75f*delta,previous.armRoom+4.7f*delta);
             // Release a crouch at the same speed even if a jump or vault
             // takes the feet off the floor halfway through standing up.
             next.low=std::clamp(next.low,previous.low-5.3f*delta,previous.low+5.3f*delta);

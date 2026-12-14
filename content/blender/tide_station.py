@@ -16,6 +16,7 @@ from outfitting import tide_beacon
 from relay import receiver_grille
 from actors import kestrel, mantle, equipment
 from rig import bind
+from heirlooms import hunt_gear
 from contact import accessibility
 
 if not bpy.app.background:
@@ -52,6 +53,7 @@ if not cast_only:
 if not station_only:
     kestrel()
     mantle()
+    hunt_gear()
 flush()
 # Tailor Kestrel's jacket, limbs and webbing to the narrow shoulder profile.
 # Joint pivots follow the same lateral adjustment in rig.skeleton.
@@ -78,6 +80,8 @@ for ob in bpy.context.scene.objects:
 if not station_only:
     accessibility("CYB",.088)
     accessibility("ALI",.161,16)
+    for prop in ("PRISM","SPUR"):
+        accessibility(prop,.038,20)
 if not cast_only:
     accessibility("CELL",.097)
     accessibility("COVER",.16)
@@ -97,7 +101,7 @@ if not station_only:
 def export(filename, actors):
     bpy.context.view_layer.update()
     for ob in bpy.context.scene.objects:
-        hunter = ob.type == 'ARMATURE' or ob.name.startswith(('ALI_', 'CYB_'))
+        hunter = ob.type == 'ARMATURE' or ob.name.startswith(('ALI_', 'CYB_', 'PRISM_', 'SPUR_'))
         ob.select_set(hunter == actors)
     target = root/'content'/filename
     result = bpy.ops.export_scene.gltf(

@@ -146,6 +146,8 @@ void appendMesh(Scene& target,const cgltf_node& n,int body) {
 Asset group(std::string_view s) {
     if (s.starts_with("CYB_")) return CyborgBody;
     if (s.starts_with("ALI_")) return AlienBody;
+    if (s.starts_with("PRISM_")) return Prism;
+    if (s.starts_with("SPUR_")) return Spur;
     if (s.starts_with("CELL_")) return Supply;
     if (s.starts_with("COVER_") || s.starts_with("CRADLE_")) return Cover;
     if (s.starts_with("BARRIER_")) return Barrier;
@@ -157,6 +159,9 @@ Asset group(std::string_view s) {
     if (s.starts_with("WELL_")) return SupplyWell;
     if (s.starts_with("SHUTTER_")) return WellDoor;
     return Station;
+}
+bool hunterAsset(Asset a) {
+    return a==CyborgBody || a==AlienBody || a==Prism || a==Spur;
 }
 auto readGlb(const fs::path& input) {
     cgltf_options options{};cgltf_data* raw=nullptr;
@@ -193,7 +198,7 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
             else w.pickups[index-2]=p;
         } else if(node.mesh) {
             const auto id=group(name);
-            if(id==CyborgBody || id==AlienBody)throw std::runtime_error("Hunter mesh in the level file");
+            if(hunterAsset(id))throw std::runtime_error("Hunter mesh in the level file");
             groups[id].push_back(&node);
         }
     }
@@ -201,7 +206,7 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
         const auto& node=cast->nodes[i];
         if(!node.mesh)continue;
         const auto id=group(node.name?node.name:"");
-        if(id!=CyborgBody && id!=AlienBody)throw std::runtime_error("Non-hunter mesh in the character file");
+        if(!hunterAsset(id))throw std::runtime_error("Non-hunter mesh in the character file");
         groups[id].push_back(&node);
     }
     for (std::size_t i=0;i<seen.size();++i) if (!seen[i])

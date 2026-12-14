@@ -16,7 +16,7 @@ inline constexpr unsigned jointCount=21;
 using BindPose=std::array<Vec3,jointCount>;
 enum Asset : std::uint32_t {
     Station, CyborgBody, AlienBody, Supply, Cover, Barrier,
-    EchoPod, SteelVane, ShellVane, PowerCell, AnchorLock, SupplyWell, WellDoor, AssetCount
+    EchoPod, SteelVane, ShellVane, PowerCell, AnchorLock, SupplyWell, WellDoor, Prism, Spur, AssetCount
 };
 static_assert(WellDoor==12); // Shutter travel in scene.hlsl
 struct Draw { std::uint32_t first{}, count{}; };

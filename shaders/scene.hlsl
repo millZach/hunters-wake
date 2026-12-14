@@ -389,7 +389,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
         stone.metal=0.;
         return stone;
     }
-    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63))) {
+    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63||item.animation.y>=13.))) {
         Finish tissue;
         tissue.normal=n;tissue.color=i.color;tissue.metal=0;
         tissue.occlusion=1.;tissue.roughness=.4;
@@ -600,7 +600,54 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 c=mat.color;
     float emissive=0,surfaceAO=1;
     float rough=mat.roughness;
-    if(!hunter && i.kind==0) {
+    if(!hunter && item.animation.y>=13.) {
+        // Shell layers follow each piece through the entire wrist arc.
+        // The seams are sculpted. Scuff the exposed edges and deepen
+        // the pores between the ridges at the scale of a close hand.
+        float3 q=i.rest;
+        float4 pores=grainAt(q*float3(319.,416.,257.));
+        float4 tide=grainAt(q*float3(53.,86.,22.));
+        float phase=q.z*127.+q.y*331.+42.*q.x+.52*sin(69.*q.z);
+        float rings=.5+.5*sin(phase+2.4*tide.g+1.17*pores.r);
+        float lines=smoothstep(.716,.979,rings);
+        float chipped=smoothstep(.598,.831,.62*tide.y+.38*pores.b);
+        float high=pow(saturate(i.openness),3.);
+        float speckle=smoothstep(.717,.89,pores.y);
+        float rim=1.-saturate(dot(n,view));
+        float3 fleck=pores.rgb-.5;
+        float fineScale=.22*(1.-smoothstep(.437,1.89,depth));
+        mat.normal=normalize(n+fineScale*(fleck-n*dot(n,fleck)));
+        c=i.color*(.693+.417*pores.w+.281*tide.z);
+        if(i.kind==31) {
+            // Golden resin above a darker, irregular vein.
+            float eye=.5+.5*sin(q.z*54.+q.x*67.+3.71*dot(n,view));
+            c=i.color*lerp(.454,1.27,.484*tide.g+.3*eye+.216*rings);
+            c+=float3(.12,.072,.037)*lines;
+            mat.normal=normalize(n+.031*fleck);
+            rough=.117+.071*pores.w+.096*chipped;
+            mat.metal=.19;
+        } else if(i.kind==28) {
+            float band=1.-smoothstep(.012,.079,abs(q.z+.32*item.animation.w));
+            emissive=.193+.29*item.animation.z+.405*item.animation.w+.113*band;
+            rough=.129;
+        } else if(i.kind==22) {
+            float thread=.5+.5*sin(1588.*q.z+737.*q.x+3.24*tide.y);
+            c*=.609+.352*thread+.192*tide.w;
+            rough=.57+.16*pores.r;
+        } else if(i.kind==2) {
+            c=lerp(c,float3(.194,.296,.272),chipped*(1.-.78*high));
+            mat.metal=.83-.42*chipped;
+            rough=.199+.193*tide.g+.116*chipped;
+        } else {
+            float shell=i.kind==29?1.:0.;
+            float3 nacre=lerp(float3(.427,.359,.285),float3(.085,.129,.146),shell);
+            c=lerp(c,nacre,saturate(chipped*.81+.081*lines+.136*speckle));
+            c+=high*(.046+.095*rim+.119*speckle)*float3(1.,.92,.796);
+            c*=.883+.113*rings+.08*tide.b;
+            mat.metal=.17+.107*high;
+            rough=.204+.136*tide.w+.091*pores.z+.172*chipped;
+        }
+    } else if(!hunter && i.kind==0) {
         saltConcrete(i,n,plane,fine,flake,patch,large,depth,soaked,mat);
         c=mat.color;rough=mat.roughness;
     } else if(!hunter && (i.kind==54||i.kind==48||i.kind==49)) {
@@ -2017,6 +2064,20 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         linearLight+=base*float3(.197,.212,.226)*(.56+.44*rim)*(.47+.53*skyAccess);
         linearLight+=lens*(.43+.57*rim);
         contact=.878+.122*contact;
+    }
+    if(!hunter && item.animation.y>=13.) {
+        float stripe=pow(saturate(1.-abs(.34-R.y)),19.);
+        float facing=saturate(.43+.57*R.y);
+        float3 shine=float3(.736,.851,.943)*(.046*facing+.14*stripe+.09*fr);
+        linearLight+=shine*occluded*(1.-.91*rough)*(.54+.46*skyAccess);
+        if(i.kind==31) {
+            float wave=.5+.5*sin(193.*i.rest.y-47.*i.rest.z+8.*dot(n,view));
+            float glow=.067+.085*wave+.093*item.animation.z+.327*item.animation.w;
+            linearLight+=float3(1.,.344,.086)*glow*(.5+.5*i.openness);
+            linearLight+=float3(.734,.884,1.)*(.576*stripe+.14*fr)*occluded;
+        } else if(i.kind==29 || i.kind==6) {
+            linearLight+=base*(.092+.129*up)*occluded;
+        }
     }
     float3 surf=toDisplay(linearLight*mat.occlusion*contact);
     float wet=saturate(up*.83+.035);

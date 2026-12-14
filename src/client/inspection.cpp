@@ -176,6 +176,23 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         v.eye={-8.81f,1.731f,13.59f};v.yaw=.556f;v.pitch=.088f;v.fov=55.f;
     } else if(name==L"bridge") {
         v.eye={1.88f,5.20f,1.68f};v.yaw=-1.95f;v.pitch=-.145f;
+    } else if(name==L"prism" || name==L"spur" || name==L"prism-first" || name==L"spur-first") {
+        const bool alien=name.starts_with(L"spur");
+        const bool first=name.ends_with(L"-first");
+        const int i=alien?1:0;
+        v.seat=first?i:1-i;v.body=first;v.showRemote=!first;
+        m.water=.745f;m.phase=Phase::Hunt;m.huntElapsed=1400;m.remaining=huntTicks-1400;v.hunt=1;
+        auto& p=m.players[i];p.feet={-2.93f,0,7.82f};p.yaw=0.f;
+        if(first) {
+            v.eye=xyz(p.feet)+glm::vec3(0,eyeStanding,0);
+            v.yaw=v.pitch=0;
+        } else {
+            v.remoteAim=alien?0.f:1.f;
+            p.aiming=!alien;
+            v.eye=xyz(p.feet)+(alien?glm::vec3(1.113f,1.485f,-.659f):glm::vec3(-1.147f,1.642f,-.775f));
+            v.fov=alien?35.f:34.f;
+            v.yaw=alien?-1.534f:1.793f;v.pitch=alien?-.106f:-.209f;
+        }
     } else if(name==L"alien" || name==L"cyborg") {
         v.seat=name==L"alien"?1:0;
         v.eye=xyz(m.players[v.seat].feet)+glm::vec3(0,eyeStanding,0);
@@ -444,6 +461,7 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
             gait.low=std::lerp(gait.low,b.gait[i].low,t);
             gait.load=std::lerp(gait.load,b.gait[i].load,t);
             gait.tuck=std::lerp(gait.tuck,b.gait[i].tuck,t);
+            gait.armRoom=std::lerp(gait.armRoom,b.gait[i].armRoom,t);
             for(int j=0;j<2;++j) {
                 auto& x=gait.feet[j];
                 const auto& y=b.gait[i].feet[j];

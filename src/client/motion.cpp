@@ -1,4 +1,5 @@
 #include "motion.hpp"
+#include "gear.hpp"
 #include "tracks.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -503,6 +504,22 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             }
         }
         if(!alien && aim>.0001f)scanPose(skin,bind,arm+1,side,glm::smoothstep(.0f,1.f,aim)*(1-task.a));
+        // Kestrel's right glove stays free for her temple sensor. Carry
+        // the other wrist low until focus, leaving a gap under the chin.
+        if(alien||!s) {
+            const float carry=gear::carryWeight(v,index);
+            const float raise=alien?(s?1.f:.953f):1.f;
+            const auto ray=gear::heading(v,index,side,1.f);
+            const float roll=alien?.654f:.213f;
+            const float space=v.gait[index].armRoom;
+            const float steady=carry*raise*space;
+            const float height=(alien?(s?1.343f:1.294f):1.306f+.119f*aim)-
+                 .568f*low-.065f*run+.023f*momentum+.006f*breathe+.496f*ray.y;
+            const float ahead=(alien?.611f:.438f+.038f*aim)+.028f*momentum+.51f*shift;
+            const vec3 home{side*((alien?.384f:.245f)+.036f*run),height,-ahead};
+            const auto natural=point(skin[arm+2],pivot(arm+3));
+            taskPose(skin,bind,arm+1,side,alien,steady,mix(natural,home,steady),ray,Palm::Gear,roll);
+        }
         // The free hand turns towards a confirmed trace. Keep the other
         // hand free for Kestrel's sensor, or a separate return gesture when
         // the anchor has fired. A vault, transfer or contact takes priority

@@ -12,6 +12,71 @@ constexpr vec3 up{0,1,0},across{1,0,0};
 constexpr float tau=6.28318530718f;
 inline mat4 at(vec3 v) {return glm::translate(mat4(1),v);}
 
+// Both perspectives use the same point on the animated glove. Briefly
+// withdraw the shell during gear work, escape and a two-handed climb.
+inline float carryWeight(const PoseFrame& v,int i) {
+    const auto& p=v.match.players[i];
+    const auto& h=v.hands[i];
+    const float open=v.match.phase==Phase::Prepare?1-glm::smoothstep(.0f,.43f,v.match.remaining*dt):
+                     v.match.phase==Phase::Waiting?0.f:1.f;
+    if(p.vault)return 0.f;
+    const auto work=[](float t) {
+        return glm::smoothstep(.096f,.364f,t)*(1-glm::smoothstep(.787f,1.f,t));
+    };
+    const float busy=std::max({work(h.collect),work(h.place),work(h.drop),
+                                glm::smoothstep(2.77f,3.58f,h.protectedFor)});
+    const float down=(v.match.phase==Phase::Result && v.match.winner==1-i)?
+                     glm::smoothstep(.066f,.297f,v.finishAge):0.f;
+    return open*(1-busy)*(1-down);
+}
+
+inline float room(const PoseFrame& v,int i) {
+    const auto& p=v.match.players[i];
+    const float engaged=p.role==Role::Alien?v.contactReach:v.focusLight;
+    return glm::mix(v.gait[i].armRoom,1.f,glm::smoothstep(0.f,.39f,engaged));
+}
+
+inline vec3 heading(const PoseFrame& v,int i,float side,float freedom) {
+    const auto& p=v.match.players[i];
+    const bool alien=p.role==Role::Alien;
+    const float lift=i==v.seat?v.localAim:v.remoteAim;
+    const float run=v.gait[i].drive.run;
+    const float slope=std::clamp(p.pitch,-1.09f,.87f);
+    const float tilt=slope*(alien?.75f:.9f)-(alien?.041f:.062f)+.118f*lift-.068f*run;
+    const float pitch=std::lerp(-1.204f,tilt,freedom);
+    const float swing=std::lerp(.312f,alien?-.182f:-.291f,freedom);
+    return glm::normalize(vec3(side*swing,std::sin(pitch),-std::cos(pitch)));
+}
+
+template <class DrawItem>
+void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,const mat4& model,DrawItem&& draw) {
+    const auto& p=v.match.players[i];
+    const bool alien=p.role==Role::Alien;
+    const float weight=carryWeight(v,i);
+    if(weight<.01f)return;
+    for(int h=0;h<(alien?2:1);++h) {
+        const float side=h?1.f:-1.f;
+        const int joint=h?12:8;
+        const auto b=bind[joint];
+        const vec3 wrist=vec3(bones[joint]*glm::vec4(b.x,b.y,b.z,1));
+        const vec3 finger=alien?vec3(.344f*side,.370f,-.13f):vec3(-.199f,.732f,-.096f);
+        const vec3 axis=glm::normalize(vec3(bones[joint]*glm::vec4(finger,1))-wrist);
+        const float attack=alien && v.contactSide==side?glm::smoothstep(.0f,.82f,v.contactReach):0.f;
+        const auto forward=glm::normalize(glm::mix(heading(v,i,side,room(v,i)),axis,alien?.32f+.68f*attack:.079f));
+        const auto guide=std::abs(forward.y)>.998f?vec3(0,0,1):up;
+        const auto right=glm::normalize(glm::cross(forward,guide));
+        const auto normal=glm::cross(right,forward);
+        const auto origin=wrist+right*side*(alien?.051f:.013f)+normal*(alien?.041f:.059f);
+        const float bank=side*(alien?-.628f-.288f*attack:-.169f);
+        auto frame=glm::rotate(mat4(glm::mat3(right,normal,-forward)),bank,vec3(0,0,1));
+        const float size=alien?(h?.877f:.841f):1.f;
+        auto part=model*at(origin)*glm::scale(frame,vec3(size*weight));
+        const float signal=alien?std::max(attack,veiled(p)?.75f:.0f):v.focusLight;
+        const float lift=i==v.seat?v.localAim:v.remoteAim;
+        draw(alien?Spur:Prism,part,alien?attack:lift,signal);
+    }
+}
+
 inline float transfer(const PoseFrame& v,int i) {
     const auto& p=v.match.players[i];
     const auto& hand=v.hands[i];
