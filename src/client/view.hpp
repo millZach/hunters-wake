@@ -5,9 +5,21 @@
 #include <string>
 
 namespace undertow {
+struct FootIntent {
+    glm::vec3 sole{};
+    float pitch{},roll{},phase{};
+};
+struct Gait {
+    std::array<FootIntent,2> feet{};
+    struct Treads {float from{-1},to{-1},progress{},redirect{};};
+    std::array<Treads,2> treads{};
+    float tuck{},low{};
+    bool ready{};
+};
 // A frozen posture only needs the animation inputs. Keeping this separate
 // from the camera, UI and effects also avoids retaining previous recalls.
 struct PoseFrame {
+    std::array<Gait,2> gait{};
     Match match{};
     int seat{};
     float yaw{},seconds{},stride{};

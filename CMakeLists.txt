@@ -89,7 +89,7 @@ compile_shader(overlay overlayPS ps)
 add_custom_target(undertow_shaders DEPENDS ${COMPILED_SPV})
 add_executable(undertow_client src/client/main.cpp src/client/renderer.cpp
   src/client/device.cpp src/client/swapchain.cpp src/client/pipelines.cpp src/client/visibility.cpp
-  src/client/overlay.cpp src/client/audio.cpp src/client/play.cpp src/client/telemetry.cpp src/client/motion.cpp src/client/controls.cpp)
+  src/client/overlay.cpp src/client/audio.cpp src/client/play.cpp src/client/telemetry.cpp src/client/motion.cpp src/client/gait.cpp src/client/controls.cpp)
 file(GLOB FOLEY CONFIGURE_DEPENDS "content/audio/*.wav" "content/audio/CREDITS.txt")
 add_custom_command(OUTPUT "${MAP_DIR}/audio/ready"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${MAP_DIR}/audio"
@@ -109,3 +109,7 @@ target_link_libraries(undertow_input_checks PRIVATE SDL3::SDL3 glm::glm undertow
 add_executable(undertow_visibility_checks EXCLUDE_FROM_ALL tests/visibility_checks.cpp src/client/visibility.cpp)
 target_include_directories(undertow_visibility_checks PRIVATE src/client include)
 target_link_libraries(undertow_visibility_checks PRIVATE glm::glm)
+add_executable(undertow_pose_checks EXCLUDE_FROM_ALL tests/pose_checks.cpp src/client/motion.cpp src/client/gait.cpp)
+target_include_directories(undertow_pose_checks PRIVATE src/client)
+target_link_libraries(undertow_pose_checks PRIVATE glm::glm undertow_sim)
+add_dependencies(undertow_pose_checks undertow_map)

@@ -300,7 +300,7 @@ void orbit(View& v,const World& w,std::wstring_view camera) {
 }
 // A replay owns one simulation. Accumulate poses over its ticks, retaining
 // only the requested moments. A missing tick fails before any PNG is written.
-std::vector<View> replayViews(const World& w,const Options& opt) {
+std::vector<View> replayViews(const World& w,const Options& opt,const std::array<BindPose,2>& rigs) {
     std::ifstream file(opt.replay);
     if(!file)throw std::runtime_error("Cannot open replay file");
     Session session(w);
@@ -341,6 +341,7 @@ std::vector<View> replayViews(const World& w,const Options& opt) {
         v.localAim=std::lerp(v.localAim,float(me.aiming),1-std::exp(-15.f*dt));
         v.remoteAim=std::lerp(v.remoteAim,float(other.aiming),1-std::exp(-15.f*dt));
         v.match=m;
+        advanceStride(v,rigs,w,dt);
         if(views.size()<opt.ticks.size()&&m.tick==opt.ticks[views.size()])capture(m);
     };
     session.replay(file);
@@ -374,6 +375,19 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
         p.feet=vec(p.feet,q.feet);p.velocity=vec(p.velocity,q.velocity);
         p.yaw=angle(p.yaw,q.yaw);p.pitch=std::lerp(p.pitch,q.pitch,t);
         p.focus=std::lerp(p.focus,q.focus,t);
+        auto& gait=v.gait[i];
+        if(gait.ready&&b.gait[i].ready) {
+            gait.low=std::lerp(gait.low,b.gait[i].low,t);
+            gait.tuck=std::lerp(gait.tuck,b.gait[i].tuck,t);
+            for(int j=0;j<2;++j) {
+                auto& x=gait.feet[j];
+                const auto& y=b.gait[i].feet[j];
+                x.sole=glm::mix(x.sole,y.sole,t);
+                x.pitch=std::lerp(x.pitch,y.pitch,t);
+                x.roll=std::lerp(x.roll,y.roll,t);
+                x.phase=std::lerp(x.phase,y.phase,t);
+            }
+        }
         v.recall[i].age=std::lerp(a.recall[i].age,b.recall[i].age,t);
         if(std::abs(a.reach[i]-b.reach[i])<.1f)v.reach[i]=std::lerp(a.reach[i],b.reach[i],t);
     }
@@ -460,10 +474,11 @@ int run(const Options& opt) {
     if(opt.probe)return probe(opt,world);
     const bool inspect=!opt.shot.empty()||!opt.replay.empty();
     View view{};
-    std::vector<View> timeline;
-    if(!opt.replay.empty()){timeline=replayViews(world,opt);view=timeline.front();}
-    else if(inspect)view=stationStudy(world,opt.shot);
     auto scene=readScene(opt.map,world.fingerprint);
+    const auto rigs=scene.bind;
+    std::vector<View> timeline;
+    if(!opt.replay.empty()){timeline=replayViews(world,opt,rigs);view=timeline.front();}
+    else if(inspect)view=stationStudy(world,opt.shot);
     if(!opt.side.empty() && opt.pad>=0) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
     Sdl sdl;
     fs::path prefs;
@@ -595,6 +610,7 @@ int run(const Options& opt) {
             if(view.help)input={};
             if(opt.pilot)pilotInput(*game,pilot,world,view,input);
             game->update(delta,input,view);
+            advanceStride(view,rigs,world,std::clamp(delta,.0f,.125f));
             const int title=int(view.match.players[view.seat].role)+2*int(view.pad);
             if(view.connected && (lastRole!=title || lastSenses!=view.keys[9])){
                 lastRole=title;lastSenses=view.keys[9];

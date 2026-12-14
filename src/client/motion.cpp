@@ -22,7 +22,16 @@ mat4 alignBone(vec3 from,vec3 to,vec3 root,vec3 tip) {
         normalize(quat(1+dotAB,axis.x,axis.y,axis.z));
     return move(root)*mat4_cast(q)*move(-from);
 }
-void leg(Pose skin,const BindPose& bind,int i,vec3 target,float side,float tilt,float bend) {
+struct FootPlacement {
+    vec3 ankle{},toe{};
+    float pitch{};
+};
+vec3 rollFoot(vec3 offset,float pitch) {
+    float c=std::cos(pitch),s=std::sin(pitch);
+    return {offset.x,c*offset.y-s*offset.z,s*offset.y+c*offset.z};
+}
+void leg(Pose skin,const BindPose& bind,int i,const FootPlacement& goal,float side,float bend) {
+    const vec3 target=goal.ankle;
     const auto hip=xyz(bind[i]),knee=xyz(bind[i+1]),ankle=xyz(bind[i+2]),foot=xyz(bind[i+3]);
     const vec3 root=point(skin[0],hip);
     const float upper=distance(hip,knee),lower=distance(knee,ankle);
@@ -30,16 +39,19 @@ void leg(Pose skin,const BindPose& bind,int i,vec3 target,float side,float tilt,
     // travel, with clearance between knees in the crouched stance.
     const vec3 dir=normalize(target-root);
     float reach=std::clamp(length(target-root),std::abs(upper-lower)+.0001f,upper+lower-.0001f);
-    vec3 pole{side*(.09f+.54f*bend),0,-1};
-    const vec3 across=normalize(pole-dir*dot(pole,dir));
+    // Transport the rest bend along the shortest arc. A fixed hinge axis
+    // flips when a raised digitigrade ankle passes close to that axis.
+    const auto rotation=dir.y>.99999f?quat(0.f,1.f,0,0):normalize(quat(1-dir.y,-dir.z,0,dir.x));
+    const vec3 across=rotation*normalize(vec3(side*(.09f+.54f*bend),0,-1));
     const float along=(upper*upper-lower*lower+reach*reach)/(2*reach);
     const float push=std::sqrt(std::max(0.f,upper*upper-along*along));
     const vec3 joint=root+dir*along+across*push;
     const vec3 end=root+dir*reach;
     skin[i]=alignBone(hip,knee,root,joint);
     skin[i+1]=alignBone(knee,ankle,joint,end);
-    skin[i+2]=move(end-ankle)*spin(ankle,{tilt,-side*.05f*bend,0});
-    skin[i+3]=skin[i+2]*spin(foot,{-.48f*tilt,0,0});
+    const auto toe=goal.toe+(end-target);
+    skin[i+2]=alignBone(ankle,foot,end,toe);
+    skin[i+3]=move(toe-foot)*spin(foot,{goal.pitch,0,0});
 }
 
 // The right glove comes up alongside the temple sensor. A two-link reach
@@ -138,7 +150,8 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const bool alien=p.role==Role::Alien;
     const float time=v.seconds;
     const float stride=own?v.localStride:v.stride;
-    const float low=own?v.localLow:v.remoteLow;
+    const auto gait=v.gait[index].ready?v.gait[index]:planStride(v,index,bind,world);
+    const float low=gait.low;
     const float aim=own?v.localAim:v.remoteAim;
     const float speed=p.vault?0.f:std::hypot(p.velocity.x,p.velocity.z);
     const float run=std::clamp(speed/6.6f,0.f,1.f);
@@ -171,9 +184,10 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const auto carry=motion::sample(motion::weight,glm::fract(stride/6.2831853f+.19f));
     const float sway=std::cos(stride)*moving;
     const float pick=task.b*(1-low);
-    const float drop=(alien?.392f:.456f)*low+(alien?.021f:.005f)+.018f*run+carry.a*moving
+    const float tuck=gait.tuck;
+    const float drop=(alien?.392f:.456f)*low-(alien?.074f:.119f)*tuck+(alien?.021f:.005f)+.018f*run+carry.a*moving
         +.013f*aim+(own?.046f*v.landing:0.f)+.193f*pick+.043f*flinch+.142f*brace.b+.084f*push;
-    const float lean=.047f+.207f*run+.155f*surge+.61f*low+.082f*aim+
+    const float lean=.047f+.207f*run+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
         .501f*task.b+.143f*tag-.256f*flinch+.726f*brace.b;
     const float lift=.0038f*breathe;
     const float recoil=tagged?follow.c:0.f;
@@ -186,28 +200,15 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch,-.54f*turn-.53f*carry.c*moving,0});
     skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch+.239f*flinch-(alien?0.f:.069f)*(1.f-aim),
         -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving,.017f*breathe+.108f*flinch});
-    // Inverse heading transforms world velocity into body-local travel.
-    const vec3 along=vec3(std::cos(p.yaw)*p.velocity.x+std::sin(p.yaw)*p.velocity.z,0,
-                           -std::sin(p.yaw)*p.velocity.x+std::cos(p.yaw)*p.velocity.z)/std::max(.05f,speed);
+    FootPlacement feet[2];
+    float hipAdjust=0;
     for(int s=0;s<2;++s) {
         const float side=s?1.f:-1.f;
-        const int arm=s?9:5,thigh=s?17:13;
-        // Retract a planted foot at precisely the body's translation speed.
-        // Use a shorter stance phase at a sprint so the leg can still reach.
-        const float cycle=glm::fract(stride/6.2831853f+s*.5f+.19f);
-        const float strideLength=strideMetres(speed);
-        const float stance=std::min(.57f,.786f/strideLength);
-        const float swingT=std::clamp((cycle-stance)/(1-stance),0.f,1.f);
-        const auto walk=motion::sample(motion::walk,swingT);
-        const auto sprint=motion::sample(motion::sprint,swingT);
-        const float flight=glm::smoothstep(3.f,6.6f,speed);
-        const float phase=moving*(cycle<stance?1-2*cycle/stance:std::lerp(walk.c,sprint.c,flight));
-        const float travel=phase*strideLength*stance*.5f;
-        const float airborne=std::lerp(walk.a,sprint.a,flight)*moving;
-        const float toePitch=std::lerp(walk.b,sprint.b,flight)*moving;
-        vec3 ankle=pivot(thigh+2)+along*travel;
-        ankle+=vec3(side*.057f*low,airborne*(alien?.84f:1.f)+jump*(.122f+.048f*side),.017f*low);
-        if(alien)ankle+=vec3(0,-low*.09f,.043f*low);
+        const int thigh=s?17:13;
+        const auto ankleRest=pivot(thigh+2),toeRest=pivot(thigh+3);
+        const vec3 soleRest{toeRest.x,0,alien?-.098f:-.052f};
+        auto [sole,toePitch,roll,phase]=gait.feet[s];
+        sole.y+=jump*(.122f+.048f*side);
         if(p.vault) {
             // Drive the lead leg up the near face. Keep the trail leg behind
             // the lip until the hips can carry it onto the crate.
@@ -217,17 +218,38 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             const float height=std::max(.0f,p.vaultTo.y-root.y);
             const float foot=std::max(0.f,lip-.286f);
             const float alongFace=std::lerp(foot-advanced,lip+(s?.312f:.233f)-advanced,step);
-            ankle.x+=side*.094f*brace.c;
-            ankle.y+=finish*(up*height+.139f*brace.c);
-            ankle.z-=finish*(alongFace+shift);
+            sole.x+=side*.094f*brace.c;
+            sole.y+=finish*(up*height+.139f*brace.c);
+            sole.z-=finish*(alongFace+shift);
         }
+        auto& goal=feet[s];
+        goal.toe=sole+rollFoot(toeRest-soleRest,toePitch);
+        const auto metatarsal=ankleRest-toeRest;
+        if(alien && p.grounded) {
+            // Keep the hock below the pelvis while clearing a high tread.
+            // Otherwise the knee can travel through a near-folded singularity.
+            const float height=point(skin[0],pivot(thigh)).y-goal.toe.y-(.279f-.294f*low);
+            const float angle=std::atan2(metatarsal.y,metatarsal.z)-
+                std::asin(std::clamp(height/std::hypot(metatarsal.y,metatarsal.z),-.33f,1.f));
+            roll=std::max(roll,angle);
+        }
+        goal.ankle=goal.toe+rollFoot(metatarsal,roll);
+        goal.pitch=toePitch;
         if(p.grounded) {
-            const float c=std::cos(p.yaw),z=std::sin(p.yaw);
-            const auto ground=Vec3{p.feet.x+c*ankle.x-z*ankle.z,p.feet.y,p.feet.z+z*ankle.x+c*ankle.z};
-            const float rise=supportOffset(world,v.match,ground);
-            ankle.y+=rise;
+            const float reach=distance(pivot(thigh),pivot(thigh+1))+distance(pivot(thigh+1),ankleRest);
+            const auto d=point(skin[0],pivot(thigh))-goal.ankle;
+            float free=std::sqrt(std::max(.02f,reach*reach-.007f-d.x*d.x-d.z*d.z));
+            hipAdjust=std::max(hipAdjust,d.y-free);
         }
-        leg(skin,bind,thigh,ankle,side,toePitch+(alien?.44f*low:0),std::max(low,brace.c));
+    }
+    if(hipAdjust>0.f) {
+        auto settle=move({0,-std::min(.224f,hipAdjust),0});
+        for(int i=0;i<5;++i)skin[i]=settle*skin[i];
+    }
+    for(int s=0;s<2;++s) {
+        const float side=s?1.f:-1.f,phase=gait.feet[s].phase;
+        const int arm=s?9:5,thigh=s?17:13;
+        leg(skin,bind,thigh,feet[s],side,std::max(low,brace.c));
         const float swing=-(.18f+.435f*run)*phase;
         const float reach=pulse.a*(s?.59f:.83f);
         const float extend=std::max(tag*(side==v.contactSide?.23f:.33f),task.a*(s?.45f:.20f));
@@ -277,7 +299,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
 void updateGestures(View& v,const Match& m,float delta,const World& w) {
     const bool fresh=m.round!=v.match.round || m.phase==Phase::Waiting||m.tick<v.match.tick;
     if(fresh) {
-        v.reach={};v.contactReach=0;v.observed={};v.recall={};
+        v.reach={};v.contactReach=0;v.observed={};v.recall={};v.gait={};
         v.focusLight=0;v.contactLatched=false;v.finishAge=2;
     }
     const int remote=1-v.seat;
@@ -314,6 +336,7 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         auto& trace=v.recall[i];
         trace.age=std::min(1.f,trace.age+delta);
         if(trace.age>=.51f)trace.posture.reset();
+        if(after.recalled!=before.recalled || after.role!=before.role)v.gait[i]={};
         if((events&4) && !fresh && before.active) {
             trace={0,bodyYaw(before),xyz(bodyOrigin(before)),i==remote?departure:nullptr};
             recalled=i;

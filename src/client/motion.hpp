@@ -15,6 +15,8 @@ inline float strideMetres(float speed) {
     return glm::mix(1.38f,2.91f,glm::smoothstep(1.25f,6.65f,speed));
 }
 inline float strideRate(float speed) { return 6.2831853f*speed/strideMetres(speed); }
+Gait planStride(const PoseFrame&,int index,const BindPose&,const World&);
+void advanceStride(PoseFrame&,const std::array<BindPose,2>&,const World&,float delta);
 void updateGestures(View& previous,const Match& current,float delta,const World&);
 void animate(std::array<glm::mat4,jointCount*3>& palettes,
              const std::array<BindPose,2>& rigs,const View& view,const World& world);

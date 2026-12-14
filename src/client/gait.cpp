@@ -1,0 +1,166 @@
+#include "motion.hpp"
+#include "tracks.hpp"
+#include <algorithm>
+
+namespace undertow {
+namespace {
+using namespace glm;
+// The movement controller runs on a continuous ramp. Only the visible
+// feet should track the metal treads on top of it.
+const Collider* staircase(const World& world,const Hunter& p) {
+    if(!p.grounded)return nullptr;
+    for(const auto& b:world.solids) {
+        if(b.shape!=Shape::Ramp || p.feet.x<b.lo.x-.16f||p.feet.x>b.hi.x+.16f ||
+           p.feet.z<b.lo.z-.45f||p.feet.z>b.hi.z+.45f)continue;
+        const bool lateral=std::abs(b.climb)==1;
+        const float q=lateral?(p.feet.x-b.lo.x)/(b.hi.x-b.lo.x):(p.feet.z-b.lo.z)/(b.hi.z-b.lo.z);
+        const float t=std::clamp(b.climb<0?1.f-q:q,0.f,1.f);
+        if(std::abs(std::lerp(b.lo.y,b.hi.y,t)-p.feet.y)<.18f)return &b;
+    }
+    return nullptr;
+}
+vec3 stepContact(const Collider& stair,const Hunter& p,vec3 sole) {
+    const bool lateral=std::abs(stair.climb)==1;
+    const float sign=stair.climb<0?-1.f:1.f;
+    const float c=std::cos(p.yaw),s=std::sin(p.yaw);
+    const vec3 uphill=sign*(lateral?vec3(c,0,-s):vec3(s,0,c));
+    const float low=lateral?stair.lo.x:stair.lo.z,high=lateral?stair.hi.x:stair.hi.z;
+    const float feet=lateral?p.feet.x:p.feet.z;
+    const float x=sign*(feet-(sign>0?low:high))+dot(sole,uphill);
+    const float height=stair.hi.y-stair.lo.y;
+    // Dimensions match the folded nosing and grating in station.stairs.
+    const float steps=std::max(1.f,std::round(height/(3.6f/21.f)));
+    const float run=(high-low)/steps,rise=height/steps;
+    vec3 offset(0);
+    float y=stair.lo.y;
+    if(x>=high-low)y=stair.hi.y;
+    else if(x>0.f) {
+        const float bias=p.role==Role::Alien?.043f:.069f;
+        const float k=std::clamp(std::floor((x+bias)/run),0.f,steps-1);
+        y+=rise*(k+.55f)+.009f;
+        const float middle=run*(k+.52f);
+        const float retreat=p.role==Role::Alien?.067f*std::max(0.f,uphill.z):0.f;
+        offset=uphill*(middle-x-retreat);
+    }
+    offset.y=y-p.feet.y;
+    return offset;
+}
+
+} // namespace
+
+Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& world) {
+    const auto& p=v.match.players[index];
+    const bool alien=p.role==Role::Alien;
+    const float low=index==v.seat?v.localLow:v.remoteLow;
+    const float stride=index==v.seat?v.localStride:v.stride;
+    const float speed=p.vault?0.f:std::hypot(p.velocity.x,p.velocity.z);
+    const float moving=std::clamp(speed/2.19f,0.f,1.f);
+    const auto stairs=staircase(world,p);
+    const float tuck=stairs?low:0.f;
+    const float downhill=stairs?std::max(0.f,(std::abs(stairs->climb)==1?-std::sin(p.yaw):
+                       std::cos(p.yaw))*(stairs->climb<0?-1.f:1.f)):0.f;
+    Gait gait{};
+    gait.tuck=tuck;
+    gait.low=low;
+    gait.ready=p.active && p.grounded && !p.vault;
+    // Inverse heading transforms world velocity into body-local travel.
+    const vec3 along=vec3(std::cos(p.yaw)*p.velocity.x+std::sin(p.yaw)*p.velocity.z,0,
+                           -std::sin(p.yaw)*p.velocity.x+std::cos(p.yaw)*p.velocity.z)/std::max(.05f,speed);
+    for(int s=0;s<2;++s) {
+        const float side=s?1.f:-1.f;
+        const int thigh=s?17:13;
+        // Retract a planted foot at precisely the body's translation speed.
+        // Use a shorter stance phase at a sprint so the leg can still reach.
+        const float cycle=glm::fract(stride/6.2831853f+s*.5f+.19f);
+        const float strideLength=strideMetres(speed);
+        const float stance=std::min(.57f,(stairs?.386f:.724f)/strideLength);
+        const float swingT=std::clamp((cycle-stance)/(1-stance),0.f,1.f);
+        const auto walk=motion::sample(motion::walk,swingT);
+        const auto sprint=motion::sample(motion::sprint,swingT);
+        const float flight=glm::smoothstep(3.f,6.6f,speed);
+        const float plant=glm::smoothstep(.08f,1.14f,speed);
+        const float phase=plant*(cycle<stance?1-2*cycle/stance:std::lerp(walk.c,sprint.c,flight));
+        const float travel=phase*strideLength*stance*.5f;
+        const float airborne=std::lerp(walk.a,sprint.a,flight)*moving;
+        const float toePitch=std::lerp(walk.b,sprint.b,flight)*moving*(stairs?.099f:alien?.72f:.87f);
+        const vec3 soleRest{bind[thigh+3].x,0,alien?-.098f:-.052f};
+        const auto base=soleRest+vec3(side*(.057f*low+.036f*tuck),0,.017f*low);
+        vec3 sole=base+along*travel;
+        const float width=alien?.166f:.15f;
+        float liftFoot=std::max(airborne*(alien?.77f:1.f),width*std::abs(std::sin(toePitch)));
+        if(stairs) {
+            const float start=(stance*.5f-cycle)*strideLength*plant;
+            const auto contact=stepContact(*stairs,p,base+along*start);
+            const auto next=stepContact(*stairs,p,base+along*(start+strideLength*plant));
+            const float edge=std::min(swingT,1-swingT);
+            // Leave the tread vertically before crossing the next lip.
+            // Integrate a quadratic ease into constant horizontal speed.
+            const float duration=std::lerp(.167f,.097f,flight);
+            const float advance=edge<duration?edge*edge*edge/(3*duration*duration):edge-duration*(2.f/3);
+            const float glide=advance/(1-duration*(4.f/3));
+            const float progress=swingT<.5f?glide:1-glide;
+            gait.treads[s]={p.feet.y+contact.y,p.feet.y+next.y,progress,0};
+            sole=base+along*start+mix(contact,next+along*(strideLength*plant),progress);
+            // The uphill lip needs immediate clearance. At the opposite
+            // end there is room to lower the heel over a longer arc.
+            const float nearLip=next.y>contact.y?swingT:1-swingT;
+            const float height=glm::smoothstep(0.f,.64f*duration,nearLip)*
+                               glm::smoothstep(0.f,.174f,1-nearLip);
+            liftFoot=plant*height*.175f+airborne*.146f;
+        } else if(p.grounded) {
+            const float c=std::cos(p.yaw),z=std::sin(p.yaw);
+            const auto ground=Vec3{p.feet.x+c*sole.x-z*sole.z,p.feet.y,p.feet.z+z*sole.x+c*sole.z};
+            sole.y+=supportOffset(world,v.match,ground);
+        }
+        sole.y+=liftFoot;
+        // Mantle's high hock folds independently of the toes. Kestrel's
+        // rigid boot rotates as a single unit through heel strike.
+        const float fold=std::lerp(.397f*low,-.176f,downhill);
+        const float roll=alien?toePitch*.26f+fold+.258f*std::sin(3.14159f*swingT)*plant:toePitch;
+        gait.feet[s]={sole,toePitch,roll,phase};
+    }
+    return gait;
+}
+
+void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& world,float delta) {
+    for(int i=0;i<2;++i) {
+        const auto& p=v.match.players[i];
+        auto& previous=v.gait[i];
+        auto next=planStride(v,i,rigs[int(p.role)],world);
+        // Redirecting a stride can select another tread during a single
+        // tick. Limit the correction before inverse kinematics so the leg
+        // lengths remain exact. Preserve the analytical stance on level runs.
+        if(previous.ready && next.ready) {
+            const float speed=std::hypot(p.velocity.x,p.velocity.z);
+            const float travel=delta*(3.15f+.718f*speed);
+            next.low=std::clamp(next.low,previous.low-5.3f*delta,previous.low+5.3f*delta);
+            next.tuck=std::clamp(next.tuck,previous.tuck-9*delta,previous.tuck+9*delta);
+            for(int j=0;j<2;++j) {
+                const auto& a=previous.feet[j];
+                auto& b=next.feet[j];
+                const auto& old=previous.treads[j];
+                auto& now=next.treads[j];
+                const bool landing=now.progress<old.progress-.5f;
+                const bool shifted=std::abs((landing?old.to:old.from)-now.from)>.02f ||
+                    (!landing && std::abs(old.to-now.to)>.02f);
+                now.redirect=shifted?.135f:std::max(0.f,old.redirect-delta);
+                // Leave the authored lift and landing intact on a steady run.
+                const auto d=b.sole-a.sole;
+                if(now.from>=0 && now.redirect==0) {
+                    if(old.redirect==0 || length(d)<=travel)continue;
+                    now.redirect=delta;
+                }
+                if(const auto metres=length(d);metres>travel)b.sole=a.sole+d*(travel/metres);
+                // Absorb the change in support over the last part of the
+                // downswing. A last-moment drop would pull the torso with it.
+                const float descent=delta*(1.73f+.293f*speed);
+                b.sole.y=std::max(b.sole.y,a.sole.y-descent);
+                b.pitch=std::clamp(b.pitch,a.pitch-10*delta,a.pitch+10*delta);
+                b.roll=std::clamp(b.roll,a.roll-10*delta,a.roll+10*delta);
+                b.phase=std::clamp(b.phase,a.phase-24*delta,a.phase+24*delta);
+            }
+        }
+        previous=next;
+    }
+}
+} // namespace undertow
