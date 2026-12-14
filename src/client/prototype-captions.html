@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Throwaway prototype. Optional audio captions on a real frame. Open ?variant=A through C. No interface at all on first launch. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunters Wake · Sound captions</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#12242a url('prototype-captions.png') center/cover fixed;color:#f8f8f1;font:16px/1.4 "Segoe UI",sans-serif;--cyan:#9ce8e6}
+#scene{height:100svh;font-variant-numeric:tabular-nums;text-shadow:0 2px 4px #000,0 1px 5px #000,0 1px 10px #0008}#scene>*{position:absolute}
+strong{font-weight:600}.clock,.point,.hint,.caption{text-align:center;left:50%;transform:translate(-50%,-50%);white-space:nowrap}
+.clock{top:7%;color:var(--cyan);font-size:14px;letter-spacing:.12em}.point{top:50%;font-size:23px;color:var(--cyan)}
+.hint{bottom:15%}.caption{font-size:clamp(16px,1.9vw,21px);background:#071314ae;border-radius:3px;padding:4px 15px;bottom:var(--line);letter-spacing:.01em}
+.edge{display:grid;gap:6px;align-items:center;text-align:center;min-width:74px;top:47%;right:7%;font-size:17px}.edge b{font-size:29px;color:var(--cyan);font-weight:400;line-height:1}
+.edge.left{right:auto;left:5%}.edge.back{top:auto;bottom:24%;right:50%;transform:translateX(50%)}.edge.front{top:16%;right:50%;transform:translateX(50%)}
+.ears{left:5.7%;top:8%;display:grid;grid-template-columns:84px auto;gap:7px;padding-left:12px;border-left:2px solid var(--cyan)}.ears span{color:var(--cyan)}.ears :nth-child(-n+2){opacity:.64}
+.opts{inset:0;background:linear-gradient(90deg,#051619f5,#051619df 39%,#05161900 80%);padding:5vh 7vw}.opts p{color:var(--cyan);font-size:.82em;letter-spacing:.12em}.opts h1{font-size:2em;font-weight:500;margin:.5em 0}.opts div{display:grid;grid-template-columns:1.6fr 1fr;width:min(85vw,430px);gap:5px}.opts strong{color:var(--cyan)}
+nav{position:fixed;bottom:2.7vh;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:#05191df2;color:#fff;box-shadow:0 4px 22px #0008;border:1px solid #defcff50;border-radius:28px;padding:5px 15px;white-space:nowrap;font-size:14px}button{font:inherit;background:none;color:inherit;border:0;border-radius:16px;cursor:pointer;padding:6px 9px}button:hover{background:#d8feff24}#audio,#guide{color:var(--cyan)}#next,#prev{font-size:20px;padding:2px 7px}small{color:#d0e3db}
+@media(max-width:710px){nav{width:94vw;gap:3px;justify-content:center;flex-wrap:wrap;padding:4px 8px;font-size:.87em}small{display:none}button{padding:4px}.caption{padding:3px 9px}.hint{bottom:18%}}
+@media(max-height:570px){.opts{font-size:14px;padding-top:1vh}.opts h1{font-size:1.4em;margin:.3em 0}.opts div{gap:2px}}
+</style>
+<main id="scene"></main>
+<nav aria-label="Prototype controls"><small>Prototype</small><button id="prev" aria-label="Previous">←</button><span id="variant"></span><button id="next" aria-label="Next">→</button><button id="audio"></button><button id="cue"></button><button id="h"></button><button id="guide"></button></nav>
+<script>
+const $=id=>document.getElementById(id),u=new URL(location),q=u.searchParams;
+const names=['Subtitle','Edges','Two sounds'],states=[['Splashing','Ahead','↑','front'],['Footsteps','Behind','↓','back'],['Metal steps','Left','←','left'],['Pulse','Right','→','right']];
+let i=Math.max(0,'ABC'.indexOf(q.get('variant')||'A')),hud=q.get('hud')==='on',enabled=q.get('audio')!=='off',state=Math.max(0,states.findIndex(v=>v[0]===q.get('cue'))),options=false;
+function VariantA([name,at]){return '<div class="caption" style="--line:'+(hud?'25':'17')+'%">'+name+'　·　'+at+'</div>'}
+function VariantB([name,at,arrow,side]){return '<div class="edge '+side+'"><b>'+arrow+'</b>'+name+'</div>'}
+function VariantC([name,at]){const prev=states[(state+3)%4];return '<div class="ears"><span>'+prev[1]+'</span><b>'+prev[0]+'</b><span>'+at+'</span><b>'+name+'</b></div>'}
+function show(){
+ const sense='<div class="clock">HUNT　01:23</div><div class="point">·</div><div class="hint">Shelter ready</div>';
+ const guide='<section class="opts"><p>TIDE STATION　 /　 ROUND 01</p><h1>Options</h1><div>Look speed<span>1.0x</span>Vertical field of view<span>71 degrees</span>Sound<span>92%</span>Senses size<span>100%</span>High contrast<span>Off</span>Invert vertical look<span>Off</span>Keyboard<span>Forward　/　W</span><strong>Sound captions</strong><strong>'+(enabled?'On':'Off')+'</strong>Restore defaults<span>Enter</span></div><p>For nearby sounds, even with H off.</p><p>F1　Return　　 TAB　Guide</p></section>';
+ $('scene').innerHTML=options?guide:(hud?sense:'')+(enabled?[VariantA,VariantB,VariantC][i](states[state]):'');
+ $('variant').textContent='ABC'[i]+' · '+names[i];$('audio').textContent=enabled?'Captions on':'Captions off';$('h').textContent=hud?'H on':'H off';$('cue').textContent=states[state][0];$('guide').textContent=options?'F1 Return':'F1 Options';
+ q.set('audio',enabled?'on':'off');q.set('cue',states[state][0]);q.set('hud',hud?'on':'off');q.set('variant','ABC'[i]);history.replaceState(null,'',u);
+}
+const cycle=d=>{i=(i+3+d)%3;show()};
+$('next').onclick=()=>cycle(1);$('prev').onclick=()=>cycle(-1);
+$('cue').onclick=()=>{options=false;state=(state+1)%4;show()};$('h').onclick=()=>{options=false;hud=!hud;show()};$('audio').onclick=()=>{enabled=!enabled;show()};$('guide').onclick=()=>{options=!options;show()};
+onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return;if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1);if(e.key.toLowerCase()==='h')$('h').click();if(e.key==='F1'){e.preventDefault();$('guide').click()}};show()
+</script></html>
