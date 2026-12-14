@@ -544,6 +544,12 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     // destination never depends on the rival's new position.
     if((p.recalled&&!returned)||(other.recalled&&!lostRival)) {
         const auto threat=stimulus?memory:w.beacon;
+        // Keep only the side of the entrance that just failed. A recall
+        // gives no information about the opponent's next position.
+        if(!returned && p.recalled && watchSide && stimulus && m.tick-stimulus<90 &&
+           std::abs(memory.z-w.beacon.z)>.53f)
+            breach=memory.z>w.beacon.z?1:-1;
+        watchSide=0;switchAt=0;
         returned=p.recalled;lostRival=other.recalled;
         stimulus=0;saw=false;seenTicks=0;heard=false;concealUntil=0;warningSince=0;
         routeId=(routeId+1+(key>>19)%3)%4;
@@ -608,6 +614,8 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
                 if(lureStrength>strength){point=source;strength=lureStrength;}
             }
             if(strength>(rookie?2.1f:.0f)) {
+                if(!heard || m.tick-stimulus>48)
+                    notice=m.tick+(rookie?16u:veteran?6u:10u)+(key%6);
                 memory={2.f*std::round(point.x*.5f),point.y>2.75f?3.6f:0.f,2.f*std::round(point.z*.5f)};
                 stimulus=m.tick;heard=true;nextScan=m.tick+23;listenUntil=0;
             }
@@ -660,12 +668,44 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         if(flatDistance(p.feet,p.lureOrigin)>1.8f)look(cmd,p,above(watch,1.36f),float(ticks));
         return done("leave lure");
     }
-    if(beaconActive(m) && !sees && m.control[seat]<=m.control[1-seat]+m.remaining) {
-        if(onBeacon(w,p)) {
-            cmd.buttons=Crouch;
-            cmd.yaw=angleDelta(p.yaw+.019f*float(ticks));
-        } else steer(w,m,seat,cmd,w.beacon);
-        return done("beacon");
+    const bool atStairs=p.feet.y>w.beacon.y-.94f && flatDistance(p.feet,w.beacon)<5.7f;
+    if(beaconActive(m) && (!sees || (atStairs && !identified)) &&
+       m.control[seat]<=m.control[1-seat]+m.remaining) {
+        const bool holding=onBeacon(w,p);
+        if(holding)cmd.buttons=Crouch;
+        else steer(w,m,seat,cmd,w.beacon);
+        if(!atStairs || approachingLedge)return done("beacon");
+
+        // A runner climbing the stairs or a lure may be directly behind.
+        // Turn toward its coarse sound cell, never the unseen player's pose.
+        // During visual acquisition keep watching the same entrance.
+        const bool recent=stimulus && m.tick-stimulus<(heard?84u:109u);
+        if(recent && (!heard || m.tick>=notice) && flatDistance(p.feet,memory)>.63f) {
+            const float dz=memory.z-w.beacon.z;
+            if(std::abs(dz)>1.f)watchSide=dz>0?1:-1;
+            switchAt=m.tick+20;
+            auto cue=above(memory,1.21f);
+            // A sound below the deck does not reveal a precise height.
+            // Watch for a head breaking the skyline at the top of the ramp.
+            if(heard && memory.y<w.beacon.y)cue.y=w.beacon.y+.46f;
+            look(cmd,p,cue,float(ticks));
+            if(std::abs(cmd.strafe)>.52f)cmd.buttons&=~Sprint;
+            return done(heard?"guard sound":"guard last sight");
+        }
+        if(!holding)return done("beacon");
+
+        // Face the two stair heads in turn. Dwell on each for a variable
+        // time after the turn completes. Check a failed approach first.
+        if(!watchSide)watchSide=breach?breach:(p.feet.z<w.beacon.z?-1:1);
+        if(switchAt && m.tick>=switchAt) {watchSide=-watchSide;switchAt=0;}
+        auto stair=w.beacon;
+        stair.z+=5.36f*watchSide;
+        stair.y+=.61f;
+        const float sway=.133f*std::sin(.049f*m.tick+float(key%13));
+        look(cmd,p,stair,float(ticks),sway);
+        if(!switchAt && std::abs(angleDelta(cmd.yaw-yawTo(p.feet,stair)))<.213f)
+            switchAt=m.tick+(rookie?85u:veteran?37u:55u)+mix(m.tick^key)%35;
+        return done("guard stairs");
     }
     // Move into cover while a pulse is recovering. Let the other player
     // pass, then check a different angle instead of chasing a stale position.

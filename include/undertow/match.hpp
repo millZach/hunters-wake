@@ -117,6 +117,8 @@ private:
     Tactic tactic{};
     std::uint32_t round{}, key{}, last{}, perceived{}, stimulus{}, nextPlan{}, nextScan{}, began{}, nextDecision{};
     std::uint32_t concealUntil{},coverCheck{},warningSince{},regroupUntil{},listenUntil{},lureUntil{};
+    std::uint32_t notice{},switchAt{};
+    int watchSide{},breach{};
     Vec3 memory{}, waypoint{}, goal{}, lastProgress{}, lastSample{},refuge{},searchPoint{};
     std::vector<Vec3> path,walkable;
     std::uint64_t walkMap{};

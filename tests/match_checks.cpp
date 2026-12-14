@@ -524,6 +524,56 @@ void practiceSignals() {
     }
     check(reacted,"pilot ignored a sustained tracking tone");
 }
+void beaconGuard() {
+    auto w=fixture();
+    // The same coarse bearing can come from a runner at either side of
+    // a two-metre sound cell, or entirely from a lure. Don't turn towards
+    // a silent rival and don't start tracking on hearing alone.
+    auto hold=live(w);
+    hold.tick=prepTicks+huntTicks-beaconTicks;
+    hold.remaining=beaconTicks;
+    auto& defender=hold.players[0];
+    defender.feet={1.8f,3.6f,-3};defender.yaw=0;
+    auto& runner=hold.players[1];
+    runner.feet={2.41f,3.6f,1.46f};
+    runner.grounded=defender.grounded=true;
+    runner.velocity={0,0,-5.4f};
+    auto offset=hold;offset.players[1].feet={1.57f,3.6f,1.68f};
+    auto decoy=hold;
+    auto& hidden=decoy.players[1];
+    hidden.lureOrigin=runner.feet;hidden.lure=lureTicks-lureDelay;
+    hidden.feet={7.4f,0,-2.f};hidden.velocity={};
+    check(!lineOfSight(w,decoy,{1.8f,4.61f,-3.f},{7.4f,1.23f,-2.f}),"decoy must be occluded");
+    auto quiet=decoy;quiet.players[1].lure=0;
+    auto behind=quiet;behind.players[1].feet=runner.feet;
+    std::array<PracticePilot,5> pilot;
+    for(auto& b:pilot)b.reset(73);
+    bool checkedRear=false,tracked=false;
+    for(int t=0;t<218;++t) {
+        auto sample=[&](unsigned i,Match& m) {
+            auto& p=m.players[0];
+            auto u=pilot[i].sample(w,m,0);
+            check(std::abs(std::remainder(u.yaw-p.yaw,2*pi))<=3.8f*dt,"instant guard turn");
+            p.yaw=u.yaw;p.pitch=u.pitch;p.crouched=u.buttons&Crouch;
+            ++m.tick;--m.remaining;
+            return u;
+        };
+        auto a=sample(0,hold),b=sample(1,offset),c=sample(2,decoy);
+        auto d=sample(3,quiet),e=sample(4,behind);
+        if(t<34) {
+            check(a.yaw==b.yaw && a.yaw==c.yaw && a.pitch==b.pitch && b.pitch==c.pitch,
+                  "a noise gave away the exact position or a decoy");
+            check(d.yaw==e.yaw && d.pitch==e.pitch,"silent approach revealed");
+        }
+        if(t<9)check(a.yaw==d.yaw,"instant hearing");
+        if(t==31)check(std::abs(a.yaw)>.71f && std::abs(d.yaw)<.3f,"running ignored");
+        check(!(c.buttons&Focus),"tracked a noise without sight");
+        if(t<40)check(!(a.buttons&Focus),"skipped visual reaction time");
+        if(t<79 && (a.buttons&Focus))tracked=true;
+        if(std::cos(d.yaw)<-.89f)checkedRear=true;
+    }
+    check(checkedRear && tracked,"missed rear stair or failed to reacquire");
+}
 void coveredStart(const World& w) {
     // This seed sent both north-side roles into the crate at the east gate.
     // A pilot should settle on its feet before release, without a forced vault.
@@ -544,6 +594,7 @@ void coveredStart(const World& w) {
 }
 void practice(const World& map) {
     practiceSignals();
+    beaconGuard();
     coveredStart(map);
     boundedRetreat(fixture());
     botRound(map,1,map.spawns[0].feet,Role::Alien);
