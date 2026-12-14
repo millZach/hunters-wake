@@ -34,6 +34,7 @@ struct BodyRanges {
 };
 struct Visibility {
     std::vector<Batch> chunks;
+    Draw occluders{};
     struct Caster {
         Draw draw;
         bool moves;

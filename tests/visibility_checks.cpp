@@ -89,6 +89,17 @@ int main() try {
         const auto expected=moving?std::vector<unsigned>{32,44,45}:std::vector<unsigned>{4,1,49};
         if(actual!=expected)throw std::runtime_error("Missing, repeated or misclassified shadow triangle");
     }
+    // The small triangles above must not leak into the depth batch.
+    if(vis.occluders.count)throw std::runtime_error("Primed sub-threshold faces");
+    for(auto& v:site.vertices) {v.position.x*=2;v.position.y*=2;}
+    const auto primed=vis.partition(site);
+    const auto depth=vis.occluders;
+    const std::array<unsigned,4> expectedDepth{0,9,15,18};
+    if(depth.first!=site.indices.size()||depth.count!=3*expectedDepth.size())
+        throw std::runtime_error("Missing opaque face or primed alpha-tested leaf");
+    for(unsigned i=0;i<depth.count;++i)
+        if(primed.at(depth.first+i)!=expectedDepth[i/3]+i%3)
+            throw std::runtime_error("Changed depth batch winding");
     // Project water and concrete through an oblique camera, including
     // a sliver of visible water along either edge of the upper landing.
     World pier;

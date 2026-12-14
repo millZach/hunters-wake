@@ -8,6 +8,10 @@
 namespace undertow {
 using glm::vec3;
 namespace {
+// Matches the station branches of bend() in scene.hlsl.
+bool vegetation(std::uint32_t material) {
+    return material==32 || material==44 || material==45;
+}
 // Use real rigged vertices for lower resolution passes. The representative
 // closest to each cell centre keeps its UVs, skin weights and material.
 // Close inspection and active first-person body parts retain the original mesh.
@@ -191,10 +195,25 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         return vec3(p.x,p.y,p.z);
     };
     const auto site=scene.draws[Station];
+    // In the primary view these large surfaces occlude the majority
+    // of the pier. Keep exactly the original positions and winding.
+    // The distant terrain and small fittings cost more to draw twice
+    // than they save. Do not include alpha-tested foliage.
+    occluders={std::uint32_t(packed.size()),0};
     for(auto k=site.first;k<site.first+site.count;k+=3) {
         const auto a=position(k),b=position(k+1),c=position(k+2);
         const auto p=(a+b+c)/3.f;
         const float range=std::max(std::abs(p.x),std::abs(p.z));
+        if(range<26.f) {
+            const auto material=scene.vertices[scene.indices[k]].material;
+            const auto area=glm::cross(b-a,c-a);
+            // A cross product has twice the area of its triangle.
+            constexpr float twiceArea=.064f;
+            if(!vegetation(material) && glm::dot(area,area)>twiceArea*twiceArea) {
+                packed.insert(packed.end(),scene.indices.begin()+k,scene.indices.begin()+k+3);
+                occluders.count+=3;
+            }
+        }
         // Do not enlarge a deck cell to include the trees and entire
         // cliff behind it. Separate slabs also tighten both sun cascades.
         const int scale=range<28?4:range<82?10:34;
@@ -220,8 +239,7 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         constexpr unsigned run=288*3;
         for(auto k=dst;k<dst+count;k+=3) {
             const auto material=scene.vertices[packed[k]].material;
-            // Matches the station branches of bend() in scene.hlsl.
-            const bool wind=material==32 || material==44 || material==45;
+            const bool wind=vegetation(material);
             if(k==dst || casters.back().moves!=wind || casters.back().draw.count==run)
                 casters.push_back({{k,3},wind});
             else casters.back().draw.count+=3;

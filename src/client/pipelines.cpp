@@ -28,7 +28,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     shader(0,vert,VK_SHADER_STAGE_VERTEX_BIT);
     if(frag)shader(1,frag,VK_SHADER_STAGE_FRAGMENT_BIT);
     const bool mesh=pass==Terrain || pass==Actor || pass==Reflected || pass==Scenery || pass==MirrorScenery ||
-                    pass==Foliage || pass==MirrorFoliage || pass==Sun;
+                    pass==Foliage || pass==MirrorFoliage || pass==Sun || pass==Prime;
     const bool blended=pass==Rain || pass==Hud;
     VkVertexInputBindingDescription binding{0,pass==Hud?uint32_t(sizeof(UiVertex)):uint32_t(sizeof(Vertex)),VK_VERTEX_INPUT_RATE_VERTEX};
     const VkVertexInputAttributeDescription geo[]={
@@ -59,6 +59,9 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     r.polygonMode=VK_POLYGON_MODE_FILL;r.cullMode=VK_CULL_MODE_NONE;r.lineWidth=1;
     r.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;
     if(pass==Sun){r.depthBiasEnable=VK_TRUE;r.depthBiasConstantFactor=1.4f;r.depthBiasSlopeFactor=1.45f;}
+    // Bias away by a few depth units. The normal LESS pass retains
+    // first-wins ordering even for coplanar detail.
+    if(pass==Prime){r.depthBiasEnable=VK_TRUE;r.depthBiasConstantFactor=4.f;}
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     samples.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
@@ -73,7 +76,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     attach.srcAlphaBlendFactor=VK_BLEND_FACTOR_ONE;
     attach.dstAlphaBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     attach.alphaBlendOp=VK_BLEND_OP_ADD;
-    attach.colorWriteMask=0xf;
+    attach.colorWriteMask=pass==Prime?0:0xf;
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     blend.attachmentCount=pass==Sun?0:1;blend.pAttachments=&attach;
     const VkDynamicState dyn[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
@@ -97,6 +100,7 @@ void Renderer::Impl::makePipelines() {
     pipes[Sun]=makePipeline(Sun,"shadowVS","shadowPS");
     pipes[Terrain]=makePipeline(Terrain,"sceneVS","scenePS");
     pipes[Actor]=makePipeline(Actor,"sceneVS","actorPS");
+    pipes[Prime]=makePipeline(Prime,"sceneryVS",nullptr);
     pipes[Scenery]=makePipeline(Scenery,"sceneryVS","sceneryPS");
     pipes[MirrorScenery]=makePipeline(MirrorScenery,"sceneryVS","mirrorSceneryPS");
     pipes[Foliage]=makePipeline(Foliage,"sceneryVS","foliagePS");

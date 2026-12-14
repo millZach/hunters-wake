@@ -345,6 +345,11 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             // The depth pass uses one pipeline. In the colour passes draw
             // opaque geometry before overlapping alpha-tested leaves.
             visibility.surfaces(visibleStation,visible,frustum,floor,pass!=Sun);
+            if(pass==Terrain && visibility.occluders.count) {
+                pipeline(Prime);
+                issue(visibility.occluders);
+                pipeline(Scenery);
+            }
             for(const auto& part:visibleStation.solid)issue(part);
             if(pass==Terrain)stamp(7);
             if(!visibleStation.leaves.empty()) {
