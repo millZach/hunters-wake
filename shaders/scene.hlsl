@@ -866,16 +866,45 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float salt=bandNoise(float2(q.z*3.5,q.y*.75)+q.x*.79);
         float crust=smoothstep(.28,.79,fall*.68+salt*.32);
         float moss=smoothstep(.46,.77,.49*fall+.24*patch+.21*up+.18*flake.b);
-        if(i.kind==36)moss=.95;
-        c=lerp(i.color,c,.74)*(.53+.77*crust+.16*fine.g);
+        float streak=grain4(float2((q.z+.62*q.x)*21.47,q.y*.961)+.18*flake.rb).b;
+        moss=smoothstep(.321,.91,moss*.76+streak*.193+.12*fine.r);
+        if(i.kind==36)moss=.91;
+        c=lerp(i.color,c,.74)*(.362+.78*crust+.16*fine.g+.229*streak);
         float3 lichen=lerp(float3(.067,.117,.068),float3(.374,.362,.145),.49*patch+.51*flake.b);
         c=lerp(c,lichen,moss*.92);
         mat.normal=normalize(mat.normal+.26*(fine.gra-.5));
         rough=.19+.38*patch+.23*moss;
-        if(i.kind==37)c*=.48+.25*up;
+        if(i.kind==37)c*=.32+.28*up;
+        if(i.kind==36) {
+            c=lerp(lichen,i.color,.63)*(.38+.61*fine.b+.46*streak);
+            mat.normal=normalize(n+.114*(fine.rgb-.5));
+            rough=.149+.181*fine.a;
+        } else {
+            float minerals=smoothstep(.44,.68,.54*streak+.246*fine.r+.21*salt);
+            float ledge=saturate(.09+.84*up+.38*minerals);
+            c*=.72+.38*minerals+.072*fine.b;
+            rough=lerp(rough,.135+.083*fine.r,ledge*(1.-.65*moss));
+        }
     } else if(i.kind==38) {
-        c=float3(1.26,.734,.302)*(.934+.066*sin(4.11*f.eyeTime.w+.8*i.rest.z));
-        emissive=1.;
+        // The thin centre transmits warm light. Layered edges thicken
+        // toward the calyx and branching veins absorb some of the glow.
+        float2 uv=i.uv;
+        float facing=saturate(dot(n,view));
+        float4 thread=grain4(uv*float2(179.,48.));
+        float4 pigment=grain4(uv*float2(37.,9.));
+        float fall=saturate(1.-abs(uv.y-.456)*1.91);
+        float shell=smoothstep(.097,.716,fall+.054*thread.r);
+        float branch=abs(frac(uv.x*18.+1.15*sin(3.*uv.y)+.38*pigment.g+.053*thread.b)-.5);
+        float vein=(1.-smoothstep(.006,.035,branch))*(1.-smoothstep(.2,.73,uv.y));
+        float bloom=.966+.034*sin(1.67*f.eyeTime.w+.73*i.rest.z);
+        float hot=pow(facing,1.42);
+        float core=.059+.817*hot*(.183+.817*shell);
+        float filter=.73+.24*thread.y+.14*pigment.r-.166*vein;
+        c=lerp(float3(.364,.097,.027),float3(1.103,.703,.314),saturate(core));
+        c*=bloom*filter*(.671+.329*shell);
+        if(i.color.g<.79)c=float3(.797,.438,.135);
+        emissive=.78+.19*shell;
+        rough=.197;
     } else if(i.kind==33) {
         float wear=smoothstep(.63,.86,flake.y*.58+fine.r*.42);
         c=lerp(i.color,c,.37);
@@ -1051,6 +1080,14 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
     float3 linearLight=base*(1.-metal*.64)*(environment*occluded+sunLight)
                      +indirectSpec*occluded+ggx*sunLight;
+    if(i.kind==35||i.kind==36) {
+        float wetEdge=pow(saturate(1.-abs(R.y-.38)),6.);
+        float entry=smoothstep(-40.6,-37.2,p.x);
+        float pool=.23+.61*smoothstep(.21,.78,patch*.74+.26*flake.r);
+        float wet=saturate(.613-rough)*(.31+.69*entry)*(.48+.52*pool);
+        linearLight+=skyColor*wet*(.17+.65*fr+.52*wetEdge)*(.131+.869*shadow);
+        if(i.kind==36)linearLight+=base*float3(.25,.28,.189)*saturate(-dot(N,L));
+    }
     if(i.kind==51) {
         float3 reflection=skyColor*(.069+.416*fr)*smoothstep(.173,.59,R.y);
         linearLight+=reflection*occluded*(.46+.54*up);
@@ -1311,7 +1348,12 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         if(hunter)
             surf=toDisplay(toLinear(surf)+lamp*(inner+.78*halo)*incidence*
                 (base*.64+facing*(.14+.42*(1.-rough)))*contact);
-        else surf+=float3(.78,.361,.113)*(inner+.78*halo)*(.32+c);
+        else {
+            float arch=abs(frac((p.x+40.18)*.371+.5)-.5)*2.69;
+            float scallop=.19+.81*exp(-2.52*arch*arch);
+            float beam=inner*scallop+.67*halo;
+            surf+=float3(.721,.291,.071)*beam*(.22+c)*(.43+.75*incidence);
+        }
     }
     if(item.animation.y==3) {
         float3 spill=item.animation.w>=1.?float3(.001,.031,.026):float3(.044,.018,.002);
