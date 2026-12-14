@@ -334,10 +334,13 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         spin(pivot(0),{-.08f*low,carry.b*moving-.1f*poise,.032f*sway+.049f*poise});
     skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn+.1f*poise,-.045f*poise-.091f*lateral});
     skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch-.041f*poise-.15f*stagger.b*v.contactSide});
+    // Keep the hands clear of the coat and let a resting hunter balance
+    // the head against the loaded hip. The eyes track in head space.
+    const float listen=alien?(.043f*settle-.031f*breathe)*idle:0.f;
     const float glance=own?0.f:v.glance*(1-stagger.b);
     skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch*(1-stagger.b)-(alien?.49f:.54f)*stagger.b,-.54f*turn-.53f*carry.c*moving+.37f*glance,0});
     skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch*(1-stagger.b)+.239f*flinch-.474f*stagger.b-(alien?0.f:.069f)*(1.f-aim),
-        -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance,.017f*breathe+.108f*flinch-.069f*glance+.036f*poise+.067f*lateral});
+        -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance,.017f*breathe+.108f*flinch-.069f*glance+.036f*poise+.067f*lateral+listen});
     FootPlacement feet[2];
     float hipAdjust=0;
     for(int s=0;s<2;++s) {
@@ -402,7 +405,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const float wave=side*std::cos(stride+1.016f)*moving;
         const float drive=std::lerp(-phase,wave,.86f*run);
         const float swing=(.221f+(alien?.57f:.632f)*run)*drive*lead;
-        const float hang=idle*(-.082f+side*.071f+.02f*breathe+.017f*side*settle);
+        const float hang=idle*(-.059f+side*.043f+.018f*breathe+.021f*side*settle);
         const float reach=pulse.a*(s?.59f:.83f);
         const float operate=s?task.a:place.a;
         const float extend=std::max(tag*(side==v.contactSide?.23f:.33f),operate*(s?.45f:.20f));
@@ -411,11 +414,11 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const float windup=side*lateral*(.143f+.072f*drive);
         const float raised=balance+windup+(own&&!v.observer?.134f:.017f)*run+(alien?.229f:.654f+.096f*side)*low+.08f*jump+.41f*flinch;
         const float elbow=(alien?.067f:-.055f)+(.16f+.11f*drive*lead)*moving+balance+
-                          idle*(s?(alien?.318f:.362f):.084f)+(.02f*settle)*idle;
+                          idle*(s?(alien?.318f:.266f):.116f)+(.023f*settle)*idle;
         // Mantle's knuckles pass beside the knee even on a shallow diagonal.
         const float room=alien?.178f*glm::smoothstep(.0f,.492f,strafe):.042f*strafe;
         const float abduction=(alien?.044f:.113f)+(alien?.096f:.072f)*run+(alien?.277f:.272f)*low+
-                              .283f*pulse.c+idle*(alien?.024f:-.047f)+room+(alien?.163f:.082f)*retreat*low;
+                              .283f*pulse.c+idle*(alien?.038f:.013f)+room+(alien?.163f:.082f)*retreat*low;
         const bool leading=side==(alien?v.contactSide:-v.contactSide);
         const float protract=leading?(alien?pursuit.b:protect.b):0.f;
         skin[arm]=skin[2]*spin(pivot(arm),{.03f,.052f*phase+side*.164f*protract,

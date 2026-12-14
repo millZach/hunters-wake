@@ -119,11 +119,19 @@ void checkFace(const Scene& scene) {
     const auto woven=[](const Vertex& v) {
         return v.material==25 && v.uv[0]>131 && v.uv[0]<2621;
     };
-    bool found=false;
+    bool found=false,lashed[2]{};
     for(auto i=draw.first;i<draw.first+draw.count;i+=3) {
         const auto& a=scene.vertices[scene.indices[i]];
         const auto& b=scene.vertices[scene.indices[i+1]];
         const auto& c=scene.vertices[scene.indices[i+2]];
+        // A lash rotates about one attachment, even where the tips
+        // extend past the neighbouring lid vertex. Do not interpolate
+        // a different joint across the same triangle.
+        if(a.material==59) {
+            if(a.uv!=b.uv || a.uv!=c.uv || a.uv[0]==0 || a.uv[1]==0)
+                throw std::runtime_error("Lost lash attachment");
+            lashed[a.position.x>0]=true;
+        }
         if(!woven(a)&&!woven(b)&&!woven(c))continue;
         const int du=b.uv[0]-a.uv[0],dv=b.uv[1]-a.uv[1];
         const int eu=c.uv[0]-a.uv[0],ev=c.uv[1]-a.uv[1];
@@ -132,6 +140,7 @@ void checkFace(const Scene& scene) {
         found=true;
     }
     if(!found)throw std::runtime_error("Missing braid directions");
+    if(!lashed[0]||!lashed[1])throw std::runtime_error("Missing upper lashes");
 }
 
 void checkSideStep(const World& w,const Scene& scene,Role role) {

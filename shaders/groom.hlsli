@@ -37,9 +37,9 @@ float3 wetHair(Surface i,float3 n,float3 view,float3 sky,float occlusion,bool ca
         across*=dot(across,T)<0.?-1.:1.;
         T=unitOr(across,T);
         float width=max(abs(dx.x),abs(dy.x));
-        float2 st=uv*float2(256.,79.);
+        float2 st=uv*float2(123.,48.);
         float4 fibers=grain4(st+float2(21.,31.));
-        float4 bundles=grain4(uv*float2(256.,32.)+float2(.64,13.));
+        float4 bundles=grain4(uv*float2(43.,12.)+float2(.64,13.));
         float wave=sin(6.2831853*(uv.x*19.+.067*sin(uv.y*86.)));
         float strands=lerp(.5,fibers.r,1.-smoothstep(.006,.026,width));
         float ridges=wave*(1.-smoothstep(.019,.068,width));
@@ -47,13 +47,13 @@ float3 wetHair(Surface i,float3 n,float3 view,float3 sky,float occlusion,bool ca
         float response=dot(T,V)+shift;
         float root=exp(-57.*(response-.079)*(response-.079));
         float lift=exp(-14.*(response+.232)*(response+.232));
-        float melanin=.3+.337*strands+.175*ridges+.434*bundles.r;
+        float melanin=.45+.327*strands+.148*ridges+.377*bundles.r;
         float facing=saturate(dot(n,view));
         float wt=(.19+.38*glint+.37*glint*glint)*(.29+.71*up)*(.32+.68*facing);
-        float3 thread=toLinear(i.color)*(.16+.41*up)*melanin;
+        float3 thread=toLinear(i.color)*(.257+.424*up)*melanin;
         float3 body=float3(.082,.051,.033)*lift;
-        float3 wet=float3(.341,.323,.299)*root*glint*glint;
-        float3 rim=sky*(.010+.096*edge)*(.32+.54*strands);
+        float3 wet=float3(.219,.212,.203)*root*glint*glint;
+        float3 rim=sky*(.007+.053*edge)*(.43+.54*strands);
         return (thread+rim+(body+wet)*wt*(.17+.81*melanin))*occlusion;
     }
     float3 color=cap?float3(.095,.067,.059):i.color;

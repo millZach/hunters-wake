@@ -65,7 +65,9 @@ def eyes(side, skin_point, strand, skin, head):
         py=1.6317+.00315*t+(.00536 if upper else -.00404)*curve
         py+=(.00066 if upper else .00028)*sin(t*tau)
         py+=.00037*side*t
-        pz=-.14156+.00875*t-.00585*curve
+        # Settle the medial corner on the actual nasal wall. The outer
+        # corner still meets the temple at the same depth.
+        pz=-.14156+.00875*t-.00551*curve+.00509*(1-t)**4
         return V((side*px,py,pz))
     # Join the lens to the two lids, including both corners. This stops the
     # sclera escaping through the outside of the eye during a blink.
@@ -77,7 +79,7 @@ def eyes(side, skin_point, strand, skin, head):
         for k in range(15):
             u=k/14
             q=a.lerp(b,u)
-            q.z-=.00093*sin(pi*u)*sin(pi*t)**.742
+            q.z-=.00111*sin(pi*u)*sin(pi*t)**.742
             cornea.append(q)
             if j and k:
                 h=15*j+k
@@ -97,8 +99,15 @@ def eyes(side, skin_point, strand, skin, head):
                 u=k/(m-1)
                 q=p.lerp(border,u)
                 # Roll the lid into a recessed crease under the brow bone.
-                fold=.00116*math.exp(-((u-.695)/.149)**2) if upper else .00041*math.exp(-((u-.753)/.206)**2)
-                q.z-=(.00175 if upper else .00105)*sin(pi*u)*width-fold*width
+                if upper:
+                    # Lip of the tarsal plate, a line of shadow, then a
+                    # deeper return into the hood of the upper eyelid.
+                    bulge=.00204*sin(pi*u)+.00063*math.exp(-((u-.31)/.184)**2)
+                    fold=.00126*math.exp(-((u-.716)/.146)**2)
+                else:
+                    bulge=.00131*sin(pi*u)+.00044*math.exp(-((u-.21)/.161)**2)
+                    fold=.00034*math.exp(-((u-.762)/.151)**2)
+                q.z-=(bulge-fold)*width*min(1.,u*7)
                 grid.append(q)
                 if j and k:
                     a=j*m+k
@@ -107,20 +116,23 @@ def eyes(side, skin_point, strand, skin, head):
         def taper(width):
             return [.00008+width*sin(pi*i/40)**.59 for i in range(41)]
         if upper:
-            strand(brown,rim,taper(.000406),7)
+            strand(brown,rim,taper(.000437),7)
             for j in range(67):
                 t=.109+.836*(j+hairs.uniform(-.435,.435))/67
                 a=lid(t,True)
                 length=hairs.uniform(.69,1.22)*sin(pi*t)**.31
                 # The rain pulls neighbouring lashes into small fans. A
                 # curved tip cuts a readable edge against the upper lid.
-                sweep=.00038+.00223*t+.00071*sin(j*1.36)
-                flick=V((side*sweep,.00021,-.00343-.00284*t))*length
+                sweep=.0011+.0028*t+.00054*sin(j*1.36)
+                flick=V((side*sweep,.00006,-.00352-.00317*t))*length
                 path=[a,a+.43*flick-V((0,.00044,0)),
-                      a+.79*flick+V((0,.00061*length,0)),
-                      a+flick+V((side*.00052,.00294*length,-.00012))]
-                width=hairs.uniform(.000068,.000122) if j%3 else .000154
-                strand(brown,path,[width,width*.85,width*.56,.000013],4)
+                      a+.79*flick+V((0,.00084*length,0)),
+                      a+flick+V((side*.00052,.00286*length,-.00012))]
+                width=hairs.uniform(.000082,.000129) if j%3 else .000146
+                # Store the attachment for every vertex, including the
+                # tip. A complete lash pivots with the moving margin.
+                strand((59,'281914'),path,[width,width*.9,width*.56,.000013],4,
+                       anchor=(t,(a.z+.157)*32))
         else:
             strand((24,'af6954'),[p+V((0,.00009,-.00009)) for p in rim],taper(.000128),5)
             # Plant sparse clusters in the rolled skin below the tear line.
@@ -138,7 +150,8 @@ def eyes(side, skin_point, strand, skin, head):
                     d=V((side*(.00021+.00126*t),-.00154,-.00137))*hairs.uniform(.61,1.21)
                     strand((25,'593429'),[root,root+d*.56+V((0,.00031,0)),root+d],
                            [.000064,.000046,.000008],3)
-    ellipsoid((24,'9a5143'),(side*.0186,1.63198,-.1422),(.00134,.00055,.00042),14,9)
+    corner=lid(.043,False).lerp(lid(.043,True),.45)
+    ellipsoid((24,'9a5143'),corner+V((0,0,-.00022)),(.00141,.00077,.00049),14,9)
 
 
 def auricle(side, skin, strand):

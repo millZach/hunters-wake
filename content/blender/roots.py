@@ -116,10 +116,11 @@ def plait(row,path,basis):
     """Three locks cross alternately. Give each one a continuous direction
     map in the otherwise unused interval between strands and scalp UVs.
     """
-    from geometry import V, mesh, blender, tau
-    stride=3
+    from geometry import V, mesh, blender, tau, strand
+    from random import Random
+    stride=4
     n=stride*(len(path)-1)+1
-    steps=7
+    steps=9
 
     def sample(nodes,k):
         j=min(len(nodes)-2,k//stride)
@@ -138,11 +139,11 @@ def plait(row,path,basis):
         for k,p in enumerate(centers):
             j=k/stride
             phase=j*(1.086+.071*sin(row*3.62))+.371*sin(j*.32+row)+row*1.47+tau*lock/3
-            thick=min(1.,(j+.32)/6.83)*(.94+.117*sin(j*.76+row)+.073*sin(row*1.37))
+            thick=min(1.,(j+.32)/6.83)*(.975+.078*sin(j*.76+row)+.064*sin(row*1.37))
             # A figure eight in section gives two crossings per cycle.
             offset=.00389*sin(phase)*sides[k]+.00153*sin(phase*2)*axes[k]
             fiber.append(p+thick*offset)
-            radii.append(.00023+.00217*thick)
+            radii.append(.00026+.00226*thick+.00018*sin(phase*2.471)*thick)
         pts=[];faces=[];uv=[]
         transverse=axes[0]
         for k,p in enumerate(fiber):
@@ -162,3 +163,25 @@ def plait(row,path,basis):
         layer=ob.data.uv_layers.new(name='Weave')
         for loop in ob.data.loops:
             layer.data[loop.index].uv=uv[loop.index]
+        # Follow the real plait through its turns. Short clumps separate
+        # at a crossing and fall back into the lock a few millimetres on.
+        rng=Random(6473+127*row+36*lock)
+        for j in range(20):
+            begin=rng.randrange(8,n-31)
+            count=rng.randrange(11,30)
+            angle=rng.uniform(-1.73,1.73)
+            rate=rng.uniform(-.74,.74)
+            loose=rng.uniform(.00029,.00108)
+            radius=rng.uniform(.000063,.000147)
+            pathlet=[];width=[]
+            for step in range(count):
+                u=step/(count-1)
+                k=begin+step
+                t=angle+u*rate+.12*sin(5*u+.32*begin)
+                tangent=(fiber[k+1]-fiber[k-1]).normalized()
+                normal=(axes[k]*cos(t)+sides[k]*sin(t))
+                normal=(normal-tangent*tangent.dot(normal)).normalized()
+                spread=.89*radii[k]+loose*sin(pi*u)**.72
+                pathlet.append(fiber[k]+spread*normal)
+                width.append(radius*(.53+.52*sin(pi*u)))
+            strand((25,rng.choice(('251913','281e19','3d2b21','211713'))),pathlet,width,3)

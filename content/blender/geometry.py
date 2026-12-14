@@ -165,7 +165,7 @@ def tube(mat, a, b, r, sides=8, end=None, caps=True, smooth=True):
         geom(mat,pts,[tuple(reversed(range(sides))),tuple(range(sides,2*sides))])
 
 
-def strand(mat,path,radii,n=7):
+def strand(mat,path,radii,n=7,anchor=None):
     """Parallel-transport a continuous section without flipping along the path."""
     path=list(map(V,path))
     u=None
@@ -183,7 +183,7 @@ def strand(mat,path,radii,n=7):
             if j:
                 a=(j-1)*n+i;b=(j-1)*n+(i+1)%n
                 fs.append((a,b,b+n,a+n))
-    geom(mat,vs,fs,True)
+    geom(mat,vs,fs,True,[anchor]*len(vs) if anchor is not None else None)
 
 
 def cable(mat, a, b, sag, radius=.022, count=10):

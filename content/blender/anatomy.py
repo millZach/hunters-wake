@@ -141,6 +141,29 @@ def contour(v):
     # Preserve a trace of left-right asymmetry in the corners and nose.
     y+=math.tanh(x/.012)*(.00046*mouth+.00054*wing)
     x+=.00052*tip+.00038*mouth
+    # Model the two planes either side of the nasal bridge. The alar
+    # wing turns into the cheek at a steeper angle than the nasal tip.
+    alarRim=falloff(.0131,1.5955,.0053,.0042)
+    root=falloff(.0107,1.6105,.0066,.0155)
+    apex=falloff(.0016,1.6003,.0085,.0056)
+    sidewall=falloff(.0147,1.6002,.0056,.0053)
+    base=falloff(.009,1.59,.0142,.00376)
+    x*=1.-.081*sidewall-.073*root-.027*apex
+    z+=.00178*root+.00158*sidewall-.00061*alarRim+.00108*base-.00097*apex
+    y+=.00096*alarRim-.00048*apex+.00072*base
+    # Curve the vermilion around the teeth. The underside of the upper
+    # lip rests just ahead of the lower lip, with a raised central bow.
+    width=falloff(.004,1.568,.025,.012)
+    bow=falloff(.0068,1.5752,.0067,.00361)
+    lobe=falloff(.005,1.564,.0157,.00453)
+    x*=1.+.041*width
+    y+=.00064*bow-.00072*lobe
+    z+=.00078*lobe-.00155*bow-.00119*falloff(0,1.574,.014,.0051)
+    z+=.00093*falloff(.004,1.54,.016,.009)+.00117*falloff(.036,1.565,.019,.024)
+    y+=.00185*falloff(.022,1.532,.025,.011)-.00096*falloff(.009,1.542,.017,.009)
+    # Let the temple and zygoma keep a firm edge above the masseter.
+    x*=1.+.017*falloff(.049,1.612,.014,.013)-.024*falloff(.043,1.552,.021,.014)
+    z-=.00113*falloff(.034,1.613,.013,.009)
     return (x,y,z)
 
 
@@ -222,14 +245,14 @@ def face():
         rand=Random(791+side)
         def brow(t,offset=0,lift=.00031):
             x=.0106+.046*t
-            y=1.64257+.00636*sin(t*2.49)-.00401*t**4+.00059*side*t+offset
+            y=1.64158+.00895*sin(t*2.41)-.00346*t**4+.00072*side*t+offset
             return skin_point(side*x,y,lift)
         for i in range(437):
             t=rand.uniform(.0,1.)
             q=t**1.5
-            slope=.013+.067*t+rand.uniform(.006,.036)
+            slope=.011+.07*t+rand.uniform(.006,.033)
             root=rand.gauss(-.00096,.00142)*(1.-.59*q)
-            span=rand.uniform(.00226,.00439)*(1.-.77*q)
+            span=rand.uniform(.00272,.00472)*(1.-.79*q)
             radius=rand.uniform(.000061,.000116)*(1.-.51*q)
             strand((25,rand.choice(('443024','35241a','251914','3c2c20'))),
                    [brow(t,root,.000079),brow(t+slope*.43,root+span*.66,.00054),
@@ -238,10 +261,10 @@ def face():
         # Fine inlaid copper trace between the outer brow and a small implant.
         trace=[skin_point(side*(.052+.013*t/18),1.628-.0028*sin(t*pi/18)+.005*t/18,.00039)
                for t in range(19)]
-        strand((6,'966e52'),trace,[.00019+.00026*t/18 for t in range(19)],6)
+        strand((6,'714834'),trace,[.000088+.00017*t/18 for t in range(19)],6)
         pt=trace[-1]
-        ellipsoid((6,'77634c'),pt,(.0023,.0029,.003),14,9)
-        ellipsoid((23,'c89051'),pt+V((side*.00103,0,-.0032)),(.00063,.00117,.00043),10,6)
+        ellipsoid((6,'5e4532'),pt,(.00151,.00204,.00195),14,9)
+        ellipsoid((6,'b78b5c'),pt+V((side*.00068,0,-.00187)),(.00045,.00089,.00031),10,6)
         auricle(side,skin,strand)
     # Loose drops catch the light on the cheek and at the hairline.
     # Keep the brow and eyelid deformation zones free of rigid lenses.
@@ -297,7 +320,7 @@ def hair(skin):
             if j<6:
                 a=side*rand.uniform(.62,.88)
                 t=edge(a)-.11
-                length=rand.uniform(.321,.574)
+                length=rand.uniform(.399,.619)
             sway=rand.uniform(.011,.047)
             omega=rand.uniform(5.,10.)
             az=rand.uniform(-.064,.073)
@@ -307,7 +330,7 @@ def hair(skin):
                     u=i/19
                     x=a+side*(az*u+sway*sin(u*omega+.23*j)+k*.0022*(1.+sin(7*u)))
                     path.append(at(x,t+length*u,.00046+(.00184 if j<6 else .00079)*sin(pi*u)))
-                    radii.append((.000207-.000185*u)*(1. if k==0 else .55))
+                    radii.append((.000216-.000174*u)*(1. if k==0 else .59))
                 strand((25,rand.choice(('31211c','412719','231915'))),path,radii,4)
     for _ in range(57):
         a=rand.uniform(-1.12,1.12)
@@ -319,7 +342,7 @@ def hair(skin):
         for j in range(14):
             u=j/13
             path.append(at(a+reach*u+curl*sin(u*4.68),t+h*u,.00049+.00126*sin(u*pi)))
-        strand((25,'3b2420'),path,[.000172-.000161*j/13 for j in range(14)],4)
+        strand((25,'3b2420'),path,[.000144-.000128*j/13 for j in range(14)],4)
     for i in range(-5,6):
         a=i*.254+.017*sin(i*3.74)
         t=edge(a)-.036*sin(i*2.95)-.029*abs(sin(a))**2
@@ -355,7 +378,7 @@ def hair(skin):
                     root.append(surface(d,.00042+.00122*f+.00071*sin(pi*f)))
                 strand((25,rand.choice(('1b1210','34241b','1d1612','453023'))),root,
                        [.000071,.000162,.000211,.00023,.000172],4)
-        for j in range(58):
+        for j in range(29):
             l=rand.randint(1,54)
             length=rand.randint(4,12)
             strand((25,rand.choice(('432c21','291e15','211914'))),[p+d*(.00311+(.00376+.00137*sin(l))*sin(pi*j/length))
