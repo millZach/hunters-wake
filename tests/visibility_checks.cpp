@@ -45,7 +45,34 @@ int main() try {
     check({});
     bones[1][3].z=0;
     check({{3+count,4*count}});
-    std::cout<<"Body visibility and draw order passed\n";
+    // Opaque and wind-driven triangles share a cell. The two shadow
+    // passes must partition it without changing the normal colour order.
+    Scene site;
+    for(unsigned code : {4,32,44,1,45,49,49,32}) {
+        const auto first=std::uint32_t(site.vertices.size());
+        const float z=first>=18?-8.f:.6f;
+        for(Vec3 p : {Vec3{0,0,z},Vec3{.2f,0,z},Vec3{0,.2f,z}}) {
+            site.indices.push_back(std::uint32_t(site.vertices.size()));
+            site.vertices.push_back({p,{},0,code});
+        }
+    }
+    site.draws[Station]={0,std::uint32_t(site.indices.size())};
+    Visibility vis;
+    const auto ids=vis.partition(site);
+    const Frustum camera(glm::mat4(1));
+    for(bool moving : {true,false}) {
+        vis.collectSun(draws,camera,moving);
+        std::vector<unsigned> actual;
+        for(auto d:draws)for(auto i=d.first;i<d.first+d.count;i+=3) {
+            const auto id=ids.at(i);
+            if(ids.at(i+1)!=id+1 || ids.at(i+2)!=id+2)
+                throw std::runtime_error("A caster lost its winding");
+            actual.push_back(site.vertices.at(id).material);
+        }
+        const auto expected=moving?std::vector<unsigned>{32,44,45}:std::vector<unsigned>{4,1,49};
+        if(actual!=expected)throw std::runtime_error("Missing, repeated or misclassified shadow triangle");
+    }
+    std::cout<<"Body visibility, draw order and sun casters passed\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<'\n';

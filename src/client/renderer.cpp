@@ -279,9 +279,13 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             arm(7.52f,5.27f,0);arm(12.6f,3.41f,0);arm(18,6,0);
             arm(1.73f,5.74f,3.6f);
         }
-        visibility.collect(visible,frustum,v.eye,pass==Reflected?frame.screen.w:-1e9f);
         push({mat4(1),{mirror,float(Station),0.f,0.f}});
-        for(auto k:visible)issue(visibility.chunks[k].indices);
+        if(pass==Sun&&!nearTile) {
+            for(const auto& part:windCasters)issue(part);
+        } else {
+            visibility.collect(visible,frustum,v.eye,pass==Reflected?frame.screen.w:-1e9f);
+            for(auto k:visible)issue(visibility.chunks[k].indices);
+        }
         if(report) {
             auto& samples=report->triangles[pass==Sun?0:pass==Reflected?1:2];
             if(nearTile)samples.back()+=float(submitted);
@@ -289,9 +293,37 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         }
         if(pass!=Sun) {pipeline(Sky);vkCmdDraw(cmd,3,1,0,0);}
     };
-    beginPass(cmd,slot.shadow.extent,&slot.shadow);
+    // The distant cascade never moves. Draw its opaque station depth once
+    // and reuse it across both in-flight frames and any window resizes.
+    // The near tile follows the viewer and is always drawn from scratch.
+    constexpr auto source=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,dest=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    if(!fixedSunReady) {
+        const Frustum farTile(frame.sunProj);
+        visibility.collectSun(windCasters,farTile,false);
+        beginPass(cmd,fixedSun.extent,&fixedSun);
+        pipeline(Sun);
+        push({mat4(1),{0.f,float(Station),0.f,0.f}});
+        for(const auto& part:windCasters)vkCmdDrawIndexed(cmd,part.count,1,part.first,0,0);
+        vkCmdEndRendering(cmd);
+        changeImage(cmd,fixedSun.image,depthAspect,depthTarget,source);
+        visibility.collectSun(windCasters,farTile,true);
+        fixedSunReady=true;
+    }
+    changeImage(cmd,slot.shadow.image,depthAspect,discard,dest);
+    VkImageCopy tileCopy{};
+    tileCopy.srcSubresource=tileCopy.dstSubresource={depthAspect,0,0,1};
+    tileCopy.extent={fixedSun.extent.width,fixedSun.extent.height,1};
+    vkCmdCopyImage(cmd,fixedSun.image,source,slot.shadow.image,dest,1,&tileCopy);
+    changeImage(cmd,slot.shadow.image,depthAspect,dest,depthTarget);
+    beginPass(cmd,slot.shadow.extent,&slot.shadow,{},true);
+    VkClearAttachment clear{};
+    clear.aspectMask=depthAspect;
+    clear.clearValue.depthStencil={1.f,0};
+    const VkClearRect nearRect{{{int(fixedSun.extent.width),0},fixedSun.extent},0,1};
+    vkCmdClearAttachments(cmd,1,&clear,1,&nearRect);
     for(int i=0;i<2;++i) {
-        const VkViewport tile{float(i*2048),0,2048.f,2048.f,0.f,1.f};
+        const VkViewport tile{float(i*fixedSun.extent.width),0,float(fixedSun.extent.width),
+                              float(fixedSun.extent.height),0.f,1.f};
         vkCmdSetViewport(cmd,0,1,&tile);
         geometry(Sun,i==1);
     }

@@ -41,6 +41,8 @@ void Renderer::Impl::initDescriptors() {
     check(vkCreatePipelineCache(device,&ci,nullptr,&cache),"Pipeline cache");
 }
 void Renderer::Impl::initSlots() {
+    fixedSun=image({sunSize.width/2,sunSize.height},depthFormat,
+                   VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     for(auto& frame:slots) {
         VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         pc.queueFamilyIndex=family;pc.flags=VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
@@ -57,7 +59,8 @@ void Renderer::Impl::initSlots() {
         check(vkAllocateDescriptorSets(device,&da,&frame.descriptor),"Descriptor set");
         frame.constants=buffer(sizeof(FrameData),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,true);
         frame.overlay=buffer(maxUiVertices*sizeof(UiVertex),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,true);
-        frame.shadow=image(sunSize,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        frame.shadow=image(sunSize,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|
+                           VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     }
 }
 void Renderer::Impl::writeDescriptors(FrameSlot& slot) {
@@ -208,7 +211,7 @@ Renderer::Impl::~Impl() {
         if(layout) vkDestroyPipelineLayout(device,layout,nullptr);
         if(setLayout) vkDestroyDescriptorSetLayout(device,setLayout,nullptr);
         for(auto s:{repeat,clamp,nearest}) if(s) vkDestroySampler(device,s,nullptr);
-        destroy(albedo);destroy(detail);destroy(horizon);
+        destroy(fixedSun);destroy(albedo);destroy(detail);destroy(horizon);
         destroy(noise);destroy(atlas);destroy(vertices);destroy(indices);
         vkDestroyDevice(device,nullptr);
     }

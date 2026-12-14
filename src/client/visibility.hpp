@@ -8,6 +8,7 @@ namespace undertow {
 struct Batch {
     glm::vec3 center{},extent{};
     Draw indices{};
+    std::uint32_t firstCaster{},pastCaster{};
 };
 struct Frustum {
     std::array<glm::vec4,6> planes{};
@@ -27,6 +28,11 @@ struct BodyRanges {
 };
 struct Visibility {
     std::vector<Batch> chunks;
+    struct Caster { Draw draw; bool moves; };
+    std::vector<Caster> casters;
+    // The wide projection and static scene are fixed for the map lifetime.
+    // Only the foliage bends in the wind. Keep the colour draw order intact.
+    void collectSun(std::vector<Draw>&,const Frustum&,bool moving) const;
     static constexpr float mediumCell=.007f, nearCell=.0031f;
     std::array<Draw,2> silhouette{},midDetail{},nearDetail{};
     std::array<BodyRanges,2> firstPerson;

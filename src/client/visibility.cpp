@@ -144,13 +144,23 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         cell.indices.insert(cell.indices.end(),scene.indices.begin()+k,scene.indices.begin()+k+3);
     }
     auto dst=site.first;
-    chunks.clear();
+    chunks.clear();casters.clear();
     for(const auto& [key,cell]:cells) {
         const auto count=std::uint32_t(cell.indices.size());
         std::copy(cell.indices.begin(),cell.indices.end(),packed.begin()+dst);
         // Include the maximum lateral excursion of the wind shader.
         chunks.push_back({(cell.high+cell.low)*.5f,(cell.high-cell.low)*.5f+vec3(.06f,.01f,.04f),
                           {dst,count}});
+        auto& chunk=chunks.back();
+        chunk.firstCaster=std::uint32_t(casters.size());
+        for(auto k=dst;k<dst+count;k+=3) {
+            const auto material=scene.vertices[packed[k]].material;
+            // Matches the station branches of bend() in scene.hlsl.
+            const bool wind=material==32 || material==44 || material==45;
+            if(k==dst || casters.back().moves!=wind)casters.push_back({{k,3},wind});
+            else casters.back().draw.count+=3;
+        }
+        chunk.pastCaster=std::uint32_t(casters.size());
         dst+=count;
     }
     if(dst!=site.first+site.count)throw std::logic_error("Station index count changed during partition");
@@ -172,6 +182,19 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         nearDetail[role]=reducedHunter(scene,actor,packed,nearCell);
     }
     return packed;
+}
+
+void Visibility::collectSun(std::vector<Draw>& out,const Frustum& clip,bool moving) const {
+    out.clear();
+    for(const auto& chunk:chunks) {
+        if(!clip.sees(chunk.center,chunk.extent))continue;
+        for(auto k=chunk.firstCaster;k<chunk.pastCaster;++k) {
+            if(casters[k].moves!=moving)continue;
+            const auto part=casters[k].draw;
+            if(!out.empty() && out.back().first+out.back().count==part.first)out.back().count+=part.count;
+            else out.push_back(part);
+        }
+    }
 }
 
 void Visibility::collect(std::vector<std::uint32_t>& out,const Frustum& frustum,

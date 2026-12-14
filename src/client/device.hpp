@@ -93,6 +93,9 @@ struct Renderer::Impl {
     std::array<VkPipeline,PipelineCount> pipes{};
     VkSampler repeat{},clamp{},nearest{};
     Image noise,atlas,albedo,detail,horizon;
+    Image fixedSun;
+    bool fixedSunReady{};
+    std::vector<Draw> windCasters;
     bool anisotropic{};
     Buffer vertices,indices;
     Visibility visibility;
