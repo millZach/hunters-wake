@@ -77,7 +77,7 @@ for ob in bpy.context.scene.objects:
         ob.data.update()
 if not station_only:
     accessibility("CYB",.088)
-    accessibility("ALI",.107)
+    accessibility("ALI",.161,16)
 if not cast_only:
     accessibility("CELL",.097)
     accessibility("COVER",.16)

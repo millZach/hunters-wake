@@ -33,9 +33,16 @@ def overtrousers(s):
             (.558,-.013,3.,.0119),(.594,.035,2.51,.0133),(.65,-.054,.25,.0121),
             (.724,.051,1.4,.0063),(.785,.036,.1,.006),(.846,-.065,1.48,.0094),
             (.952,.047,.09,.0049)]:
-            phase=a+angle+.31*s
-            line=y-h+.007*sin(a*3.36+h)+.004*sin(6*a+17*y)+k*sin(phase)
-            delta+=size*pleat(line,.011+.006*(h>.57))*(.55+.45*sin(phase+.38*s))
+            phase=a+angle+s*(.41+.38*sin(37*h))
+            line=y-h+.009*sin(a*3+h*9)+.0036*sin(6*a+17*y)+k*sin(phase)
+            line+=s*.009*cos(53*h)+.004*sin(4*a+37*h)
+            weight=(.5+.5*sin(phase+.41*s))**1.12
+            delta+=size*pleat(line,.013+.008*(h>.57))*(.12+.91*weight)
+        # Large diagonals break at the knee and are pulled up by the
+        # seat. Their angle varies with the crease at the outer seam.
+        delta+=bell((y-.59)/.123)*.0122*pleat(y-.591-.062*sin(a+.226*s),.023)*(.66-.34*ca)
+        delta+=bell((y-.753)/.113)*.0083*pleat(y-.76+.098*sin(a+.38),.022)*(.58+.42*ca)
+        delta+=bell((y-.856)/.079)*.0063*pleat(y-.844+.049*sin(a-.35),.012)*(.54-.46*ca)
         delta+=.0048*bell((y-.941)/.123)*cos(a*7+7*y)
         delta+=.0037*pleat(a-.496+.69*cos(3*y),.127)
         # Keep the centre seam closed under the fly and at the seat.

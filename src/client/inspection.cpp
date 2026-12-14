@@ -198,13 +198,13 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             stance.feet[foot].sole={rigs[alien?1:0][foot?20:16].x,0,alien?-.098f:-.052f};
         const float azimuth=alien?3.461593f:.438f;
         const float c=std::cos(azimuth),s=std::sin(azimuth);
-        subject.yaw=azimuth+(alien?.328f:3.519f);
-        subject.pitch=alien?-.114f:-.236f;
+        subject.yaw=azimuth+(alien?.373f:3.708f);
+        subject.pitch=alien?-.116f:-.201f;
         v.glance=alien?-.791f:1.208f;
-        const auto offset=alien?glm::vec3(1.531f,1.649f,-.075f):glm::vec3(1.316f,1.478f,.141f);
+        const auto offset=alien?glm::vec3(1.531f,1.647f,-.067f):glm::vec3(1.316f,1.522f,.116f);
         v.eye=xyz(subject.feet)+glm::vec3(c*offset.x-s*offset.z,offset.y,s*offset.x+c*offset.z);
-        v.fov=alien?27.83f:16.31f;
-        v.yaw=azimuth-1.57079633f;v.pitch=alien?-.074f:.077f;
+        v.fov=alien?29.07f:18.34f;
+        v.yaw=azimuth-1.57079633f;v.pitch=alien?-.060f:.033f;
         if(!name.ends_with(L"-sharp"))v.focusDistance=alien?1.35f:1.21f;
     } else if(name==L"sensor" || name==L"sensor-front" || name==L"sensor-left") {
         v.seat=1;v.showRemote=true;

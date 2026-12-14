@@ -33,7 +33,11 @@ def surface(t,s):
     rise=sin(min(1.,t/3)*pi*.5)
     undulate=.00076*sin(34*u+1.56*sin(5*t))+.00043*sin(t*33+16*u)+.00038*sin(u*112+t*5+s*8)
     crest=.0058*math.exp(-u*16.)-.0017*math.exp(-((u-.132)*33)**2)
-    d=(undulate+crest)*rise
+    # Splay the brow over both wet lenses and leave a depression where
+    # its lower edge grows into the frontal ridge.
+    shelf=math.exp(-((t-3.97-.51*u)/.62)**2-((u-.69)/.33)**2)
+    groove=math.exp(-((t-4.11-.56*u)/.62)**2-((u-.466)/.112)**2)
+    d=(undulate+crest+.0092*shelf-.0031*groove)*rise
     slope=(t-2.3)*.31
     k=1.-sqrt(max(0.,1.-u**1.93))
     return V((s*w,h+drop*(k*.68+.32*u**1.75)+d*sin(slope),z+recede*k-d*cos(slope)))
@@ -145,9 +149,51 @@ def mandible(s):
         strand((31,'2e1813'),rows[0][:20],.00162,6)
 
 
+def crown_shell():
+    # Cut both vents through the crown mesh. The edge rolls out, goes
+    # back into the aperture, then closes on a recessed dark lining.
+    rows=[]
+    for i in range(100):
+        t=i/9
+        f=max(0.,min(1.,(i-10)/11))
+        center=.317+.083*sin(f*pi*.819)+.068*f
+        span=.012+.136*sin(pi*f)**.671
+        def lateral(j):
+            a=abs(j)
+            low=center-span
+            high=center+span
+            u=low*a/12 if a<=12 else low+(a-12)*span/5 if a<=22 else high+(1-high)*(a-22)/24
+            return math.copysign(u,j)
+        rows.append([surface(t,lateral(j))for j in range(-46,47)])
+    grid(NACRE,rows[:11])
+    grid(NACRE,rows[21:])
+    for a,b in [(0,24),(34,58),(68,92)]:
+        grid(NACRE,[r[a:b+1]for r in rows[10:22]])
+    for start,s in [(24,-1),(58,1)]:
+        end=start+10
+        rim=rows[10][start:end]+[rows[i][end]for i in range(10,21)]
+        rim+=rows[21][start+1:end+1][::-1]+[rows[i][start]for i in range(21,10,-1)]
+        line=[]
+        for i,p in enumerate(rim):
+            if i<10:mate=rows[10][start+5]
+            elif i<21:mate=rows[i][start+5]
+            elif i<31:mate=rows[21][start+5]
+            else:mate=rows[52-i][start+5]
+            z=sin(pi*max(0,min(1,(p.y-1.561)/.063)))
+            axis=V((.248*s,-.083,-1.)).normalized()
+            line.append([p,p.lerp(mate,.126)+axis*(.00034+.00136*z),
+                         p.lerp(mate,.292)+axis*(.00027+.00092*z),
+                         p.lerp(mate,.443)-axis*.00232,
+                         p.lerp(mate,.647)-axis*.0082,mate-axis*.0092])
+        line.append(line[0])
+        grid((29,'86755f'),[r[:3]for r in line])
+        grid((31,'422927'),[r[2:4]for r in line])
+        grid((31,'100d0e'),[r[3:]for r in line])
+    return rows
+
+
 def casque():
-    rows=[[surface(i/9,j/46) for j in range(-46,47)] for i in range(100)]
-    grid(NACRE,rows)
+    rows=crown_shell()
     bead((55,'6b6056'),surface(0.,.18),.00236,.0096)
     drops=Random(17425)
     for i in range(46):
@@ -178,12 +224,5 @@ def casque():
                 pt=surface(t,s*(u+.012*sin(3*v+j)+.009*cos(7*v+j*3)))
                 path.append(pt+V((s*.00033*u,.00028,-.00022)))
             strand(RIDGE if j%3 else OLD,path,[.00012+.00042*sin(pi*i/17)**.83 for i in range(18)],4)
-        nare=[]
-        for i in range(24):
-            u=i/23;p=surface(.87+1.09*u,s*(.274+.146*sin(pi*u*.67)))
-            nare.append(p+V((s*.00021,0,-.00132)))
-        strand((29,'6a5341'),nare,[.00044+.00459*sin(k*pi/23)**.73 for k in range(24)],9)
-        strand((31,'140e0b'),[p+V((s*.00075,0,-.00231))for p in nare],
-               [.00029+.0032*sin(k*pi/23)**.77 for k in range(24)],8)
         socket(s)
         mandible(s)

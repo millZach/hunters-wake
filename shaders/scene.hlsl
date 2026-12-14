@@ -897,10 +897,11 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             float medial=sign(i.rest.x)*i.rest.x;
             float pink=smoothstep(.0064,.0146,abs(medial-.03146));
             float vein=grain4(i.rest.xy*float2(305.,753.)+3.73*fibers.gb).r;
-            float3 sclera=lerp(float3(.652,.577,.529),float3(.478,.301,.256),pink);
+            float3 sclera=lerp(float3(.742,.685,.628),float3(.553,.359,.319),pink);
             sclera.gb*=1.-.15*smoothstep(.61,.933,vein)*pink;
             c=lerp(iris,sclera,tissue);
-            c*=1.024-.278*smoothstep(-.0042,.0043,q.y)-.112*pink;
+            c*=1.053-.269*smoothstep(-.0042,.0043,q.y)-.106*pink;
+            c+=float3(.092,.05,.014)*collarette*saturate(.34-q.y*191.);
             rough=.084;
         }
         if(item.animation.y==2&&i.kind==27) {
@@ -1258,12 +1259,12 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             float layer=i.kind==29?.814:i.kind==31?.558:i.kind==17?.035:.683;
             float gleam=smoothstep(.44,.61,R.y)*smoothstep(-.42,.74,R.x);
             float broad=saturate(N.y*.54+.46);
-            float shadowing=.38+.62*i.openness;
+            float shadowing=.129+.871*i.openness*i.openness;
             linearLight+=float3(1.,.914,.812)*(.438*specularLobe+.043*sheen+.024*gleam)*occluded*layer*shadowing;
             linearLight+=base*float3(.37,.31,.276)*broad*occluded*shadowing;
             if(i.kind==29) {
                 float horizon=smoothstep(.014,.39,R.y)*(1.-smoothstep(.59,.823,R.y));
-                float rim=.023+.086*horizon+.064*pow(saturate(1.-nv),3.);
+                float rim=.006+.068*horizon+.079*pow(saturate(1.-nv),3.);
                 linearLight+=float3(.88,.962,1.02)*rim*occluded*shadowing;
                 float crown=smoothstep(1.641,1.759,i.rest.y)*(1.-smoothstep(.02,.042,abs(i.rest.x)));
                 linearLight*=1.-.43*crown;
@@ -1368,17 +1369,25 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         shelter*=1.-.68*exp(-pow((i.rest.y-upper)*495.,2.));
         // The corneal dome picks up a strip of overcast sky and a much
         // smaller bright point. Eye rotation changes the reflected patch.
-        float2 domed=delta+float2(.00121-.0013*R.x,-.00132-.00042*R.y);
-        float2 pin=(domed+float2(.00053,.00014))/float2(.00054,.00039);
+        // Filter the highlight over its actual area on the sensor. An
+        // unresolved glint fades with distance without blinking between
+        // samples, and a close view still shows the second cloud edge.
+        float2 domed=delta+float2(.00133-.00117*R.x,-.00048-.00024*R.y);
+        float2 footprint=min(.004,fwidth(delta));
+        float2 sigma=float2(.000661,.000473);
+        float2 width=sqrt(sigma*sigma+.136*footprint*footprint);
+        float2 pin=(domed+float2(.00036,.00013))/width;
+        float energy=sigma.x*sigma.y/(width.x*width.y);
         float fresnel=.017+.107*pow(1.-nv,3.);
         float3 cloudy=skyColor*fresnel+float3(.026,.036,.045)*
                        exp(-dot(domed/float2(.00296,.00071),domed/float2(.00296,.00071)));
         float cutoff=1.-smoothstep(.0049,.0084,rim);
-        float spark=.58*exp(-dot(pin,pin))+.073*exp(-dot(pin+float2(2.4,-.26),pin+float2(2.4,-.26)));
+        float2 echo=pin+float2(.0016,-.00008)/width;
+        float spark=energy*(1.12*exp(-dot(pin,pin))+.131*exp(-1.68*dot(echo,echo)));
         linearLight=base*(environment*.968+sunLight*.642+float3(.029,.023,.022))*shelter*occluded;
-        linearLight+=(cloudy+spark)*occluded*cutoff*shelter;
+        linearLight+=(cloudy*1.66+spark)*occluded*cutoff*lerp(.41,1.,shelter);
         linearLight+=float3(.091,.084,.071)*shine*(.41+.59*grain4(i.rest.xy*527.).b)*occluded;
-        linearLight+=base*float3(.32,.213,.127)*saturate(-delta.y*344.)*cutoff;
+        linearLight+=base*float3(.478,.298,.157)*saturate(-delta.y*344.)*cutoff;
     }
     if(hunter && item.animation.y==1) {
         if(i.kind==24 && i.rest.y>1.563) {
@@ -1399,6 +1408,15 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     // Nearby seams and scales shield the diffuse sky even when the
     // moving silhouette is smaller than a sun-shadow texel.
     float contact=lerp(1.,i.openness,i.kind==24?.73:i.kind==26?.59:.92);
+    if(hunter && item.animation.y==2 && i.kind==29) {
+        // Mineral plates receive soft light from above. Their own shell
+        // blocks the lower hemisphere where a younger plate tucks under
+        // the next one. Relief and the exposed outer lip remain reflective.
+        float layered=step(.032,i.uv.x);
+        float sky=smoothstep(.05,.97,i.openness);
+        float roots=1.-smoothstep(.24,.565,i.uv.y);
+        contact*=lerp(.68+.32*sky,(.34+.66*sky)*(.985-.29*roots),layered);
+    }
     if(hunter && i.kind==24) {
         // Apertures in the head are many times smaller than a sun texel.
         // Preserve the dark return while letting light wrap over the rims.

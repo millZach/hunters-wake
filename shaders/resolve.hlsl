@@ -110,17 +110,36 @@ float contactShade(float2 uv,float2 pixel,float z) {
     const float2 axis[6]={float2(1,0),float2(0,1),float2(.707,.707),
                            float2(.707,-.707),float2(.924,.383),float2(.383,-.924)};
     float coverage=0;
-    // Opposite samples cancel over flat slopes. Reject distant silhouettes.
+    // Paired horizons cancel on flat slopes. Derive the footprint from
+    // focal length so zoom and the wider gameplay lens agree on scale.
+    float metres=z/f.lens.z;
     [unroll]for(int k=0;k<6;k++) {
-        float radius=clamp((.045+.044*k)*f.screen.y/(1.42*z),1,27);
-        float2 p=pixel*round(axis[k]*radius);
+        float radius=clamp((.037+.045*k)/metres,1,29);
+        float2 tap=round(axis[k]*radius);
+        float2 p=pixel*tap;
         float2 dz=z-float2(depthAt(uv+p),depthAt(uv-p));
-        float halfSize=radius*z*1.42/f.screen.y;
+        float halfSize=length(tap)*metres;
         float2 elevation=dz*rsqrt(halfSize*halfSize+dz*dz);
-        elevation*=1-smoothstep(.29,1.35,abs(dz));
+        elevation*=1-smoothstep(.24,1.13,abs(dz));
         coverage+=saturate(elevation.x+elevation.y-.084);
     }
-    return 1.-coverage*.103*(1.-smoothstep(18,40,z));
+    float shade=coverage*.096;
+    // Short-range occlusion under a sleeve, chin, or shell overlaps
+    // that occupy a fraction of the projected radius above.
+    [branch]if(metres<.0044) {
+        float small=0;
+        [unroll]for(int k=0;k<4;k++) {
+            float2 tap=round(axis[k]*clamp((.0034+k*.0024)/metres,1,12));
+            float2 p=pixel*tap;
+            float2 dz=z-float2(depthAt(uv+p),depthAt(uv-p));
+            float halfSize=length(tap)*metres;
+            float2 e=dz*rsqrt(halfSize*halfSize+dz*dz);
+            e*=1.-smoothstep(.046,.184,abs(dz));
+            small+=saturate(e.x+e.y-.123);
+        }
+        shade+=small*.084*(1.-smoothstep(.0021,.0044,metres));
+    }
+    return 1.-min(.58,shade)*(1.-smoothstep(18,40,z));
 }
 float3 shine(float2 uv) {
     float3 c=stableColor.SampleLevel(clampSampler,uv,0).rgb;

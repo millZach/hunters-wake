@@ -155,19 +155,25 @@ def collar():
     # Back is longer than the front so the neck and implant remain exposed.
     n=109
     def site(t,u,inside=0):
-        a=-.079+.824*u**1.34
-        a=a+(tau-2*a)*t-.041+.093*u
+        # The windward leaf crosses the other side of the stand, with a
+        # shallow diagonal opening for the chin. Separate the overlap in
+        # depth so the lip never runs coplanar with the lining.
+        a=-.234+.513*u**1.72
+        a=a+(tau-2*a)*t+.301-.151*u
         x=sin(a);z=-cos(a)
         front,back=max(0,-z),max(0,z)
-        top=1.505-.034*back**5+.038*abs(x)-.039*front+.012*x+.007*sin(3*a-.61)
+        top=1.52-.012*back**5+.013*abs(x)-.062*front**2+.010*x+.007*sin(3*a-.61)
+        top+=.023*bell(t/.154)-.007*bell((t-1)/.13)
         low=1.406-.012*front+.004*sin(4*a)
         y=low+(top-low)*u
-        width=.121-.015*u+.024*u**3+.008*cos(2*a+.5)
-        depth=.118-.028*u+.015*u**3
+        width=.119-.017*u+.027*u**3+.006*cos(2*a+.5)
+        width+=.006*bell((u-.745)/.173)*back
+        depth=.119-.017*u+.009*u**3+.012*front+.016*bell(t/.1)
         roll=0
         for h,severity,slope in [(.22,.0104,.17),(.51,.0085,.23),(.748,.0063,-.09)]:
             roll+=severity*pleat(u-h+slope*sin(2*a+u)+.038*cos(5*a),.104)
-        roll+=.003*sin(7*a-4*u)+.0016*sin(13*a+u)
+        roll+=.0027*sin(7*a-4*u)+.0015*sin(13*a+u)
+        roll+=.0068*pleat(u-.643+.211*cos(2*a-1.42),.078)*bell((t-.28)/.134)
         lip=.0035*bell((u-.97)/.043)
         return V((x*(width+roll+lip-inside),y,-.026+z*(depth+roll+lip-inside)))
     outer=[[site(i/(n-1),j/31)for i in range(n)] for j in range(32)]
@@ -352,24 +358,30 @@ def sleeve(s):
         # The large outer tube hangs across the elbow. Shorter, steeper
         # pinches meet it on the inside. No two folds circle the entire limb.
         for h,slope,depth,width,phase in [
-            (.944,.027,.0106,.011,1.1),(.989,-.036,.0107,.014,2.5),
-            (1.027,-.041,.0098,.017,-.23),(1.064,-.023,.0118,.012,.08),
+            (.948,.033,.0097,.013,1.1),(.986,-.048,.0106,.013,2.5),
+            (1.035,-.073,.0084,.021,-.23),(1.072,-.017,.0092,.012,.08),
             (1.096,.031,.0137,.011,1.1),(1.135,.043,.0104,.016,.371),
             (1.169,.035,.0154,.013,2.971),(1.216,-.012,.0088,.014,1.2),
             (1.251,-.033,.0101,.017,.53),(1.303,-.057,.0096,.019,1.5),
             (1.355,.04,.0054,.017,2.11)]:
-            u=a+phase+s*.37
-            line=y-h+slope*sin(u)+.0064*sin(2*u+4*y)+.0021*sin(4*a-13*h)
-            weight=.52+.48*cos(u+phase)
-            delta+=depth*weight*(.86*pleat(line,width)
-                +.163*pleat(line+.016+.005*sin(4*u),width*.52))
+            u=a+phase+s*(.293+.38*sin(27*h))
+            line=y-h+slope*sin(u)+.0074*sin(2*u+4*y)+.0032*sin(4*a-13*h)
+            line+=s*.008*cos(36*h)+.006*cos(5*a+24*h)*sin(h*67)
+            # The fabric bunches at the bend and opens out into a smooth
+            # field below the shoulder. Terminate ridges at tension seams.
+            weight=(.5+.5*cos(u+.524*phase))**1.32
+            delta+=depth*(.135+.88*weight)*(.9*pleat(line,width)
+                +.136*pleat(line+.016+.005*sin(4*u),width*.52))
+        delta+=bell((y-1.19)/.104)*(.009*pleat(.056*cos(a+.35)+y-1.182,.019)
+            +.0056*pleat(y-1.161+.077*sin(a-1.29),.014))*(.5+.5*sin(a))
+        delta+=.005*pleat(sin(a+.4*s)+.52*(y-1.06),.16)*bell((y-1.007)/.081)
         # Fine pulls at the inset seam and long compression folds at the cuff.
         delta+=.0028*bell((y-1.051)/.107)*sin(6*a-13*y+s)*cos(4*a+21*y)
         delta+=.0024*bell((y-1.34)/.084)*pleat(y-1.334-.039*cos(3*a+s),.007)
         delta+=elbow*(.0041*cos(5*a+y*21)+.0022*sin(8*a-y*19))
         delta+=bell((y-1.332)*11.)*.0067*pleat((a-1.71)+3.89*(y-1.316),.162)
         delta+=bell((y-1.351)*13.)*.0042*cos(a*9+21*y)
-        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.89-.29*elbow)
+        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.96-.11*elbow)
         d*=1-.094*bell((y-1.30)/.146)-.065*bell((y-1.011)/.106)
         w*=1-.057*bell((y-1.035)/.125)
         return V((s*(x+sa*(w+delta+lift)),y,z-ca*(d+delta+lift)))
