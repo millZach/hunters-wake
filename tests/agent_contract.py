@@ -137,6 +137,16 @@ def evidence():
     assert all(r["seed"] == 38 and len(r["positions"]) == len(r["tactics"]) == 2 for r in rounds)
     for name in ("by_route", "by_tactic", "by_lane", "by_alien", "by_cyborg", "by_lure"):
         assert sum(row["rounds"] for row in rows if row.get("group") == name) == 2
+    for row in rows:
+        if row["kind"] == "group":
+            assert row["seed_count"] == 1 and row["cyborg_seed_interval_95"] is None
+    from balance import seed_stats
+    # Duplicate every observation of every seed. The interval should stay fixed.
+    sample = [dict(seed=i, role="alien" if i%2 else "cyborg") for i in range(20)]
+    interval = seed_stats(sample)
+    assert interval == seed_stats(sample * 16) and interval[0] < .5 < interval[1]
+    mixed = seed_stats(sample + sample[::2])
+    assert abs((mixed[0] + mixed[1]) * .5 - 2/3) < .00001
     print("Evidence contract passed / tag causes, seat swaps, streamed totals")
 
 

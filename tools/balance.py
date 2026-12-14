@@ -30,11 +30,18 @@ def seed_stats(records):
     groups = defaultdict(list)
     for result in records:
         groups[result["seed"]].append(result["role"] == "cyborg")
-    means = [statistics.mean(sample) for sample in groups.values()]
-    if len(means) < 20:
+    k = len(groups)
+    if k < 20:
         return None
-    center = statistics.mean(means)
-    half = statistics.stdev(means) * 1.96 / math.sqrt(len(means))
+    # A lane may occur many times on one seed and only once on another.
+    # Center on the reported fraction of rounds. Cluster the residuals by
+    # seed so repeated matchups do not count as independent observations.
+    n = len(records)
+    center = sum(map(sum, groups.values())) / n
+    residuals = [sum(sample) - center*len(sample) for sample in groups.values()]
+    half = 1.96 * math.sqrt(k/(k-1) * sum(x*x for x in residuals)) / n
+    if not half:
+        return None
     return [round(max(0., center-half), 5), round(min(1., center+half), 5)]
 
 
@@ -147,11 +154,13 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
                    first_tag_s=percentiles(first_tags), between_tags_s=percentiles(exchanges),
                    after_build_s=percentiles(idle), distance_m=percentiles(gaps),
                    cyborg_seed_interval_95=seed_stats(records),
-                   scope="Seeded practice pilots. Approximate interval across seed means for >=20 seeds. No human estimate.",
+                   scope="Seeded practice pilots. Approximate interval clustered by seed for >=20 seeds with outcome variation. No human estimate.",
                    order="Tactics, levels, positions, shelters, lures and lane groups list cyborg then alien. Starts and wins use seat order. Routes use 2 m bins.")
     if matrix or details or stream:
         for name, buckets in groups.items():
-            rows = {key: outcome(bucket) for key, bucket in sorted(buckets.items())}
+            rows = {key: dict(**outcome(bucket), seed_count=len({r["seed"] for r in bucket}),
+                              cyborg_seed_interval_95=seed_stats(bucket))
+                    for key, bucket in sorted(buckets.items())}
             if stream:
                 for key, row in rows.items():
                     stream(kind="group", group=name, key=key, **row)
