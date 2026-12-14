@@ -2274,12 +2274,18 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         float progress=f.interaction.x;
         if(item.animation.y==2 && progress>.002) {
             float along=i.rest.y/1.86;
-            float lightBand=exp(-abs(along-progress)*37.);
+            float distanceToFront=abs(along-progress);
+            float lightBand=exp(-distanceToFront*39.);
             float traced=smoothstep(along-.032,along+.02,progress);
             float strength=smoothstep(.0,.12,progress);
             float3 corona=float3(.312,.879,.905);
-            surf+=corona*(.38*lightBand+traced*(.11+.23*edge))*strength;
-            if(local)surf+=corona*(.22+.21*edge)*progress*progress;
+            // The track is a single advancing line. Carry the same
+            // progress along the hands when looking out of Mantle's eyes.
+            float leading=local?abs((.914-i.rest.y)*1.68-progress):distanceToFront;
+            float seam=1.-smoothstep(.003,local?.041:.016,leading);
+            surf+=corona*(.34*lightBand+traced*(.072+.23*edge))*strength;
+            surf+=float3(.576,.911,.96)*seam*(.426+.279*fine.r)*strength;
+            if(local)surf+=corona*(.16+.17*edge)*progress*progress;
         } else if(item.animation.y==1 && progress>.002) {
             // Emit at the copper contacts and the cuffs. A broad halo over
             // the entire face washed out both irises at the decisive moment.
@@ -2328,6 +2334,15 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             float fan=i.kind==30?1.:0.;
             float4 pores=grainAt(i.rest*float3(59,76,62));
             float pits=smoothstep(.58,.84,.53*pores.b+.47*pores.g);
+            // Two waves travel out through each membrane. They follow
+            // the folds and continue down the wrists into the fingers.
+            bool membrane=fan>.5 && i.uv.x>.024;
+            float limb=smoothstep(.29,.37,abs(i.rest.x))*(1.-smoothstep(.91,1.118,i.rest.y));
+            float fin=membrane?i.uv.y:saturate((.94-i.rest.y)*1.62);
+            float ray=(i.uv.x-.04)*14./.94;
+            float tissue=membrane?1.:limb;
+            float ridge=membrane?.021*sin(ray*1.73):.044*sin(i.rest.z*28.+i.rest.y*9.);
+            float growth=fin+ridge+.028*(pores.g-.5);
             if(veil>0.) {
                 float wave=exp(-abs(spread-3.65*(1.-veil))*11.);
                 float shine=.73+.27*sin(13.*spread+veil*10.4);
@@ -2338,8 +2353,21 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
                 power*=i.kind==29?.496:1.;
                 surf=surf*float3(.944,.866,.976)+pearl*(power*shine+.196*wave);
                 surf+=float3(.316,.29,.442)*wave*(.34+.59*edge);
+                float beat=sin(veil*5.976-1.59);
+                float front=abs(growth-(membrane?.53+.206*beat:.585+.115*beat));
+                float doublet=1.-smoothstep(.006,.072,abs(front-.117));
+                float crest=smoothstep(.0,.063,veil)*(.501+.36*pores.g);
+                surf+=float3(.627,.569,.948)*doublet*tissue*crest;
             } else {
-                surf+=float3(.96,.306,.107)*(-veil)*(.184*edge+.121*pits+.256*fan);
+                // In recovery the rays are still. Their light drains
+                // from the free edge towards the base of the fan.
+                float spokes=1.-smoothstep(.046,.179,abs(frac(ray+.5)-.5));
+                float drain=1.-smoothstep(-veil-.186,-veil+.097,growth*.73);
+                float pads=smoothstep(.603,.861,growth+.049*pores.b);
+                float tissueLight=membrane?spokes*drain:pads*(.46+.36*edge+.28*pits);
+                float quiet=smoothstep(.0,.195,-veil);
+                surf+=float3(.96,.306,.107)*(-veil)*(.184*edge+.121*pits+.229*fan);
+                surf+=float3(.96,.632,.32)*(.736+.28*pores.r)*tissueLight*quiet*tissue;
             }
         }
         if(grace>0.) {
