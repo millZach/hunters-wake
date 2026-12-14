@@ -96,10 +96,37 @@ def curved_panel(mat,path,width,axis=(1,0,0),edge=None):
         for j in range(2):strand(edge,vs[j::2],.0019,5)
 
 
+def contour(v):
+    # Sculpt in head space before subdivision. Blend each change through
+    # adjacent loops without moving the tear ducts or separating the lips.
+    x,y,z=v
+    if z>-.027 or y<1.495:return v
+    fade=min(1.,(-.027-z)/.085)*min(1.,(y-1.495)/.026)
+    def falloff(a,b,w,h):
+        return math.exp(-((abs(x)-a)/w)**2-((y-b)/h)**2)*fade
+    bridge=falloff(0,1.612,.0081,.025)
+    tip=falloff(0,1.600,.0125,.0102)
+    wing=falloff(.0133,1.595,.0085,.0064)
+    mouth=falloff(0,1.565,.036,.0191)
+    groove=falloff(.021,1.586,.0041,.009)
+    arch=falloff(.031,1.646,.021,.0062)
+    hollow=falloff(.041,1.579,.018,.017)
+    malar=falloff(.041,1.609,.018,.012)
+    chin=falloff(.005,1.54,.026,.0094)
+    jaw=falloff(.044,1.554,.032,.033)
+    z+=.0031*mouth+.0029*hollow+.00129*groove+.0013*chin
+    z-=.0033*bridge+.0026*tip+.00157*wing+.00186*arch+.00204*malar
+    y+=.0007*tip-.0012*chin+.00042*malar
+    y+=math.tanh(x/.012)*(.0009*mouth+.00055*arch)
+    x*=1.-.066*jaw-.023*mouth+.022*wing
+    x+=.00063*tip-.00054*bridge+.00068*mouth
+    return (x,y,z)
+
+
 def face():
     # Derived CC0 facial topology. Mouth and eye rims retain full resolution.
     head=parts['face']
-    ob=mesh("CYB_head_24_Pigment",[blender(v)for v in head['v']],head['f'],SKIN,[True]*len(head['f']))
+    ob=mesh("CYB_head_24_Pigment",[blender(contour(v))for v in head['v']],head['f'],SKIN,[True]*len(head['f']))
     layer=ob.data.uv_layers.new(name='Head')
     for poly,coords in zip(ob.data.polygons,head['uv']):
         if coords:
@@ -129,19 +156,21 @@ def face():
         eyes(side,skin_point,strand)
         # Brows follow the orbital ridge. Keep a thin copper accent at the temple.
         rand=Random(791+side)
-        def brow(t,offset=0,lift=.00082):
-            x=.0129+.0457*t
-            y=1.6449+.0075*sin(t*2.44)-.0082*t**4-.00073*side*t+offset
+        def brow(t,offset=0,lift=.00031):
+            x=.0116+.0463*t
+            y=1.6447+.0056*sin(t*2.42)-.0062*t**4+.00041*side*t+offset
             return skin_point(side*x,y,lift)
-        def width(t):
-            return .00017+.00164*min(1.,t*7.2)*(1-.92*t**2)
-        strand((25,'5b3726'),[brow(i/36) for i in range(37)],[width(i/36) for i in range(37)],8)
-        for i in range(148):
+        for i in range(236):
             t=rand.uniform(.0,.96)
-            h=width(t)+rand.uniform(.00027,.00247)*(1-t)
-            strand((25,rand.choice(('32231c','281a18','1e1816'))),
-                   [brow(t,-h,.00092),brow(t+.028,.22*h,.00171),brow(t+.062,h,.00098)],
-                   [.00027,.00024,.000059],4)
+            q=t**1.5
+            slope=.013+.064*t+rand.uniform(.006,.026)
+            root=rand.gauss(-.00116,.00081)*(1.-q)
+            span=rand.uniform(.00171,.00432)*(1.-q)
+            radius=rand.uniform(.000089,.000196)*(1.-.36*q)
+            strand((25,rand.choice(('443024','35241a','251914','3c2c20'))),
+                   [brow(t,root,.000079),brow(t+slope*.43,root+span*.66,.00054),
+                    brow(t+slope,root+span,.00027)],
+                   [radius,radius*.81,.000015],3)
         # Fine inlaid copper trace between the outer brow and a small implant.
         trace=[skin_point(side*(.052+.013*t/18),1.628-.0028*sin(t*pi/18)+.005*t/18,.00039)
                for t in range(19)]
@@ -151,7 +180,7 @@ def face():
         ellipsoid((23,'c89051'),pt+V((side*.00103,0,-.0032)),(.00063,.00117,.00043),10,6)
         auricle(side,skin,strand)
     # Dark mouth interior is visible through the lip line in profile.
-    ellipsoid((24,'381a16'),(0,1.5679,-.159),(.022,.0042,.0054),28,12)
+    ellipsoid((24,'381a16'),(.0005,1.5679,-.156),(.021,.0042,.0054),28,12)
     hair(skin)
 
 
@@ -160,7 +189,8 @@ def hair(skin):
     def edge(a):
         # Curved roots with a shallow widow's peak and two low temples.
         return (1.56-.562*cos(a)+.017*cos(6*a)+.018*cos(11*a+.58)
-                -.229*abs(sin(a))**4-.048*math.exp(-((abs(a)-.81)/.21)**2))
+                -.251*abs(sin(a))**4-.068*math.exp(-((abs(a)-.81)/.21)**2)
+                +.0061*sin(57*a)+.014*sin(23*a)+.0085*cos(35*a+.7))
     def surface(direction,raise_by):
         d=direction.normalized()
         hit=skin.ray_cast(origin,d,.225)[0]
@@ -175,8 +205,8 @@ def hair(skin):
             a=tau*i/n-pi
             t=(j+.05)/32.05*edge(a)
             taper=max(0,min(1,(abs(a)-.89)*1.86))
-            vs.append(at(a,t,.00041+.00101*min(1,(32-j)*.33)))
-            uv.append((.07+.91*(1-(j/32)**(13-9*taper)),.12+.86*taper))
+            vs.append(at(a,t,-.00034+.00146*min(1,(32-j)*.18)))
+            uv.append((.052+.93*(1-(j/32)**(5-2*taper)),.12+.86*taper))
             if j:
                 l=(j-1)*n+i;k=(j-1)*n+(i+1)%n
                 fs.append((l,k,k+n,l+n))
@@ -190,15 +220,15 @@ def hair(skin):
             u,v=uv[cap.data.loops[k].vertex_index]
             tex.data[k].uv=(u,1.-v)
     rand=Random(1924)
-    for i in range(610):
+    for i in range(930):
         a=rand.uniform(-1.82,1.82)
         t=edge(a)
-        start=rand.uniform(.002,.051)+.052*max(0,abs(a)-.84)
+        start=rand.uniform(-.022,.056)+.042*max(0,abs(a)-.84)
         length=rand.uniform(.024,.053)
         path=[at(a+.031*sin(k*.87+i)+.014*k*(1 if a>0 else -1),
                  t+start-length*k,.00047+.00047*k) for k in range(5)]
         strand((25,rand.choice(('211815','2a1b16','31201b'))),path,
-               [.000039,.000149,.00027,.00029,.00019],3)
+               [.000027,.000078,.00013,.00018,.000094],3)
     for i in range(-8,9):
         a=i*.159+.008*sin(i*3.74)
         t=edge(a)
@@ -211,10 +241,10 @@ def hair(skin):
             radius=sqrt(max(.015,1.-side*side))
             phi=-theta+(2.098+theta)*u
             d=V((side,radius*cos(phi),radius*sin(phi)))
-            p=surface(d,.0031+.0018*min(1.,u*13))
+            p=surface(d,.00059+.00451*min(1.,u*13))
             path.append(p)
             basis.append(d)
-        strand(HAIR,path,[.0007+.00327*min(1,j/7)for j in range(len(path))],7)
+        strand(HAIR,path,[.00048+.00303*min(1,j/9)for j in range(len(path))],7)
         for k in range(3):
             braided=[]
             for j,(p,d) in enumerate(zip(path,basis)):
@@ -253,15 +283,40 @@ def hair(skin):
 
 def glove(s):
     g=parts['glove']
-    geom((22,'333231'),[(s*x,y,z)for x,y,z in g['v']],g['f'],True)
-    # Rubber-coated knuckle guards, articulated palm and cuff seams.
+    # Bend progressively from knuckle to fingertip. Keep the two sensor
+    # fingers together and curl the shorter pair into the palm. The left hand
+    # has a loose resting grip. The webbing above each knuckle stays intact.
+    def knuckle(x,y,z):
+        if y<.764:
+            digit=0 if z<-.188 else 1 if z<-.158 else 2 if z<-.13 else 3
+            height=(.762,.763,.761,.759)[digit]
+            d=max(0,height-y)
+            bend=(.045,.083,.51,.64)[digit] if s>0 else (.34,.46,.55,.62)[digit]
+            angle=bend*min(1,d/.052)
+            dx=x-.293
+            x=.293+dx*cos(angle)-d*sin(angle)
+            y=height-d*cos(angle)-dx*sin(angle)
+            z+=(.0105,-.0014,-.004,-.009)[digit]*min(1,d/.056)
+        return s*x,y,z
+    geom((22,'383633'),[knuckle(*p) for p in g['v']],g['f'],True)
+    # Soft guards, stitched channels and ribs follow the back of the glove.
     for i in range(4):
-        z=-.21+i*.024
-        ellipsoid((22,'43423c'),(s*(.310-.004*abs(1-i)),.801+.003*i,z),
-                  (.0067,.015,.0094),10,8)
-    for j in (-1,1):
-        strand(WEB,[(s*.31,.818,-.163+j*.024),(s*.313,.841,-.157+j*.021),
-                    (s*.306,.869,-.142+j*.017)],.0024)
+        x=(.306,.314,.315,.307)[i]
+        z=(-.200,-.174,-.148,-.124)[i]
+        base=.788+.004*i
+        ellipsoid((22,'242626'),(s*x,base,z),(.0098,.021,.0118),16,10)
+        for j in (-1,0,1):
+            strand((22,'615a50'),[(s*(x+.008),base+j*.006,z-.0065),
+                (s*(x+.0105),base+j*.006+.001,z),(s*(x+.008),base+j*.006,z+.0065)],.00133)
+        strand((22,'534d44'),[(s*(x+.004),base+.014,z),(s*(.318-.004*abs(i-1)),.817,z),
+                          (s*.315,.846,z*.77-.029),(s*.308,.869,z*.58-.053)],.00215)
+    for i in range(6):
+        strand((17,'a28665'),[(s*.317,.816+.005*i,-.176),(s*.316,.819+.005*i,-.175)],.0006)
+    if s>0:
+        box((22,'1d2020'),(.317,.849,-.165),(.0055,.024,.035))
+        box((3,'54504a'),(.320,.849,-.165),(.002,.021,.032))
+        for j in range(3):
+            box((23,'eab27b'),(.322,.847,-.172+.006*j),(.0011,.007+j*.002,.002))
     tube(WEB,(s*.285,.88,-.137),(s*.283,.892,-.132),.046,20,.05)
     box(DARK,(s*.332,.907,-.126),(.014,.034,.055))
     box((23,'c78c43'),(s*.34,.909,-.13),(.003,.003,.023))

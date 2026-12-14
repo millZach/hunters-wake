@@ -13,6 +13,8 @@ inline constexpr int lureTicks=8*tickRate, lureDelay=48;
 enum class Outcome : std::uint8_t { Pending, Contact, Focus, Beacon, Recall, Draw };
 // A mantle pulse trades contact for a short, conspicuous break in tracking.
 inline constexpr int veilDuration = 84, veilRecovery = 20, veilCycle = 480;
+inline constexpr int reachTicks=13;
+inline constexpr float reachStart=1.83f, contactRange=1.05f;
 inline constexpr int focusDuration = 69, focusGrace = 4;
 inline constexpr float focusRange = 25.f;
 inline constexpr unsigned maxViewAge=14; // upper bound for the impaired local link
@@ -34,7 +36,7 @@ struct Hunter {
     float yaw{}, pitch{}, focus{}; // focus is normalized progress towards a tag
     std::uint32_t ack{};
     std::uint16_t pulse{}; // ticks until the alien can initiate another pulse
-    std::uint8_t grace{}, jumpWindow{}, groundWindow{}, escape{}, vault{};
+    std::uint8_t grace{}, jumpWindow{}, groundWindow{}, escape{}, vault{}, reachAge{};
     std::uint16_t burst{},lure{};
     bool sideHeld{},lureUsed{};
     Role role{};
@@ -78,7 +80,9 @@ void predict(const World&, const Match&, int seat, Hunter& player, const Input&)
 // use the same continuous body path as the hunter tucks their feet under them.
 Vec3 bodyOrigin(const Hunter&);
 bool vaultTarget(const World&,const Match&,int seat,const Hunter&,Vec3& destination);
-bool contactEligible(const World&, const Match&, const Hunter& alien, const Hunter& cyborg);
+// Step the front-facing reach after both bodies have moved. The caller
+// decides whether this is a server tag or a local occupancy forecast.
+bool advanceReach(const World&,const Match&,Hunter& alien,const Hunter& cyborg);
 bool lineOfSight(const World&, const Match&, Vec3 from, Vec3 to);
 // Height of the nearest walkable surface for foot placement on ramps and slabs.
 float supportOffset(const World&,const Match&,Vec3 floorPoint);
@@ -105,14 +109,14 @@ private:
     PracticePlan plan{};
     Tactic tactic{};
     std::uint32_t round{}, key{}, last{}, perceived{}, stimulus{}, nextPlan{}, nextScan{}, began{}, nextDecision{};
-    std::uint32_t concealUntil{},coverCheck{},warningSince{},regroupUntil{};
-    Vec3 memory{}, waypoint{}, goal{}, lastProgress{}, lastSample{},refuge{};
+    std::uint32_t concealUntil{},coverCheck{},warningSince{},regroupUntil{},listenUntil{};
+    Vec3 memory{}, waypoint{}, goal{}, lastProgress{}, lastSample{},refuge{},searchPoint{};
     std::vector<Vec3> path,walkable;
     std::uint64_t walkMap{};
     std::size_t next{};
     unsigned leg{}, routeId{}, seenTicks{}, failures{},turnTicks{1};
-    float faceLedge{};
-    bool saw{}, heard{}, crossing{},returned{},lostRival{},approachingLedge{};
+    float faceLedge{},dodgeSide{};
+    bool saw{}, heard{}, crossing{},returned{},lostRival{},approachingLedge{},hasSearch{};
     const char* intent{"waiting"};
     Input previous{};
     void steer(const World&,const Match&,int,Input&,Vec3,bool sprint=true);

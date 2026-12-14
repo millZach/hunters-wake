@@ -8,16 +8,16 @@ def eyes(side, skin_point, strand):
     # The sclera, iris and pupil have different curvatures. Tuck the limbus
     # just under the lid, above the centre of the palpebral opening.
     center=(x,1.6331,-.12675)
-    ellipsoid((26,'ead8c6'),center,(.0133,.01193,.01345),36,22)
-    ellipsoid((27,'744425'),(x,1.6342,-.13904),(.00606,.00606,.00188),28,17)
-    ellipsoid((27,'170d09'),(x,1.6342,-.14048),(.00317,.00321,.00067),24,14)
-    ellipsoid((28,'deb693'),(x-.00211,1.63553,-.14111),(.00064,.00042,.00021),12,8)
+    ellipsoid((26,'f0decf'),center,(.0136,.01193,.01348),36,22)
+    ellipsoid((27,'74422a'),(x,1.6342,-.13904),(.00606,.00606,.00188),28,17)
+    ellipsoid((27,'170d09'),(x,1.6342,-.14048),(.0035,.00355,.00067),24,14)
+    ellipsoid((28,'deb693'),(x-.00211,1.63553,-.14111),(.00043,.00031,.00016),12,8)
     ellipsoid((28,'fdf2da'),(x-.00152,1.63569,-.14118),(.00021,.00031,.00012),10,6)
 
     def lid(t, upper):
         curve=sin(pi*t)**.81
         px=.017+.0294*t
-        py=1.63269+.00133*t+(.00378 if upper else -.00363)*curve
+        py=1.63269+.00133*t+(.00313 if upper else -.00368)*curve
         py+=(-.0005 if upper else -.00021)*sin(t*tau)
         pz=-.14224+.0097*t-.00463*curve
         return V((side*px,py,pz))
@@ -44,17 +44,17 @@ def eyes(side, skin_point, strand):
         def taper(width):
             return [.00008+width*sin(pi*i/40)**.59 for i in range(41)]
         if upper:
-            strand((24,'67362a'),edge(6),taper(.00043),6)
-            strand(brown,edge(0),taper(.00064),6)
-            for j in range(24):
-                t=.23+.72*j/24
+            strand((24,'67362a'),edge(6),taper(.00026),6)
+            strand(brown,edge(0),taper(.00037),6)
+            for j in range(36):
+                t=.16+.82*j/36
                 a=lid(t,True)
                 flick=V((side*(.00055+.00075*t),.00047,-.001-.00058*t))
                 strand(brown,[a,a+flick*.5,a+flick+V((side*.00033,.00067,0))],
-                       [.00019,.00013,.000029],4)
+                       [.000124,.000086,.000018],4)
         else:
-            strand((24,'ac7463'),[p+V((0,.00012,-.00024)) for p in rim],taper(.00019),6)
-            strand((24,'724537'),edge(6),taper(.00022),5)
+            strand((24,'9c634f'),[p+V((0,.00012,-.00024)) for p in rim],taper(.00019),6)
+            strand((24,'804d3b'),edge(6),taper(.00014),5)
     ellipsoid((24,'9a5143'),(side*.0186,1.63272,-.1422),(.00148,.00072,.00049),14,9)
 
 

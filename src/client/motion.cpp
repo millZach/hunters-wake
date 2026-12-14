@@ -49,8 +49,8 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
     const vec3 root=point(skin[i-1],shoulder);
     const vec3 natural=point(skin[i+1],wrist);
     const bool high=side>0;
-    const auto target=high?point(skin[4],{.147f,1.478f,-.218f}):
-                           point(skin[2],{-.103f,1.175f,-.302f});
+    const auto target=high?point(skin[4],{.14f,1.451f,-.055f}):
+                           point(skin[2],{-.121f,1.157f,-.246f});
     const vec3 goal=mix(natural,target,lift)+vec3(0,0,-.143f*std::sin(lift*3.14159265f));
     const auto along=normalize(goal-root);
     const float a=distance(shoulder,elbow),b=distance(elbow,wrist);
@@ -58,7 +58,7 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
     const float planar=(a*a-b*b+length*length)/(2*length);
     const float bend=std::sqrt(std::max(.0f,a*a-planar*planar));
     const auto normal=point(skin[i],elbow)-root;
-    const vec3 pole=mix(normal,vec3(side*.36f,-.27f,high?.06f:.22f),lift);
+    const vec3 pole=mix(normal,vec3(side*(high?.15f:.24f),-.335f,high?-.127f:.16f),lift);
     const auto hinge=root+along*planar+normalize(pole-dot(pole,along)*along)*bend;
     const auto end=root+along*length;
     auto orient=[&](vec3 base,vec3 tip,vec3 to,vec3 tipTo,int bone){
@@ -68,9 +68,18 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
     orient(shoulder,elbow,root,hinge,i);
     orient(elbow,wrist,hinge,end,i+1);
     const vec3 finger{side*.216f,.685f,-.173f};
-    const auto final=high?point(skin[4],{.080f,1.633f,-.102f}):
-                          point(skin[2],{.062f,1.109f,-.289f});
-    orient(wrist,finger,end,end+mix(point(skin[i+2],finger)-natural,final-end,lift),i+2);
+    // Orient the palm as well as the fingers. A shortest-arc swing alone
+    // can present the back of the glove to the sensor during a full fold.
+    const auto final=high?point(skin[4],{.069f,1.642f,-.121f}):
+                          point(skin[2],{.065f,1.125f,-.245f});
+    auto basis=[](vec3 direction,vec3 back) {
+        const vec3 y=normalize(direction),z=normalize(cross(back,y));
+        return mat3(cross(y,z),y,z);
+    };
+    const auto back=high?mat3(skin[4])*vec3(1,0,0):mat3(skin[2])*vec3(.0f,.08f,-1.f);
+    const auto hand=basis(final-end,back)*transpose(basis(finger-wrist,{side,0,0}));
+    const auto q=slerp(quat_cast(skin[i+2]),quat_cast(hand),lift);
+    skin[i+2]=move(end)*mat4_cast(q)*move(-wrist);
 }
 
 // Bring a wrist to a world-anchored task. Preserve the authored arm roll on
@@ -152,6 +161,13 @@ void pose(Pose skin,const BindPose& bind,const View& v,bool own,const World& wor
     const float flinch=tagged?follow.b:0.f;
     const auto pulse=motion::sample(motion::veil,alien?(veilCycle-p.pulse)*dt:.0f);
     const float tag=alien?v.contactReach:0.f;
+    // Flinch towards a visible reaching arm. A rear approach must not
+    // silently warn the player. No camera or movement input is taken over.
+    const auto gap=xyz(bodyOrigin(v.match.players[1-index]))-root;
+    const float facing=gap.x*std::sin(p.yaw)-gap.z*std::cos(p.yaw);
+    const float guard=(alien || !v.match.players[1-index].active || glm::length(gap)>reachStart+.24f)?0.f:
+        glm::smoothstep(.09f,.58f,facing)*
+        std::max(glm::smoothstep(.19f,.97f,v.contactReach),flinch*.93f);
     const auto carry=motion::sample(motion::weight,glm::fract(stride/6.2831853f+.19f));
     const float sway=std::cos(stride)*moving;
     const float pick=task.b*(1-low);
@@ -243,6 +259,10 @@ void pose(Pose skin,const BindPose& bind,const View& v,bool own,const World& wor
             goal.z=std::max(-.72f,goal.z);
             const vec3 direction{side*.041f,action<0?.051f:-.12f,-.143f};
             taskPose(skin,bind,arm+1,side,alien,task.a,goal,direction);
+        } else if(!alien && guard>.001f && side==-v.contactSide) {
+            const vec3 wrist{side*(.186f+.045f*flinch),1.361f-.543f*low+.074f*flinch,
+                             -.286f-shift+.086f*flinch};
+            taskPose(skin,bind,arm+1,side,false,guard,wrist,{-.053f*side,.115f,-.114f});
         } else if(alien && side==v.contactSide && tag>.001f) {
             auto goal=bodyPoint(p,v.contactTarget,own&&!v.observer?v.yaw:p.yaw,shift);
             goal.z=std::clamp(goal.z,-1.07f,-.31f);
@@ -300,19 +320,19 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     const float release=motion::sample(motion::finish,v.finishAge).a;
     if((m.phase==Phase::Hunt||won) && !a.escape&&!c.escape) {
         const auto d=xyz(c.feet)-xyz(a.feet);
-        const float facing=d.x*std::sin(a.yaw)-d.z*std::cos(a.yaw);
         const float side=d.x*std::cos(a.yaw)+d.z*std::sin(a.yaw);
-        const int untilReady=std::max(0,int(a.pulse)-(veilCycle-veilDuration-veilRecovery));
-        const float anticipate=1.f-glm::smoothstep(1.f,23.f,float(untilReady));
-        contact=(1-glm::smoothstep(1.02f,2.08f,glm::length(d)))*
-            glm::smoothstep(.12f,.68f,facing)*anticipate;
+        // The server and the local forecast use this same reach clock.
+        // A sustained approach outside contact range keeps the elbow bent.
+        const float distance=std::hypot(d.x,d.z);
+        const float progress=glm::smoothstep(0.f,1.f,float(a.reachAge)/reachTicks);
+        contact=progress*(1-.5f*glm::smoothstep(contactRange,reachStart,distance));
         if(contact>.025f || won) {
             // Commit to the leading arm for this reach so a small change of
             // target direction does not swap arms midway through a gesture.
             if(!v.contactLatched) v.contactSide=side<-.04f?-1.f:1.f;
             v.contactLatched=true;
             const float heading=c.yaw;
-            const auto point=glm::vec3(-v.contactSide*.128f,c.crouched?.814f:1.328f,-.173f);
+            const auto point=glm::vec3(-v.contactSide*.128f,c.crouched?.901f:1.407f,-.173f);
             const float co=std::cos(heading),si=std::sin(heading);
             auto goal=xyz(c.feet)+glm::vec3(co*point.x-si*point.z,point.y,si*point.x+co*point.z);
             // Always touch the facing side of the torso, including a pursuit.
@@ -323,7 +343,7 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     }
     if(won) v.contactReach=contact;
     else if(recalled==1-alien) v.contactReach=1.f;
-    else v.contactReach=std::lerp(v.contactReach,contact,1-std::exp(-delta*(contact>0?21.f:9.f)));
+    else v.contactReach=std::lerp(v.contactReach,contact,1-std::exp(-delta*(contact>0?65.f:12.f)));
     if(contact<.01f&&v.contactReach<.067f)v.contactLatched=false;
     const float track=(recalled==alien || m.outcome==Outcome::Focus)?1.f:
                       (won||a.escape||c.escape)?0.f:c.focus;

@@ -175,9 +175,9 @@ void roundRules(const World& w) {
     for (int i=0;i<prepTicks-1;++i) step(w,m,run);
     check(m.phase == Phase::Prepare && m.remaining == 1 &&
           a.feet.z > w.divideZ && b.feet.z < w.divideZ,"prep divider or duration");
-    step(w,m,{});
+    step(w,m,run);
     check(m.phase == Phase::Hunt && m.remaining == huntTicks,"hunt transition");
-    step(w,m,{});
+    for(int i=0;i<reachTicks;++i)step(w,m,run);
     check(m.phase == Phase::Result && m.winner == 1 && m.score[1] == 1,"alien touch");
     Input ready{12,0,0,0,0,Ready};
     step(w,m,{ready,Input{}});
@@ -277,7 +277,8 @@ void signals() {
     step(w,m,{});
     check(m.winner==1 && m.outcome==Outcome::Recall,"tag lead at the bell");
     m=live(w);m.remaining=1;m.control[0]=99;
-    c.feet=w.beacon;a.feet=w.beacon;a.feet.x+=.98f;
+    c.feet=w.beacon;a.feet=w.beacon;a.feet.z+=.98f;
+    a.reachAge=reachTicks-1;
     step(w,m,{});
     check(m.winner==1&&m.outcome==Outcome::Contact,"last-tick tag lost to control");
     std::cout<<"Field signals passed / lure, contest, timer and last tick priority\n";
@@ -321,7 +322,7 @@ void counterplay() {
     for(int i=0;i<focusDuration-1;++i)step(w,m,{track,Input{}});
     step(w,m,{track,track});
     check(c.focus==0 && veiled(a) && m.winner<0,"last tick pulse must interrupt a track");
-    a.feet={7.5f,0,4.1f};
+    a.feet={7.5f,0,5.9f};
     for(int i=1;i<veilDuration+veilRecovery;++i) {
         step(w,m,{Input{},track});
         check(veiled(a)==(i<veilDuration) && recovering(a) && m.phase==Phase::Hunt,
@@ -347,14 +348,15 @@ void counterplay() {
     for(int i=0;i<10;++i)step(w,m,{Input{0,0,1,0,0,0},Input{}});
     check(c.feet.x>x+.3f,"lost sideways motion upon contact");
     m=live(w);
-    c.deployed=true;c.shelter={7.5f,0,1};a.feet=c.feet;
-    step(w,m,{});
+    c.deployed=true;c.shelter={7.5f,0,1};a.feet=c.feet;a.feet.z+=.98f;
+    for(int i=0;i<reachTicks;++i)step(w,m,{});
     check(c.recalled && !c.deployed && c.feet.z==1 && c.escape==escapeWindow &&
           m.winner<0 && !m.score[1],"one-use shelter return");
-    a.feet=c.feet;
+    a.feet=c.feet;a.feet.z+=.98f;
     for(int i=1;i<escapeWindow;++i)step(w,m,{track,Input{}});
     check(m.phase==Phase::Hunt && !c.focus && c.escape==1,"escape protection");
-    step(w,m,{});
+    check(!a.reachAge,"preparing reach during recall protection");
+    for(int i=0;i<reachTicks;++i)step(w,m,{});
     check(m.winner==1 && m.score[1]==1,"no second recall");
     m=live(w);
     c.feet={7.5f,0,5};a.feet={7.5f,0,-10};
@@ -394,6 +396,28 @@ void counterplay() {
     check(c.velocity.y>0 && !c.groundWindow,"late jump after a ledge");
 }
 
+void reach() {
+    auto w=fixture();auto m=live(w);
+    auto& c=m.players[0];auto& a=m.players[1];
+    a.feet={7.5f,0,6};c.feet={7.5f,0,6.91f};
+    for(int i=0;i<=reachTicks;++i)step(w,m,{});
+    check(!a.reachAge && m.winner<0,"contact behind Mantle");
+    c.feet.z=5.06f;
+    for(int i=1;i<reachTicks;++i)step(w,m,{});
+    check(a.reachAge==reachTicks-1 && m.winner<0,"instant reach");
+    step(w,m,{Input{},Input{0,0,0,pi,0,0}});
+    check(!a.reachAge && m.winner<0,"turning away during reach");
+    c.feet.z=4.49f;
+    for(int i=0;i<reachTicks;++i)step(w,m,{});
+    check(a.reachAge==reachTicks && m.winner<0,"contact outside range");
+    w.solids.push_back({{7,0,5.17f},{8,2,5.23f}});
+    step(w,m,{});
+    check(!a.reachAge && m.winner<0,"reach through cover");
+    w.solids.pop_back();
+    c.feet.z=5.06f;
+    for(int i=0;i<reachTicks;++i)step(w,m,{});
+    check(m.winner==1 && m.outcome==Outcome::Contact,"clean reach did not land");
+}
 void boundedRetreat(const World& w) {
     // Backed against the sea wall, turn towards a close opponent while
     // strafing at full speed. Test both sides of the blocked retreat.
@@ -425,7 +449,8 @@ void botRound(const World& w, int bot, Vec3 opponent, Role role) {
         step(w,m,in);
     }
     if (!p.deployed || m.winner != bot) {
-        std::cerr << "bot " << bot << " final feet " << p.feet.x << ' ' << p.feet.y << ' '
+        std::cerr << "bot " << bot << " as " << (role==Role::Alien?"alien":"cyborg")
+                  << " vs " << opponent.x << ' ' << opponent.y << ' ' << opponent.z << " final feet " << p.feet.x << ' ' << p.feet.y << ' '
                   << p.feet.z << " carrying " << p.carrying << " built " << p.deployed << " " << pilot.activity() << '\n';
         throw std::runtime_error("practice route or tag");
     }
@@ -447,6 +472,11 @@ int main(int argc, char** argv) try {
     if(argc==2&&std::string_view(argv[1])=="--traversal"){traversal();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--sight"){delayedSight();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--signals"){signals();gear(fixture());return 0;}
+    if(argc==2&&std::string_view(argv[1])=="--reach") {
+        reach();counterplay();roundRules(fixture());signals();
+        std::cout<<"Facing, reach timing, pulse and recall passed.\n";
+        return 0;
+    }
     if(argc>=2&&std::string_view(argv[1])=="--practice") {
         practice(argc>2?readWorld(argv[2]):fixture());
         std::cout<<"Practice routes, retreat and rematch passed.\n";
@@ -460,6 +490,7 @@ int main(int argc, char** argv) try {
     roundRules(map);
     gear(map);
     counterplay();
+    reach();
     practice(map);
     std::cout << "Movement, rounds, pulse, recall, sightlines, early start and practice checks passed.\n";
     return 0;

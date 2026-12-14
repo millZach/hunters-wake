@@ -138,7 +138,7 @@ void tag(Match& m,int winner) {
     victim.escape=escapeWindow;
     victim.jumpWindow=victim.groundWindow=victim.vault=0;
     victim.vaultFrom=victim.vaultTo={};victim.burst=0;
-    for(auto& p:m.players) {p.focus=0;p.grace=0;}
+    for(auto& p:m.players) {p.focus=0;p.grace=0;p.reachAge=0;}
 }
 void reset(const World& w, Match& m, bool rematch) {
     Match next = newMatch(w);
@@ -191,12 +191,22 @@ static bool tracking(const World& w,Match& m,const Hunter& c,const Hunter& a,con
     return focused(w,m,c,target);
 }
 
-bool contactEligible(const World& w,const Match& m,const Hunter& a,const Hunter& c) {
+bool advanceReach(const World& w,const Match& m,Hunter& a,const Hunter& c) {
     const auto center=bodyOrigin(c);
-    return m.phase==Phase::Hunt && !a.escape && !c.escape && !recovering(a) && !a.vault &&
-           flatDistance(center,a.feet)<=1.05f && a.feet.y<center.y+height(c) &&
-           center.y<a.feet.y+height(a) &&
-           lineOfSight(w,m,above(center,.5f*height(c)),above(a.feet,.5f*height(a)));
+    const float distance=flatDistance(center,a.feet);
+    const float forward=(center.x-a.feet.x)*std::sin(a.yaw)-(center.z-a.feet.z)*std::cos(a.yaw);
+    // Begin the gesture at the end of recovery, but never score during it.
+    // Looking away or slipping behind cover costs the whole approach.
+    if(m.phase!=Phase::Hunt || a.escape || c.escape || a.vault ||
+       a.pulse>=veilCycle-veilDuration-veilRecovery+reachTicks ||
+       distance>reachStart || forward<.62f*distance ||
+       a.feet.y>=center.y+height(c) || center.y>=a.feet.y+height(a) ||
+       !lineOfSight(w,m,above(center,.68f*height(c)),above(a.feet,.71f*height(a)))) {
+        a.reachAge=0;
+        return false;
+    }
+    if(a.reachAge<reachTicks)++a.reachAge;
+    return a.reachAge==reachTicks && !recovering(a) && distance<=contactRange;
 }
 
 void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
@@ -250,8 +260,8 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
     m.huntElapsed=huntTicks-m.remaining+1;
     const int cyborg = m.players[0].role == Role::Cyborg ? 0 : 1;
     auto& c = m.players[cyborg];
-    const auto& a = m.players[1-cyborg];
-    if (contactEligible(w,m,a,c)) {
+    auto& a = m.players[1-cyborg];
+    if (advanceReach(w,m,a,c)) {
         tag(m,1-cyborg);
         if(m.phase==Phase::Result)return;
     }

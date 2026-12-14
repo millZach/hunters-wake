@@ -15,7 +15,7 @@ python tools/uw.py sim --describe
 
 A fresh checkout reports `ready: false` until the first build. `build --agent` fetches three hash-checked upstream archives and compiles the level cooker and agent. It uses MSVC on Windows and `c++` or `CXX` on Linux. Rebuild after editing native code or the level. Use `--offline` once dependencies are cached.
 
-`check` replays [first-cell](scenarios/first-cell.jsonl) twice. Expect a pickup at tick 81, shelter at 82, the hunt at 1440 and water at 0.75 m at tick 2820. Other fixtures cover [the timer and role swap](scenarios/role-swap.jsonl) and [a complete practice duel](scenarios/first-hunt.jsonl). A failed expectation returns a nonzero status and identifies the command, tick, expected value and observation.
+`check` replays [first-cell](scenarios/first-cell.jsonl) twice. Expect a pickup at tick 81, shelter at 82, the hunt at 1440 and water at 0.75 m at tick 2820. Other fixtures cover [the timer and role swap](scenarios/role-swap.jsonl), [an interrupted reach and a successful tag](scenarios/reach.jsonl) and [a complete practice duel](scenarios/first-hunt.jsonl). A failed expectation returns a nonzero status and identifies the command, tick, expected value and observation.
 
 ## Choose an interface
 
@@ -70,7 +70,7 @@ with Session() as match:
 - `expect` takes a JSON pointer relative to `state`. Give numeric comparisons an absolute `tolerance` when appropriate. The [stairs fixture](scenarios/stairs.jsonl) covers a crouched reversal, crossing the upper deck and splashing on descent.
 - After building, a second `interact` at a new supply arms a one-shot lure. See [the lure fixture](scenarios/lure.jsonl) for `lure_ready`, `lure_ticks` and `lure_spent`. Use `shelter` again during the hunt to deploy it.
 - [The beacon fixture](scenarios/beacon.jsonl) checks the final bell at tick 7140, control for 1500 ticks and a win by presence. Read `outcome` for the reason and `control_ticks` in seat order. A beacon win, tag lead at timeout or draw emits no extra tag.
-- `events` reports interactions and phase transitions. A `tag` names its attacker, `target`, `reason` (`focus` or `contact`) and `outcome` (`recall` or `win`). An `escaped` event explains an interrupted track. A recall and a tracking escape never describe the same tag. `"until":"result"` stops a step on the first result even if the bots would immediately start another round.
+- `events` reports interactions and phase transitions. A `tag` names its attacker, `target`, `reason` (`focus` or `contact`) and `outcome` (`recall` or `win`). Mantle emits `reach` on the first tick of the gesture. Turning away or falling out of range emits `miss` with `held_ticks`. Inspect `/players/1/reach_ticks` for the active count when Mantle is in seat 1. An `escaped` event explains an interrupted track. A recall and a tracking escape never describe the same tag. `"until":"result"` stops a step on the first result even if the bots would immediately start another round.
 - A digest identifies the observable state and map for regression checks on the same build. Floats may vary across compilers. For long-lived scenarios, assert the mechanics that matter.
 
 **MCP** is optional. Install `mcp==1.30.0` in your Python environment. Run `python tools/uw.py mcp --config` to print a configuration for this checkout. It does not edit client settings. The stdio server owns one private match, with `describe`, `level`, `observe`, `step`, `expect` and `reset`. After the Windows desktop build, add `--render` to the configuration command to enable `screenshot`. The server exposes no shell, path input or live player controls.
@@ -92,6 +92,8 @@ For a bad transition, shorten a replay to the last good command, reduce the next
 .\uw.cmd doctor --desktop
 .\uw.cmd sweep --pairs 4 --matrix --seed 251 --jsonl
 .\uw.cmd sweep --pairs 4 --matrix --seed 251 --delay-ticks 7 --jsonl
+.\uw.cmd gallery --replay scenarios/reach.jsonl --camera left --seat 1 --ticks 1449 1450 1462 1463 --output out/reach
+.\uw.cmd gallery sensor sensor-front sensor-left --output out/gloves
 .\uw.cmd gallery --replay scenarios/climb.jsonl --camera right --ticks 99 109 121 133 --output out/climb
 .\uw.cmd bench --duel --impaired --seconds 6 --record out/network.jsonl
 .\uw.cmd check --file out/network.jsonl

@@ -196,6 +196,13 @@ View stationStudy(const World& w,std::wstring_view name) {
         v.eye={-2.91f,1.602f,v.seat?8.273f:8.63f};v.yaw=0.f;v.pitch=-.056f;
         if(name==L"pack") {v.eye.z=7.10f;v.yaw=3.14159265f;v.pitch=-.36f;}
         if(name==L"claws") {v.eye={-3.14f,.65f,8.72f};v.pitch=-.34f;}
+    } else if(name==L"sensor" || name==L"sensor-front" || name==L"sensor-left") {
+        v.seat=1;v.showRemote=true;
+        auto& subject=m.players[0];subject.feet={-4.64f,0,8.38f};
+        subject.yaw=name==L"sensor"?.18f:name==L"sensor-front"?1.53f:2.41f;
+        subject.aiming=true;v.remoteAim=1;
+        v.eye=xyz(subject.feet)+glm::vec3(1.47f,1.496f,-.052f);
+        v.fov=36.f;v.yaw=-1.57079633f;v.pitch=-.087f;
     } else if(name==L"temple" || name==L"nape" || name==L"crest" || name==L"gills" ||
               name==L"profile" || name==L"profile-alien" || name==L"back" || name==L"back-alien") {
         const bool alien=name==L"gills" || name==L"crest" || name.ends_with(L"-alien");
@@ -399,7 +406,7 @@ int run(const Options& opt) {
         std::cout<<"Hunters Wake  /  Undertow\n"
             "  --practice (default) [--record match.jsonl] | --join [--port N] [--impaired]\n"
             "  --view low|high|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay|beacon|guide|guide-alien\n"
-            "         temple|nape|crest|gills|profile|profile-alien|back|back-alien\n"
+            "         temple|nape|crest|gills|profile|profile-alien|back|back-alien|sensor|sensor-front|sensor-left\n"
             "  --role kestrel|mantle --difficulty relaxed|standard|veteran --seed N  Practice settings\n"
             "  --gallery folder --view A --view B  Batch live Vulkan views in one session\n"
             "  --replay input.jsonl [--seat 0|1]  Show the last tick from either seat\n"

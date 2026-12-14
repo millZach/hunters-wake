@@ -118,7 +118,7 @@ Json snapshot(const World& w, const Match& m) {
             {"vault_ticks",p.vault},{"vault_start",p.vault?vec(p.vaultFrom):Json(nullptr)},
             {"landing",p.vault?vec(p.vaultTo):canClimb?vec(ledge):Json(nullptr)},{"can_vault",canClimb},
             {"sidestep_cooldown",p.burst},{"sidestepping",sidestepping(p)},{"side_held",p.sideHeld},
-            {"pulse_cooldown",p.pulse},{"recalled",p.recalled},{"escape_ticks",p.escape},
+            {"reach_ticks",p.reachAge},{"pulse_cooldown",p.pulse},{"recalled",p.recalled},{"escape_ticks",p.escape},
             {"can_tag",p.role==Role::Alien && m.phase==Phase::Hunt && !recovering(p) && !p.vault &&
                 !p.escape && !m.players[1-i].escape},{"ready",p.ready},{"nearby",near},
             {"sees_other_eye",lineOfSight(w,m,view,target)}});
@@ -153,7 +153,7 @@ Json info(){
             {"forward","-1 to 1"},{"strafe","-1 to 1, positive right"},{"buttons",actions()},
             {"bot","true delegates the seat to the practice policy"}}},
         {"role_rules",{{"cyborg","Hold focus on a visible opponent. Cover or a mantle pulse breaks the track."},
-            {"alien","Contact wins. Focus starts a speed and evasion pulse that temporarily disables contact."},
+            {"alien","Face the opponent through the reach, then close to contact. A focus pulse temporarily prevents tags."},
             {"shelter","One recall to the shelter on first tag. Neither hunter can score during escape."},
             {"lure","After building, take another cell. During the hunt use shelter on the ground to leave a footstep lure."},
             {"lure_ticks",lureTicks},{"lure_delay",lureDelay},
@@ -162,6 +162,7 @@ Json info(){
             {"vault","Jump while moving forward into low cargo. The landing must be clear."},
             {"vault_ticks",vaultTicks},{"sidestep_ticks",sidestepTicks},{"sidestep_cycle",sidestepCycle},
             {"sidestep","With Kestrel, sprint sideways without focus, then release to rearm."},
+            {"reach_ticks",reachTicks},{"reach_start_m",reachStart},{"contact_range_m",contactRange},
             {"escape_ticks",escapeWindow},{"focus_range_m",focusRange},{"focus_ticks",focusDuration},{"max_view_age",maxViewAge},{"jitter_grace_ticks",focusGrace},
             {"pulse_ticks",veilDuration},{"recovery_ticks",veilRecovery},{"cooldown_ticks",veilCycle}}},
         {"practice",{{"tactics",tactics},{"levels",levels},
@@ -290,6 +291,11 @@ std::string Session::execute(std::string_view line) {
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","recall"},{"feet",vec(m.players[i].feet)}});
                 if(!old.players[i].vault && m.players[i].vault)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","vault"},{"landing",vec(m.players[i].vaultTo)}});
+                if(!old.players[i].reachAge && m.players[i].reachAge && m.phase==Phase::Hunt)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","reach"},{"target",1-i}});
+                if(old.players[i].reachAge && !m.players[i].reachAge && m.phase==Phase::Hunt && tagged<0)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","miss"},{"target",1-i},
+                                      {"held_ticks",old.players[i].reachAge}});
                 if(!sidestepping(old.players[i])&&sidestepping(m.players[i]))
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","sidestep"}});
                 if(!veiled(old.players[i])&&veiled(m.players[i]))
@@ -299,8 +305,8 @@ std::string Session::execute(std::string_view line) {
                 if(old.players[i].focus>0 && m.players[i].focus==0 && m.phase==Phase::Hunt && tagged<0) {
                     const auto& rival=m.players[1-i];
                     const auto& player=m.players[i];
-                    auto eye=player.feet;eye.y+=player.crouched?eyeLow:eyeStanding;
-                    auto chest=rival.feet;chest.y+=.68f*(rival.crouched?1.18f:1.8f);
+                    auto eye=bodyOrigin(player);eye.y+=player.crouched?eyeLow:eyeStanding;
+                    auto chest=bodyOrigin(rival);chest.y+=.68f*(rival.crouched?1.18f:1.8f);
                     const auto dx=player.feet.x-rival.feet.x,dz=player.feet.z-rival.feet.z;
                     const char* why=veiled(rival)?"pulse":!(commands[i].buttons&Focus)?"released":
                         std::hypot(dx,dz)>focusRange?"range":!lineOfSight(world,m,eye,chest)?"cover":"aim";

@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x07575455; // UTW, revision 7
+constexpr std::uint32_t protocol = 0x08575455; // UTW, revision 8
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,4> pulse{Jump,Interact,Shelter,Ready};
@@ -117,7 +117,7 @@ inline Writer encode(const Match& m, int seat) {
         w.vec(p.feet); w.vec(p.velocity); w.vec(p.shelter);
         w.scalar(p.yaw); w.scalar(p.pitch); w.scalar(p.focus);
         w.scalar(p.pulse); w.scalar(p.grace); w.scalar(p.jumpWindow); w.scalar(p.groundWindow);
-        w.scalar(p.vault);w.scalar(p.burst);w.scalar<std::uint8_t>(p.sideHeld);
+        w.scalar(p.reachAge);w.scalar(p.vault);w.scalar(p.burst);w.scalar<std::uint8_t>(p.sideHeld);
         if(p.vault){w.vec(p.vaultFrom);w.vec(p.vaultTo);}
         w.scalar(p.lure);w.scalar<std::uint8_t>(p.lureUsed);
         if(p.lure)w.vec(p.lureOrigin);
@@ -150,6 +150,8 @@ inline bool decode(Reader r, Snapshot& out) {
         p.pulse = r.scalar<std::uint16_t>(); p.grace = r.scalar<std::uint8_t>();
         p.jumpWindow = r.scalar<std::uint8_t>(); p.groundWindow = r.scalar<std::uint8_t>();
         if (p.pulse>veilCycle || p.grace>focusGrace || p.jumpWindow>7 || p.groundWindow>5) return false;
+        p.reachAge=r.scalar<std::uint8_t>();
+        if(p.reachAge>reachTicks)return false;
         p.vault=r.scalar<std::uint8_t>();p.burst=r.scalar<std::uint16_t>();
         auto heldSide=r.scalar<std::uint8_t>();
         if(p.vault>=vaultTicks || p.burst>sidestepCycle || heldSide>1)return false;

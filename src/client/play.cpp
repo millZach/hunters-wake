@@ -32,7 +32,7 @@ void Play::advance(const Input& input) {
     predict(world,projected,seat,predicted,input);
     if(projected.phase!=Phase::Hunt||!rival.active)return;
     const auto delta=xyz(rival.feet)-xyz(predicted.feet);
-    if(glm::dot(delta,delta)>27.f)return;
+    if(glm::dot(delta,delta)>27.f){predicted.reachAge=0;return;}
     // Decay extrapolation near the end of the forecast. Retain blocking
     // walls, including when the target is on the other side of a stair.
     const auto offset=xyz(rival.velocity)*(dt*(1.f-glm::smoothstep(7.f,13.f,float(lookahead))));
@@ -45,8 +45,8 @@ void Play::advance(const Input& input) {
     }
     if(rival.pulse)--rival.pulse;
     if(rival.escape)--rival.escape;
-    if(predicted.role==Role::Alien && rival.deployed &&
-       contactEligible(world,projected,predicted,rival))rival.active=false;
+    if(predicted.role==Role::Alien && advanceReach(world,projected,predicted,rival) && rival.deployed)
+        rival.active=false;
 }
 void Play::confirm(const Snapshot& snap) {
     const auto& m=snap.match;

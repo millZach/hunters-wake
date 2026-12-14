@@ -49,11 +49,12 @@ void expression(inout float3 p, uint kind) {
     float span=min(abs(blinkPhase-1.91),abs(blinkPhase-6.17));
     float blink=1.-smoothstep(.019,.118,span);
     float2 eye=float2(abs(p.x)-.0312,p.y-1.6332);
+    float tension=smoothstep(.07,.9,f.interaction.x);
     float thickness=1.-smoothstep(.009,.017,abs(eye.x));
     if(kind==27||kind==28) {
         // Tiny saccades separate inspection of the horizon from looking at a target.
         float gaze=tanh(3.*sin(clock*1.41+.23*sin(clock*4.17)));
-        p.x+=gaze*.00063-sign(p.x)*.00023;
+        p.x+=gaze*lerp(.00097,.00029,tension)-sign(p.x)*.00011;
         p.y+=.0003*sin(2.42*clock);
         p.z+=.0091*blink;
     } else if(kind==26) {
@@ -67,6 +68,7 @@ void expression(inout float3 p, uint kind) {
         float brow=smoothstep(.006,.011,eye.y)*(1.-smoothstep(.018,.032,eye.y));
         p.y+=brow*thickness*(opposite+.00074*sin(1.84*clock)-.00083*blink);
         p.y-=.00119*exp(-pow((abs(p.x)-.023)*176.,2)-pow((p.y-1.568)*180.,2));
+        p.y-=tension*(brow*thickness*.00155+upper*thickness*.00066);
         float lowerLip=(1.-smoothstep(.01,.027,abs(p.x)))*(1.-smoothstep(1.563,1.569,p.y));
         p.y-=.00072*lowerLip*(.5+.5*sin(2.91*clock));
     }
@@ -187,7 +189,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
             float3 dye=toDisplay(pigment.rgb);
             float3 surface=lerp(i.color,dye*1.044,.85);
             tissue.color=max(.035,surface+(dye*1.044-i.color)*.36);
-            tissue.normal=normalize(n+ridge*.72);
+            tissue.normal=normalize(n+ridge*.54);
         }
         return tissue;
     }
@@ -492,9 +494,9 @@ float3 illuminate(Surface i, bool mirror) {
         float orbit=exp(-dot(eyeDelta/float2(.025,.013),eyeDelta/float2(.025,.013)));
         float cheek=smoothstep(.025,.064,abs(i.rest.x))*(1.-smoothstep(.025,.055,abs(i.rest.y-1.616)));
         c=lerp(c,float3(.445,.197,.172),lips*.34);
-        float2 alar=float2(abs(i.rest.x)-.0113,i.rest.y-1.591);
+        float2 alar=float2(abs(i.rest.x)-.0108,i.rest.y-1.5915);
         float nostril=1.-smoothstep(.28,1.04,length(alar/float2(.0055,.00295)));
-        c*=1.-.52*nostril*(1.-smoothstep(-.165,-.149,i.rest.z));
+        c*=1.-.47*nostril*(1.-smoothstep(-.166,-.152,i.rest.z));
         float2 uv=(i.rest.xy+float2(.48,-.31)*i.rest.z)*float2(1220,1460);
         float4 pore=grain4(uv);
         c*=.91+.097*pore.g+.11*grain4(uv*.19).x;
@@ -509,7 +511,7 @@ float3 illuminate(Surface i, bool mirror) {
         c*=1.-.103*exp(-dot(philtrum,philtrum));
         mat.occlusion=1.;
         // Use continuous head space, including at the side of the face.
-        mat.normal=normalize(mat.normal+(pore.xyz-.5)*.063);
+        mat.normal=normalize(mat.normal+(pore.xyz-.5)*.087);
         float jaw=smoothstep(.036,.073,abs(i.rest.x))*(1-smoothstep(1.583,1.643,i.rest.y));
         c*=1.-jaw*.082;
         c*=float3(1.037,.967,.91);
@@ -521,7 +523,16 @@ float3 illuminate(Surface i, bool mirror) {
         float socket=exp(-pow(eyeDelta.x*56.,2)-pow((eyeDelta.y-.003)*315.,2));
         float cheekBone=exp(-pow((abs(i.rest.x)-.044)*34.,2)-pow((i.rest.y-1.615)*79.,2));
         float hollow=exp(-pow((abs(i.rest.x)-.055)*58.,2)-pow((i.rest.y-1.584)*56.,2));
-        c*=1.-.12*socket+.077*cheekBone-.083*hollow;
+        c*=1.-.091*socket+.064*cheekBone-.043*hollow;
+        // Thin areas over bone reflect more of the cool sky. The mouth,
+        // cheeks and nasal wings retain a warmer diffuse response.
+        float heat=saturate(.41*cheekBone+.62*lips+.29*exp(-dot(alar,alar)*5900.));
+        c*=lerp(float3(.986,1.,1.013),float3(1.116,.942,.901),heat);
+        float bx=saturate((abs(i.rest.x)-.0116)/.0463);
+        float browY=1.6447+.0056*sin(bx*2.42)-.0062*pow(bx,4.);
+        float brow=(1.-smoothstep(.004,.008,abs(abs(i.rest.x)-.035)-.017))*
+            exp(-pow((i.rest.y-browY)/(.0028-.0012*bx),2.))*(1.-smoothstep(-.12,-.09,i.rest.z));
+        c*=1.-.32*brow;
     } else if(i.kind>=25 && i.kind<=28) {
         c=i.color;
         mat.normal=n;mat.occlusion=1.;rough=i.kind==25?.52:.23;
@@ -534,8 +545,8 @@ float3 illuminate(Surface i, bool mirror) {
             if(i.uv.x>.04) {
                 float2 root=float2(atan2(i.rest.x,-i.rest.z-.046)*95.,i.rest.y*1350.);
                 float4 stubble=grain4(root);
-                float fade=saturate(i.uv.x+stubble.z*.34-.147-.14*i.uv.y);
-                float3 scalp=float3(.434,.287,.213)*(.76+.28*stubble.x);
+                float fade=smoothstep(.032,.85,i.uv.x+stubble.z*.29-.144-.21*i.uv.y);
+                float3 scalp=float3(.537,.356,.265)*(.86+.28*stubble.x);
                 float3 strand=float3(.127,.081,.056)*(.50+.69*stubble.w);
                 c=lerp(scalp,strand,fade);
                 rough=.54+.19*stubble.y;
@@ -633,7 +644,7 @@ float3 illuminate(Surface i, bool mirror) {
        (i.kind==24||i.kind==29||i.kind==30||i.kind==31||i.kind==40||i.kind==41)) {
         float3 face=abs(normalize(i.restNormal));
         float2 uv=face.y>max(face.x,face.z)?i.rest.xz:face.x>face.z?i.rest.zy:i.rest.xy;
-        float2 patchUV=uv*(i.kind==24?115.:78.);
+        float2 patchUV=uv*(i.kind==24?141.:78.);
         float pixelSize=max(length(ddx(patchUV)),length(ddy(patchUV)));
         float4 k=grain4(floor(patchUV)+14.);
         float2 beadOffset=frac(patchUV)-(.23+.54*k.xy);
@@ -642,7 +653,7 @@ float3 illuminate(Surface i, bool mirror) {
         float2 v=beadOffset/size;
         float d=dot(v,v);
         float drop=(1.-smoothstep(.48,1.12,d))*(1.-smoothstep(.09,.50,pixelSize));
-        drop*=step(.37,k.b)*(.19+.59*k.w);
+        drop*=step(i.kind==24?.58:.37,k.b)*(.19+.59*k.w);
         float3 tangent=unitOr(cross(float3(0,1,0),mat.normal),float3(1,0,0));
         float3 bitangent=cross(mat.normal,tangent);
         float3 waterN=normalize(mat.normal+(tangent*v.x+bitangent*v.y)*.87);
@@ -686,15 +697,15 @@ float3 illuminate(Surface i, bool mirror) {
         linearLight+=reflectance*float3(.66,.77,.88)*(.32*skyExposure+.64*fr)*occluded;
         if(i.kind==29)linearLight+=base*(.041+.162*up)*occluded;
         if(i.kind==30&&i.uv.x>.024)linearLight+=base*float3(.55,.37,.24)*pow(i.uv.y,3.)*occluded;
-        float3 skylight=normalize(float3(.58,.67,.47));
+        float3 skylight=normalize(float3(.65,.70,.40));
         float keyLight=saturate(dot(N,skylight));
         float3 window=normalize(view+skylight);
         float nhKey=saturate(dot(N,window));
         // Softbox approximation to the broad break in the cloud layer.
         float rimLight=pow(nhKey,lerp(94.,9.,rough));
         float fabric=i.kind==40?.68:1.;
-        float response=i.kind==24?.166:i.kind==27?.37:i.kind==26?.09:
-                       i.kind==29?.31:i.kind==30||i.kind==31?.173:i.kind==40?.137:.061;
+        float response=i.kind==24?.105:i.kind==27?.32:i.kind==26?.064:
+                       i.kind==29?.31:i.kind==30||i.kind==31?.173:i.kind==40?.09:.061;
         linearLight*=lerp(.70,1.17,keyLight);
         linearLight+=float3(.84,.903,1.)*occluded*(response*rimLight*fabric*(1.-.42*rough)+rainSpec);
         if(i.kind==27||i.kind==26) {
@@ -711,12 +722,14 @@ float3 illuminate(Surface i, bool mirror) {
         float3 over=normalize(float3(.395,.89,-.224));
         float lobe=pow(saturate(dot(N,normalize(over+view))),42.);
         linearLight+=float3(.139,.128,.106)*lobe*occluded*saturate(1.-rough);
-        linearLight*=lerp(.73,1.17,smoothstep(-.13,.89,N.y));
+        float broad=saturate(.49+.51*normalize(.73*n+.27*N).y);
+        float3 scatter=base*float3(.105,.07,.036)*(.23+.79*broad)*occluded;
+        linearLight=linearLight*lerp(.76,1.114,smoothstep(-.18,.86,N.y))+scatter;
     }
     if(item.animation.y==1&&i.kind==26) {
         float d=abs(abs(i.rest.x)-.0312);
-        linearLight*=1.-.51*smoothstep(1.6333,1.63785,i.rest.y);
-        linearLight*=float3(1.11,1.07,1.05)*lerp(.45,1.,1.-smoothstep(.003,.013,d));
+        linearLight*=1.-.43*smoothstep(1.6333,1.63785,i.rest.y);
+        linearLight*=float3(1.26,1.21,1.17)*lerp(.53,1.,1.-smoothstep(.004,.014,d));
     }
     // Nearby seams and scales shield the diffuse sky even when the
     // moving silhouette is smaller than a sun-shadow texel.
