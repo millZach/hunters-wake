@@ -23,11 +23,13 @@ struct Frame {
     float4 departure; // Motion and time at the last pose before recall.
     float4 lens; // Focus and radius (studies only), projected focal length in pixels.
     float4 grip; // Finger curl for the other hunter, local hunter and recall echo.
+    float4 soles[4]; // World position and half width of each boot or foot.
+    float4 footAxis; // Lateral directions for remote and local feet.
     column_major float4x4 bones[63]; // other, local, last departure
 };
 struct Instance {
     column_major float4x4 model;
-    float4 animation; // 0 normal, 1 reflection, 2 near shadow / asset, travel speed (2 for recall), stride or dissolve
+    float4 animation; // 0 normal, 1 tide, 2 near shadow, 3 deck / asset, travel speed (2 for recall), stride or dissolve
 };
 [[vk::binding(0,0)]] ConstantBuffer<Frame> f;
 [[vk::push_constant]] ConstantBuffer<Instance> item;
@@ -43,6 +45,16 @@ struct Instance {
 [[vk::binding(12,0)]] Texture2D<float4> horizonMap;
 [[vk::binding(13,0)]] Texture2D<float4> bedColor;
 [[vk::binding(14,0)]] Texture2D<float> bedDepth;
+
+// Clamp each reflection inside its own texels so ripples never pull
+// pixels from the other floor, including on odd-size displays.
+float3 mirrored(float2 uv,bool deck) {
+    float2 quarter=ceil(f.screen.xy*.25);
+    float2 tile=deck?quarter:quarter*2.;
+    float2 offset=deck?float2(0,2.*quarter.y):0;
+    float2 at=offset+clamp(uv*tile,.5,tile-.5);
+    return reflectionMap.SampleLevel(clampSampler,at/(quarter*float2(2.,3.)),0).rgb;
+}
 
 float3 radiance(float3 v) {
     // Only the cloud vault is used. The entire landscape is real scene geometry.

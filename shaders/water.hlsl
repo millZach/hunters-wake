@@ -96,8 +96,8 @@ float4 waterPS(Water i):SV_Target {
     float angle=saturate(dot(V,N));
     float fres=.039+.91*pow(1.-angle,3.7);
     float2 delta=offset*float2(.38,.62)*(.47+.53*rippled);
-    float3 refl=reflectionMap.SampleLevel(clampSampler,uv+delta,0).rgb;
-    float3 b=reflectionMap.SampleLevel(clampSampler,uv+delta*.81,0).rgb;
+    float3 refl=mirrored(uv+delta,false);
+    float3 b=mirrored(uv+delta*.81,false);
     refl=toDisplay(lerp(refl,b,.34));
     float shade=visibility(p,N);
     float crest=smoothstep(.59,.91,.43*waves.y+.57*swell.w);

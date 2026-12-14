@@ -194,6 +194,26 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     lastEye=v.eye;historyRound=v.match.round;++frameNumber;
     animate(frame.bones,bind,v,footing);
     frame.kestrel=kestrelExpression(v,footing,frame);
+    // Anchor soft ground shadows to the same skinned toes as the visible
+    // models. A lifted foot loses its contact independently of its partner.
+    for(int local=0;local<2;++local) {
+        const auto& p=v.match.players[local?v.seat:1-v.seat];
+        const bool shown=local?v.body:v.showRemote&&p.active;
+        const auto yaw=local&&!v.observer&&!p.vault?v.yaw:bodyYaw(p);
+        const auto base=local&&!v.observer?
+            v.eye-vec3(0,std::lerp(eyeStanding,eyeLow,v.localLow),0):xyz(bodyOrigin(p));
+        const auto model=glm::rotate(moveTo(base),-yaw,vec3(0,1,0));
+        const bool alien=p.role==Role::Alien;
+        frame.footAxis[2*local]=std::cos(yaw);
+        frame.footAxis[2*local+1]=std::sin(yaw);
+        for(int s=0;s<2;++s) {
+            const int joint=s?20:16;
+            auto rest=vec4(bind[int(p.role)][joint].x,0,alien?-.112f:-.036f,1);
+            auto foot=model*frame.bones[local*jointCount+joint]*rest;
+            foot.w=shown?(alien?.133f:.086f):0.f;
+            frame.soles[2*local+s]=foot;
+        }
+    }
     std::memcpy(slot.constants.host,&frame,sizeof frame);
     const auto& overlay=ui.draw(v,size.width,size.height);
     if(overlay.size()>maxUiVertices) throw std::runtime_error("Overlay vertex budget exceeded");
@@ -218,10 +238,12 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     auto push=[&](const DrawData& d){
         vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(d),&d);
     };
-    auto geometry=[&](Pipeline pass,bool nearTile=false){
+    const auto upper=frame.viewProj*glm::scale(moveTo({0,2*frame.beacon.y,0}),vec3(1,-1,1));
+    auto geometry=[&](Pipeline pass,bool nearTile=false,bool deck=false){
         pipeline(pass);
-        const float mirror=nearTile?2.f:pass==Reflected?1.f:0.f;
-        const auto& matrix=nearTile?frame.closeSun:pass==Sun?frame.sunProj:pass==Reflected?frame.mirrorProj:frame.viewProj;
+        const float mirror=nearTile?2.f:deck?3.f:pass==Reflected?1.f:0.f;
+        const auto& matrix=nearTile?frame.closeSun:pass==Sun?frame.sunProj:
+                           deck?upper:pass==Reflected?frame.mirrorProj:frame.viewProj;
         const Frustum frustum(matrix);
         std::uint32_t submitted=0;
         const auto issue=[&](Draw range){
@@ -270,7 +292,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             if(pass!=Reflected || frustum.sees(feet+vec3(0,1,0),vec3(1.01f,1.14f,1.01f)))
                 draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,v.observer?-2.f:-1.f,v.localStride);
         }
-        if(pass!=Sun)pipeline(Scenery);
+        if(pass!=Sun)pipeline(pass==Reflected?MirrorScenery:Scenery);
         for(std::size_t i=0;i<v.match.pickupOwner.size();i++){
             if(v.match.pickupOwner[i]>=0) continue;
             auto p=xyz(pickups[i]);
@@ -300,12 +322,12 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         if(pass==Sun&&!nearTile) {
             for(const auto& part:windCasters)issue(part);
         } else {
-            visibility.collect(visible,frustum,v.eye,pass==Reflected?frame.screen.w:-1e9f);
+            visibility.collect(visible,frustum,v.eye,deck?frame.beacon.y:pass==Reflected?frame.screen.w:-1e9f);
             for(auto k:visible)issue(visibility.chunks[k].indices);
         }
         if(report) {
             auto& samples=report->triangles[pass==Sun?0:pass==Reflected?1:2];
-            if(nearTile)samples.back()+=float(submitted);
+            if(nearTile||deck)samples.back()+=float(submitted);
             else samples.push_back(float(submitted));
         }
         if(pass!=Sun) {pipeline(Sky);vkCmdDraw(cmd,3,1,0,0);}
@@ -349,7 +371,16 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     changeImage(cmd,slot.shadow.image,depthAspect,depthTarget,sampleTarget);
     changeImage(cmd,slot.reflection.image,colorAspect,discard,colorTarget);
     beginPass(cmd,slot.mirrorDepth.extent,&slot.mirrorDepth,slot.reflection.view);
+    const float width=float(slot.reflection.extent.width),height=float(slot.reflection.extent.height/3);
+    const VkViewport tide{0,0,width,2*height,0,1};
+    vkCmdSetViewport(cmd,0,1,&tide);
     geometry(Reflected);
+    const float deck=frame.beacon.y;
+    if(v.eye.y>deck && Frustum(frame.viewProj).sees({2,deck,-2},{13.1f,.056f,4.1f})) {
+        const VkViewport landing{0,2*height,width*.5f,height,0,1};
+        vkCmdSetViewport(cmd,0,1,&landing);
+        geometry(Reflected,false,true);
+    }
     vkCmdEndRendering(cmd);
     stamp(2);
     changeImage(cmd,slot.reflection.image,colorAspect,colorTarget,sampleTarget);

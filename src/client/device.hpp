@@ -34,13 +34,15 @@ struct alignas(16) FrameData {
     glm::mat4 viewProj,mirrorProj,sunProj,closeSun,invViewProj,previousViewProj;
     glm::vec4 temporal;
     glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,localPosition,interaction,beacon,echoA,echoB,kestrel,departure,lens,grip;
+    std::array<glm::vec4,4> soles;
+    glm::vec4 footAxis;
     std::array<glm::mat4,3*jointCount> bones;
 };
 struct alignas(16) DrawData {
     glm::mat4 model{1};
     glm::vec4 animation{};
 };
-static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==688+192*jointCount);
+static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==768+192*jointCount);
 struct FrameSlot {
     VkCommandPool pool{};
     VkCommandBuffer cmd{};
@@ -55,7 +57,7 @@ struct FrameSlot {
 struct PresentImage : Image {
     VkSemaphore ready{};
 };
-enum Pipeline { Terrain, Reflected, Scenery, Sun, Sky, Water, Rain, Temporal, Resolve, Hud, PipelineCount };
+enum Pipeline { Terrain, Reflected, Scenery, MirrorScenery, Sun, Sky, Water, Rain, Temporal, Resolve, Hud, PipelineCount };
 
 struct Renderer::Impl {
     static constexpr VkFormat hdrFormat=VK_FORMAT_R16G16B16A16_SFLOAT;

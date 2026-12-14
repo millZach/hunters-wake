@@ -176,7 +176,9 @@ bool Renderer::Impl::rebuild() {
             static_cast<Image&>(target)=image(size,format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         std::cout<<"Offscreen "<<size.width<<" x "<<size.height<<std::endl;
     }
-    const VkExtent2D half{(size.width+1)/2,(size.height+1)/2};
+    // The upper two thirds hold the water/quay reflection at half size.
+    // A quarter-size deck view uses the lower left. Align to whole texels.
+    const VkExtent2D mirror{2*((size.width+3)/4),3*((size.height+3)/4)};
     for(auto& slot:slots) {
         constexpr auto readable=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
         constexpr auto snapshot=VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -184,8 +186,8 @@ bool Renderer::Impl::rebuild() {
         slot.bedDepth=image(size,depthFormat,snapshot);
         slot.depth=image(size,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|readable);
         slot.sceneColor=image(size,hdrFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|readable);
-        slot.reflection=image(half,hdrFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
-        slot.mirrorDepth=image(half,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+        slot.reflection=image(mirror,hdrFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        slot.mirrorDepth=image(mirror,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
         slot.history=image(size,hdrFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
     }
     for(auto& slot:slots)writeDescriptors(slot);

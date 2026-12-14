@@ -175,7 +175,9 @@ Surface transformSurface(InVertex v,bool hunter) {
         p+=age*age*(float3(0,.31,0)+away*(.11+.059*sin(p.y*53.)));
     }
     o.pos=mul(item.model,float4(p,1)).xyz;
-    o.h=mul(item.animation.x>.5 ? f.mirrorProj:f.viewProj,float4(o.pos,1));
+    float3 projected=o.pos;
+    if(item.animation.x>2.5)projected.y=2.*f.beacon.y-o.pos.y;
+    o.h=mul(item.animation.x==1. ? f.mirrorProj:f.viewProj,float4(projected,1));
     o.normal=normalize(mul((float3x3)item.model,n));
     o.color=float3((v.rgb>>16)&255,(v.rgb>>8)&255,v.rgb&255)/255.;
     o.openness=(v.rgb>>24)/255.;
@@ -401,12 +403,26 @@ float3 roomGlass(float3 p,float3 n,float3 v,float3 reflected,float3 tint,float s
     window+=.092*smoothstep(.74,.89,drops.z)*smoothstep(.41,.79,runoff)*(1.-smoothstep(7.,23.,depth));
     return window;
 }
+float mirrorPlane() {return item.animation.x>2.5?f.beacon.y:f.screen.w;}
+float footShade(float3 p,float4 foot,float2 axis) {
+    if(foot.w==0)return 1.;
+    float3 d=p-foot.xyz;
+    float h=abs(d.y);
+    float2 off=float2(dot(d.xz,axis),dot(d.xz,float2(-axis.y,axis.x)));
+    float2 radius=float2(foot.w,.162+foot.w*.26);
+    float2 q=off/(radius+.74*h);
+    float2 blur=off/(radius*1.91+h);
+    float contact=.73*exp2(-dot(q,q)*1.54-30.*h);
+    float ambient=.32*exp2(-dot(blur,blur)-7.2*h);
+    return (1.-contact)*(1.-ambient);
+}
+
 // Specialise at compile time. Scenery and floating equipment never need
 // skin, lashes, muscle response or the hunters' contact effects.
 float3 illuminate(Surface i, bool mirror, bool hunter) {
     float3 p=i.pos;
     float3 eye=f.eyeTime.xyz;
-    if(mirror) eye.y=2*f.screen.w-eye.y;
+    if(mirror) eye.y=2*mirrorPlane()-eye.y;
     float3 view=normalize(eye-p);
     float depth=length(eye-p);
     if(!hunter && (i.kind==44||i.kind==45)) {
@@ -459,9 +475,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     float dark=indoor(p);
     float shadow=visibility(p,n);
     float ripple=0;
-    if(up>.92 && p.y<.05 && i.kind==0) {
+    if(up>.92 && (p.y<.05||abs(p.y-f.beacon.y)<.021) && i.kind==0) {
         float wet=bandNoise(p.xz*.69+.35*rock.xy)+.092*flake.y+.032*fine.x;
-        ripple=.08+.92*smoothstep(.50,.66,wet);
+        ripple=.19+.81*smoothstep(.475,.677,wet);
     }
     float rain=(1.-dark)*(.18+.48*up);
     float soaked=max(max(rain,ripple),1.-smoothstep(.02,.56,p.y-f.screen.z+.13*patch));
@@ -1230,34 +1246,50 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     float wet=saturate(up*.83+.035);
     if(i.kind==10)surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);
     if(i.kind==39)surf=roomGlass(p,n,view,R,i.color,large,depth);
-    if(up>.92 && p.y<.04 && i.kind==0) {
-        float2 dx=abs(p.xz-f.contact.xz);
-        surfaceAO=1-.73*exp(-dot(dx,dx)*2.7)*f.contact.w*exp(-abs(f.contact.y-p.y));
-        surfaceAO*=coverShade(p,f.coverA)*coverShade(p,f.coverB);
-        float2 tunnel=float2(min(abs(p.x-4.79),abs(p.x-10.22)),max(abs(p.z+2)-4.22,0));
-        surfaceAO*=1-.5*exp(-1.7*length(tunnel));
-        float stepBase=length(float2(max(abs(p.x-1.8)-1.88,0),abs(abs(p.z+2)-12.)));
-        surfaceAO*=1-.42*exp(-stepBase*3);
-        if(!mirror && f.screen.z<p.y+.009) {
+    // Receiver metalwork and the strip lights sit slightly proud of the slab.
+    bool receiver=!hunter&&abs(p.y-f.beacon.y)<.036&&length(p.xz-f.beacon.xz)<2.5;
+    bool concrete=i.kind==0&&(abs(p.y)<.021||abs(p.y-f.beacon.y)<.021);
+    if(up>.93&&(receiver||concrete)) {
+        bool upper=p.y>2.;
+        if(!upper) {
+            surfaceAO*=coverShade(p,f.coverA)*coverShade(p,f.coverB);
+            float2 tunnel=float2(min(abs(p.x-4.79),abs(p.x-10.22)),max(abs(p.z+2)-4.22,0));
+            surfaceAO*=1-.5*exp(-1.7*length(tunnel));
+            float stepBase=length(float2(max(abs(p.x-1.8)-1.88,0),abs(abs(p.z+2)-12.)));
+            surfaceAO*=1-.42*exp(-stepBase*3);
+        }
+        if(!mirror && (upper?f.eyeTime.y>f.beacon.y:f.screen.z<p.y+.009)) {
             float2 uv=i.h.xy/f.screen.xy;
             float2 cell=p.xz*2.65;
             float4 seed=grain4(floor(cell));
             float2 d=frac(cell)-lerp(.29,.71,seed.xy);
             float age=frac(f.eyeTime.w*1.46+seed.z);
             float impact=(1.-age)*exp(-abs(length(d)-.29*age)*101);
-            float2 delta=(flake.rg-.5)*.009+(fine.rb-.5)*.004+impact*d*.17;
-            float3 ref=toDisplay(reflectionMap.SampleLevel(clampSampler,uv+delta,0).rgb);
-            surf=lerp(surf,ref*.94,saturate(ripple*(.39+.66*fr)));
-            surf+=.22*impact*ripple;
+            float2 delta=(flake.rg-.5)*.006+(fine.rb-.5)*.0028+impact*d*.14;
+            float3 ref=toDisplay(mirrored(uv+delta,upper));
+            // A broken film reflects a little sky even off the puddles.
+            float coat=lerp(.079,.396,ripple)+(.17+.39*ripple)*fr;
+            if(!concrete)coat=(.229+.418*fr)*(1.-emissive);
+            surf=lerp(surf,ref*.953,saturate(coat));
+            surf+=.19*impact*ripple;
         }
     }
-    if(i.kind==0&&up>.93&&(abs(p.y)<.021||abs(p.y-3.60)<.021)) {
+    if(up>.93&&concrete) {
         // Concrete layers 0 and 1 carry the ground contacts generated by
         // the material cooker. Include them on both sides of the mirror.
         bool deck=p.y>2.;
         float2 uv=deck?(p.xz+float2(12,7))/float2(28,10):(p.xz+float2(16,25))/float2(38,46);
         float mask=reliefMap.SampleLevel(clampSampler,float3(uv,deck?1.:0.),0).a;
         surfaceAO*=lerp(1.,mask,.79);
+    }
+    if(!hunter&&!mirror&&up>.56) {
+        // Keep the feet grounded over the receiver, stair treads and cargo.
+        float3 d0=abs(p-f.soles[0].xyz),d1=abs(p-f.soles[1].xyz);
+        float3 d2=abs(p-f.soles[2].xyz),d3=abs(p-f.soles[3].xyz);
+        [branch]if(min(dot(d0,d0),dot(d1,d1))<1.69)
+            surfaceAO*=footShade(p,f.soles[0],f.footAxis.xy)*footShade(p,f.soles[1],f.footAxis.xy);
+        [branch]if(min(dot(d2,d2),dot(d3,d3))<1.69)
+            surfaceAO*=footShade(p,f.soles[2],f.footAxis.zw)*footShade(p,f.soles[3],f.footAxis.zw);
     }
     surf*=surfaceAO;
     float3 lampColor=i.kind==0||i.kind>=47?(.041+c)*(1.18+.57*saturate(N.z*n.z)): .46+c;
@@ -1349,13 +1381,15 @@ float4 scenePS(Surface i):SV_Target {
     return float4(toLinear(sceneTint(illuminate(i,false,true),i.h.xy/f.screen.xy)),skin);
 }
 float4 mirrorPS(Surface i):SV_Target {
-    clip(i.pos.y-f.screen.w-.012);
+    clip(i.pos.y-mirrorPlane()-.012);
     return float4(toLinear(illuminate(i,true,true)),1);
 }
+// This entry has no sampled reflection binding while the atlas is writable.
+float4 mirrorSceneryPS(Surface i):SV_Target {
+    clip(i.pos.y-mirrorPlane()-.012);
+    return float4(toLinear(illuminate(i,true,false)),1);
+}
 float4 sceneryPS(Surface i):SV_Target {
-    bool mirror=item.animation.x>.5;
-    if(mirror)clip(i.pos.y-f.screen.w-.012);
-    float3 light=illuminate(i,mirror,false);
-    if(!mirror)light=sceneTint(light,i.h.xy/f.screen.xy);
-    return float4(toLinear(light),1.);
+    float3 light=illuminate(i,false,false);
+    return float4(toLinear(sceneTint(light,i.h.xy/f.screen.xy)),1.);
 }
