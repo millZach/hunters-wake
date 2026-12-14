@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x04575455; // UTW, revision 4
+constexpr std::uint32_t protocol = 0x06575455; // UTW, revision 6
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,4> pulse{Jump,Interact,Shelter,Ready};
@@ -83,7 +83,7 @@ inline Writer encode(const CommandBatch& batch) {
     for(unsigned i=0;i<batch.count;++i) {
         const auto& in=batch.data[i].input;
         w.scalar(in.seq);w.scalar(in.forward);w.scalar(in.strafe);
-        w.scalar(in.yaw);w.scalar(in.pitch);w.scalar<std::uint16_t>(in.buttons&held);
+        w.scalar(in.yaw);w.scalar(in.pitch);w.scalar<std::uint16_t>(in.buttons&held);w.scalar(in.viewTick);
         for(auto n:batch.data[i].presses)w.scalar(n);
     }
     return w;
@@ -96,7 +96,7 @@ inline bool decode(Reader r,CommandBatch& batch) {
         auto& command=batch.data[i];
         auto& in=command.input;
         in.seq=r.scalar<std::uint32_t>();in.forward=r.scalar<float>();in.strafe=r.scalar<float>();
-        in.yaw=r.scalar<float>();in.pitch=r.scalar<float>();in.buttons=r.scalar<std::uint16_t>();
+        in.yaw=r.scalar<float>();in.pitch=r.scalar<float>();in.buttons=r.scalar<std::uint16_t>();in.viewTick=r.scalar<std::uint32_t>();
         for(auto& n:command.presses)n=r.scalar<std::uint32_t>();
         if(!r.ok || in.buttons&~held || std::abs(in.yaw)>1e6f || std::abs(in.pitch)>1.6f ||
             std::abs(in.forward)>1.001f || std::abs(in.strafe)>1.001f ||
@@ -115,6 +115,8 @@ inline Writer encode(const Match& m, int seat) {
         w.vec(p.feet); w.vec(p.velocity); w.vec(p.shelter);
         w.scalar(p.yaw); w.scalar(p.pitch); w.scalar(p.focus);
         w.scalar(p.pulse); w.scalar(p.grace); w.scalar(p.jumpWindow); w.scalar(p.groundWindow);
+        w.scalar(p.vault);w.scalar(p.burst);w.scalar<std::uint8_t>(p.sideHeld);
+        if(p.vault){w.vec(p.vaultFrom);w.vec(p.vaultTo);}
         w.scalar(p.ack); w.scalar(p.role); w.scalar(p.escape); w.scalar<std::uint8_t>(p.aiming);
         w.scalar<std::uint8_t>(int(p.active) | p.grounded<<1 | p.crouched<<2 | p.carrying<<3 |
                                p.deployed<<4 | p.splashing<<5 | p.ready<<6 | p.recalled<<7);
@@ -140,6 +142,12 @@ inline bool decode(Reader r, Snapshot& out) {
         p.pulse = r.scalar<std::uint16_t>(); p.grace = r.scalar<std::uint8_t>();
         p.jumpWindow = r.scalar<std::uint8_t>(); p.groundWindow = r.scalar<std::uint8_t>();
         if (p.pulse>veilCycle || p.grace>focusGrace || p.jumpWindow>7 || p.groundWindow>5) return false;
+        p.vault=r.scalar<std::uint8_t>();p.burst=r.scalar<std::uint16_t>();
+        auto heldSide=r.scalar<std::uint8_t>();
+        if(p.vault>=vaultTicks || p.burst>sidestepCycle || heldSide>1)return false;
+        p.sideHeld=heldSide!=0;
+        if(p.vault){p.vaultFrom=r.vec();p.vaultTo=r.vec();}
+        else p.vaultFrom=p.vaultTo={};
         p.ack = r.scalar<std::uint32_t>(); p.role = r.scalar<Role>();
         p.escape = r.scalar<std::uint8_t>();
         const auto aiming=r.scalar<std::uint8_t>();

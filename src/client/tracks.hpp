@@ -62,6 +62,11 @@ inline constexpr Key finish[]={
     {0,1,0,0},{.083f,.99f,.64f,.35f},{.172f,.962f,1,1},
     {.34f,.643f,.516f,.87f},{.573f,.127f,.157f,.33f},
     {.822f,0,.229f,.116f},{1,0,.16f,.084f}};
+// Grip the cargo, tuck the leading knee and recover upright on top.
+inline constexpr Key vault[]={
+    {0,0,0,0},{.074f,.69f,.27f,.031f},{.14f,1,.38f,.055f},
+    {.361f,1,.679f,.32f},{.549f,1,.955f,.95f},{.642f,.83f,1,1},
+    {.78f,.0f,.68f,.741f},{.919f,0,.31f,.27f},{1,0,0,0}};
 // Mantle clears both arms to cast its veil, then draws the elbows back.
 inline constexpr Key veil[]={
     {0,0,0,0},{.075f,.22f,-.21f,.08f},{.18f,1,.57f,.82f},

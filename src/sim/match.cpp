@@ -46,10 +46,11 @@ bool canPlace(const World& w, const Match& m, int seat, Vec3& position) {
 
 bool sim::focused(const World& w, const Match& m, const Hunter& c, const Hunter& a) {
     const Vec3 from = eyes(c);
-    const float range = flatDistance(from,a.feet);
+    const Vec3 base=bodyOrigin(a);
+    const float range = flatDistance(from,base);
     if (range > focusRange || veiled(a)) return false;
-    Vec3 target = a.feet;
-    target.y += std::clamp(from.y+range*std::tan(c.pitch)-a.feet.y,.35f,height(a)-.05f);
+    Vec3 target = base;
+    target.y += std::clamp(from.y+range*std::tan(c.pitch)-base.y,.35f,height(a)-.05f);
     const float dx = target.x-from.x, dy = target.y-from.y, dz = target.z-from.z;
     const float dot = (dx*std::sin(c.yaw)-dz*std::cos(c.yaw))*std::cos(c.pitch) +
                       dy*std::sin(c.pitch);
@@ -116,6 +117,7 @@ void tag(Match& m,int winner) {
     }
     // A shelter is a one-use anchor. Its own volume has already passed the
     // placement, support and overlap tests. Consume it before returning there.
+    m.trail={};m.sightAge=0;
     victim.deployed=false;
     victim.recalled=true;
     victim.feet=victim.shelter;
@@ -123,7 +125,8 @@ void tag(Match& m,int winner) {
     victim.grounded=true;
     victim.splashing=false;
     victim.escape=escapeWindow;
-    victim.jumpWindow=victim.groundWindow=0;
+    victim.jumpWindow=victim.groundWindow=victim.vault=0;
+    victim.vaultFrom=victim.vaultTo={};victim.burst=0;
     for(auto& p:m.players) {p.focus=0;p.grace=0;}
 }
 void reset(const World& w, Match& m, bool rematch) {
@@ -145,14 +148,36 @@ void reset(const World& w, Match& m, bool rematch) {
 }
 } // namespace
 
+// Test a single historical pose, with the local hunter at the predicted
+// location. Present cover, range, recall and veil always take precedence.
+static bool tracking(const World& w,Match& m,const Hunter& c,const Hunter& a,const Input& input) {
+    if(a.escape||c.escape||veiled(a)||!c.aiming||!(input.buttons&Focus))return false;
+    const auto age=m.tick-input.viewTick;
+    if(!input.viewTick || !age || age>maxViewAge)return focused(w,m,c,a);
+    const auto& sight=m.trail[input.viewTick%maxViewAge];
+    if(sight.tick!=input.viewTick)return focused(w,m,c,a);
+    if(!sight.visible || flatDistance(c.feet,bodyOrigin(a))>focusRange ||
+       !lineOfSight(w,m,eyes(c),above(bodyOrigin(a),height(a)*.68f)))return false;
+    Hunter target=a;
+    target.feet=sight.base;target.vault=0;target.crouched=sight.low;
+    m.sightAge=std::uint8_t(age);
+    return focused(w,m,c,target);
+}
+
 bool contactEligible(const World& w,const Match& m,const Hunter& a,const Hunter& c) {
-    return m.phase==Phase::Hunt && !a.escape && !c.escape && !recovering(a) &&
-           flatDistance(c.feet,a.feet)<=1.05f && a.feet.y<c.feet.y+height(c) &&
-           c.feet.y<a.feet.y+height(a) &&
-           lineOfSight(w,m,above(c.feet,.5f*height(c)),above(a.feet,.5f*height(a)));
+    const auto center=bodyOrigin(c);
+    return m.phase==Phase::Hunt && !a.escape && !c.escape && !recovering(a) && !a.vault &&
+           flatDistance(center,a.feet)<=1.05f && a.feet.y<center.y+height(c) &&
+           center.y<a.feet.y+height(a) &&
+           lineOfSight(w,m,above(center,.5f*height(c)),above(a.feet,.5f*height(a)));
 }
 
 void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
+    m.sightAge=0;
+    if(m.phase==Phase::Hunt) {
+        const auto& mantle=m.players[m.players[0].role==Role::Alien?0:1];
+        m.trail[m.tick%maxViewAge]={bodyOrigin(mantle),m.tick,mantle.crouched,!veiled(mantle)&&!mantle.escape};
+    }
     ++m.tick;
     for (int i = 0; i < 2; ++i) {
         auto& p = m.players[i];
@@ -203,13 +228,13 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
         tag(m,1-cyborg);
         if(m.phase==Phase::Result)return;
     }
-    const bool locked = !a.escape && !c.escape && (inputs[cyborg].buttons & Focus) && focused(w,m,c,a);
+    const bool locked=tracking(w,m,c,a,inputs[cyborg]);
     if (locked) {
         c.focus = std::min(1.f,c.focus+1.f/focusDuration);
         c.grace = focusGrace;
-    } else if (c.grace && (inputs[cyborg].buttons & Focus) && !veiled(a) &&
-               flatDistance(c.feet,a.feet) <= focusRange &&
-               lineOfSight(w,m,eyes(c),above(a.feet,height(a)*.68f))) {
+    } else if (c.aiming && c.grace && (inputs[cyborg].buttons & Focus) && !veiled(a) &&
+               flatDistance(c.feet,bodyOrigin(a)) <= focusRange &&
+               lineOfSight(w,m,eyes(c),above(bodyOrigin(a),height(a)*.68f))) {
         // A few frames of aim jitter do not cost an entire track. Hard cover,
         // dropping the input and a mantle pulse still sever it immediately.
         --c.grace;

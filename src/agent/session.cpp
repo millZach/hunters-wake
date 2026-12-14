@@ -80,14 +80,17 @@ Controls controls(const Json& s,const Hunter& p) {
     return c;
 }
 Input recorded(const Json& row) {
-    if(!row.is_array() || row.size()!=5)throw std::invalid_argument("Expected five fields per recorded seat");
+    if(!row.is_array() || (row.size()!=5 && row.size()!=6))
+        throw std::invalid_argument("Expected five fields and an optional view tick per recorded seat");
+    if(row.size()==6 && (!row[5].is_number_integer() || row[5]<0 || row[5]>4294967295ull))
+        throw std::invalid_argument("Invalid recorded view tick");
     for(int i=0;i<4;++i)
         if(!row[i].is_number() || !std::isfinite(row[i].get<float>()) || std::abs(row[i].get<float>())>1e6f)
             throw std::invalid_argument("Invalid recorded axis");
     if(!row[4].is_number_integer() || row[4]<0 || row[4]>127)
         throw std::invalid_argument("Invalid recorded button mask");
     return {0,row[0].get<float>(),row[1].get<float>(),row[2].get<float>(),row[3].get<float>(),
-            row[4].get<std::uint16_t>()};
+            row[4].get<std::uint16_t>(),row.size()==6?row[5].get<std::uint32_t>():0u};
 }
 Json snapshot(const World& w, const Match& m) {
     Json players=Json::array(),pickups=Json::array();
@@ -95,9 +98,11 @@ Json snapshot(const World& w, const Match& m) {
         const auto& p=m.players[i];
         Vec3 prospective{};
         const auto canBuild=canPlace(w,m,i,prospective);
-        Vec3 view=p.feet;view.y+=p.crouched?eyeLow:eyeStanding;
-        Vec3 target=m.players[1-i].feet;target.y+=m.players[1-i].crouched?eyeLow:eyeStanding;
+        Vec3 view=bodyOrigin(p);view.y+=p.crouched?eyeLow:eyeStanding;
+        Vec3 target=bodyOrigin(m.players[1-i]);target.y+=m.players[1-i].crouched?eyeLow:eyeStanding;
         Json near=Json::array();
+        Vec3 ledge{};
+        const bool canClimb=vaultTarget(w,m,i,p,ledge);
         const int pickup=nearbyPickup(w,m,i);
         if(pickup>=0)near.push_back(pickup);
         players.push_back({{"seat",i},{"role",p.role==Role::Cyborg?"cyborg":"alien"},
@@ -108,8 +113,11 @@ Json snapshot(const World& w, const Match& m) {
             {"splashing",p.splashing},{"focus",p.focus},{"focus_grace",p.grace},{"aiming",p.aiming},
             {"veil_ticks",std::max(0,int(p.pulse)-veilCycle+veilDuration)},
             {"recovery_ticks",std::max(0,int(p.pulse)-veilCycle+veilDuration+veilRecovery)},
+            {"vault_ticks",p.vault},{"vault_start",p.vault?vec(p.vaultFrom):Json(nullptr)},
+            {"landing",p.vault?vec(p.vaultTo):canClimb?vec(ledge):Json(nullptr)},{"can_vault",canClimb},
+            {"sidestep_cooldown",p.burst},{"sidestepping",sidestepping(p)},{"side_held",p.sideHeld},
             {"pulse_cooldown",p.pulse},{"recalled",p.recalled},{"escape_ticks",p.escape},
-            {"can_tag",p.role==Role::Alien && m.phase==Phase::Hunt && !recovering(p) &&
+            {"can_tag",p.role==Role::Alien && m.phase==Phase::Hunt && !recovering(p) && !p.vault &&
                 !p.escape && !m.players[1-i].escape},{"ready",p.ready},{"nearby",near},
             {"sees_other_eye",lineOfSight(w,m,view,target)}});
     }
@@ -122,6 +130,7 @@ Json snapshot(const World& w, const Match& m) {
     result["digest"]=hexId(h);
     // Derived event clock, intentionally outside the replay hash.
     result["hunt_elapsed"]=m.huntElapsed;
+    result["focus_view_age"]=m.sightAge;
     return result;
 }
 Json level(const World& w) {
@@ -143,9 +152,13 @@ Json info(){
             {"alien","Contact wins. Focus starts a speed and evasion pulse that temporarily disables contact."},
             {"shelter","One recall to the shelter on first tag. Neither hunter can score during escape."},
             {"ready","With both shelters built, both players can ready to open early. Ready at result swaps roles."},
-            {"escape_ticks",escapeWindow},{"focus_range_m",focusRange},{"focus_ticks",focusDuration},{"jitter_grace_ticks",focusGrace},
+            {"vault","Jump while moving forward into low cargo. The landing must be clear."},
+            {"vault_ticks",vaultTicks},{"sidestep_ticks",sidestepTicks},{"sidestep_cycle",sidestepCycle},
+            {"sidestep","With Kestrel, sprint sideways without focus, then release to rearm."},
+            {"escape_ticks",escapeWindow},{"focus_range_m",focusRange},{"focus_ticks",focusDuration},{"max_view_age",maxViewAge},{"jitter_grace_ticks",focusGrace},
             {"pulse_ticks",veilDuration},{"recovery_ticks",veilRecovery},{"cooldown_ticks",veilCycle}}},
         {"practice",{{"tactics",tactics},{"levels",levels},
+            {"delay_ticks","0 = current. 1..24 = both pilots see that many ticks ago, sampled at 30 Hz. No packet loss."},
             {"example",{{"op","reset"},{"seed",32},{"swapped",true},{"tactics",{"flank","ambush"}},
                         {"levels",{"standard","veteran"}}}}}},
         {"frames","Raw authoritative inputs from --record. Preserve the map ID, start tick and digest assertions."},
@@ -165,8 +178,11 @@ std::string encodeRecording(const World& w,const Match& end,const std::vector<Fr
     Json frames=Json::array();
     for(const auto& frame:inputs) {
         Json pair=Json::array();
-        for(const auto& u:frame)
-            pair.push_back(Json::array({u.forward,u.strafe,u.yaw,u.pitch,u.buttons}));
+        for(const auto& u:frame) {
+            auto row=Json::array({u.forward,u.strafe,u.yaw,u.pitch,u.buttons});
+            if(u.viewTick)row.push_back(u.viewTick);
+            pair.push_back(std::move(row));
+        }
         frames.push_back(std::move(pair));
     }
     std::string out;
@@ -178,7 +194,7 @@ std::string encodeRecording(const World& w,const Match& end,const std::vector<Fr
 }
 Session::Session(const World& w):world(w){reset();}
 void Session::reset(std::uint32_t variation){
-    seed=variation;
+    seed=variation;history.clear();cursor=available=0;
     for(auto& bot:pilots)bot.reset(seed);
     state=newMatch(world);state.players[0].active=state.players[1].active=true;
     state.phase=Phase::Prepare;state.remaining=prepTicks;
@@ -217,17 +233,34 @@ std::string Session::execute(std::string_view line) {
         Json events=Json::array();
         for(int t=0;t<int(count) && !(until && m.phase==Phase::Result);t++){
             std::array<Input,2> commands;
+            // Only the pilot's information is old. Movement and interaction
+            // still resolve against the current, authoritative simulation.
+            const Match* seen=&m;
+            if(!history.empty()) {
+                history[cursor]=m;
+                const std::size_t lag=history.size()-2;
+                const std::size_t age=std::min(available,lag+((m.tick-lag)&1u));
+                seen=&history[(cursor+history.size()-age)%history.size()];
+                cursor=(cursor+1)%history.size();
+                available=std::min(available+1,history.size()-1);
+            }
             for(int i=0;i<2;i++){
                 auto& u=commands[i];
                 if(replayBlock)u=frames[t][i];
                 else {
-                    u=inputs[i].automatic?pilots[i].sample(world,m,i):inputs[i].input;
+                    if(!inputs[i].automatic)u=inputs[i].input;
+                    else if(history.empty())u=pilots[i].sample(world,m,i);
+                    else {
+                        u=pilots[i].samplePredicted(world,*seen,i,m.players[i]);
+                        u.viewTick=seen->tick;
+                    }
                     if(t&&!inputs[i].automatic)u.buttons&=~(Interact|Shelter|Jump|Ready);
                 }
                 u.seq=m.tick+1;
             }
             const auto old=m;
             step(world,m,commands);
+            if(old.round!=m.round)available=0;
             if(onTick)onTick(m);
             // A successful tag clears both focus meters on recall. Report
             // its cause once, before the return, never as a broken track.
@@ -248,6 +281,10 @@ std::string Session::execute(std::string_view line) {
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","ready"}});
                 if(!old.players[i].recalled&&m.players[i].recalled)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","recall"},{"feet",vec(m.players[i].feet)}});
+                if(!old.players[i].vault && m.players[i].vault)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","vault"},{"landing",vec(m.players[i].vaultTo)}});
+                if(!sidestepping(old.players[i])&&sidestepping(m.players[i]))
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","sidestep"}});
                 if(!veiled(old.players[i])&&veiled(m.players[i]))
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","pulse"}});
                 if(old.players[i].focus==0 && m.players[i].focus>0)
@@ -302,7 +339,10 @@ std::string Session::execute(std::string_view line) {
                 " (expected "+expected.dump()+(j.contains("tolerance")?" +/- "+j.at("tolerance").dump():"")+
                 ", observed "+(exists?snap.at(ptr).dump():"missing")+")");
     } else if(op=="reset"){
-        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels"});
+        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels","delay_ticks"});
+        const auto delay=j.contains("delay_ticks")?j.at("delay_ticks"):Json(0);
+        if(!delay.is_number_integer() || delay<0 || delay>24)
+            throw std::invalid_argument("delay_ticks must be an integer in 0..24");
         std::array<PracticePlan,2> plans;
         for(int seat=0;seat<2;++seat) {
             plans[seat].tactic=Tactic(option(j,"tactics",seat,tactics,0));
@@ -316,6 +356,7 @@ std::string Session::execute(std::string_view line) {
         if(!value.is_number_integer() || value<0 || value>4294967295ull)
             throw std::invalid_argument("seed must be an unsigned 32-bit integer");
         reset(value.get<std::uint32_t>());
+        if(delay!=0)history.resize(2+delay.get<std::size_t>());
         state.tick=origin.get<std::uint32_t>();
         for(int seat=0;seat<2;++seat)pilots[seat].reset(seed,plans[seat]);
         if(swap)std::swap(state.players[0].role,state.players[1].role);

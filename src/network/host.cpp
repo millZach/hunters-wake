@@ -190,7 +190,12 @@ class Server {
     void advance(Time now) {
         std::array<Input,2> in{};
         for (auto& c : clients) {
-            if (c.seat >= 0) in[c.seat] = c.consume(match.players[c.seat],now);
+            if (c.seat < 0) continue;
+            auto& input=in[c.seat];
+            input=c.consume(match.players[c.seat],now);
+            const auto age=match.tick+1-input.viewTick;
+            if(!(input.buttons&Focus) || match.players[c.seat].role!=Role::Cyborg ||
+               !age || age>(c.impaired?maxViewAge:9u))input.viewTick=0;
         }
         if (options.practice && match.players[1].active) in[1] = pilot.sample(world,match,1);
         // Capture only accepted gameplay commands, after network delivery,

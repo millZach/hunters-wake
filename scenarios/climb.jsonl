@@ -1,0 +1,10 @@
+{"op":"reset"}
+{"op":"step","ticks":93,"p0":{"yaw":-25.5,"pitch":-13,"forward":1,"buttons":["sprint"]}}
+{"op":"expect","path":"/players/0/can_vault","equals":true}
+{"op":"step","p0":{"yaw":-25.5,"pitch":-13,"forward":1,"buttons":["jump"]}}
+{"op":"expect","path":"/players/0/vault_ticks","equals":39}
+{"op":"step","ticks":39,"p0":{"yaw":-25.5,"pitch":-21}}
+{"op":"expect","path":"/players/0/vault_ticks","equals":0}
+{"op":"expect","path":"/players/0/grounded","equals":true}
+{"op":"expect","path":"/players/0/feet/1","equals":1.47,"tolerance":0.001}
+{"op":"step","ticks":24,"p0":{"yaw":-25.5,"pitch":-16}}

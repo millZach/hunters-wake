@@ -794,7 +794,7 @@ float3 illuminate(Surface i, bool mirror) {
     return fogAt(p,surf,depth);
 }
 float4 scenePS(Surface i):SV_Target {
-    if(item.animation.z<0 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
+    if(item.animation.z<0 && item.animation.z>-1.5 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
     return float4(toLinear(sceneTint(illuminate(i,false),i.h.xy/f.screen.xy)),1);
 }
 float4 mirrorPS(Surface i):SV_Target {

@@ -34,7 +34,7 @@ struct Options {
     std::vector<std::wstring> studies;
     std::vector<std::uint32_t> ticks;
     int fromTick{},pad{-2};
-    std::wstring shot,side;
+    std::wstring shot,side,camera=L"first";
     int width=1440,height=810,fps=120,frames{},seat{};
     bool motion{},probe{},metrics{},temporal=true,vsync=true,hidden{},join{},hud{},silent{},pilot{},stats{},help{};
     Options(int argc,wchar_t** argv) {
@@ -85,6 +85,7 @@ struct Options {
             else if(a==L"--side")side=value();
             else if(a==L"--hud")hud=true;
             else if(a==L"--stats")stats=true;
+            else if(a==L"--camera")camera=value();
             else if(a==L"--motion")motion=true;
             else if(a==L"--probe")probe=true;
             else if(a==L"--metrics")metrics=true;
@@ -97,6 +98,9 @@ struct Options {
             else if(a==L"--help"||a==L"-h")help=true;
             else throw std::runtime_error("Unknown option. Run HuntersWake --help.");
         }
+        if(camera!=L"first" && (replay.empty() || hud || !listen.empty() ||
+           (camera!=L"front"&&camera!=L"rear"&&camera!=L"left"&&camera!=L"right")))
+            throw std::runtime_error("Use --camera first|front|rear|left|right with a replay without HUD");
         if(motion) {
             if(!frames||frames>36000||!fromTick||replay.empty()||!listen.empty()||
                !ticks.empty()||!gallery.empty()||!shot.empty()||probe||join)
@@ -226,6 +230,36 @@ View stationStudy(const World& w,std::wstring_view name) {
     }
     return v;
 }
+// Offline only. Look at the selected player from a fixed relative bearing.
+// Shorten the arm against world geometry before each rendering pass.
+void orbit(View& v,const World& w,std::wstring_view camera) {
+    if(camera==L"first")return;
+    const auto& p=v.match.players[v.seat];
+    constexpr float pi=3.14159265f;
+    const float heading=p.yaw+(camera==L"rear"?0.f:camera==L"front"?pi:
+                              camera==L"left"?pi*.5f:-pi*.5f);
+    const glm::vec3 target=xyz(bodyOrigin(p))+glm::vec3(0,.96f-.327f*v.localLow,0);
+    const glm::vec3 behind(-std::sin(heading),.219f,std::cos(heading));
+    auto asVec=[](glm::vec3 p){return Vec3{p.x,p.y,p.z};};
+    float range=3.37f;
+    // A highly foreshortened camera is less useful than a small rise.
+    for(float height:{0.f,.53f,1.12f,1.90f}) {
+        for(float r=3.37f;r>range-.01f;r-=.13f) {
+            auto eye=target+behind*r+glm::vec3(0,height,0);
+            if(lineOfSight(w,v.match,asVec(target),asVec(eye))) {
+                v.eye=eye;v.yaw=heading;
+                v.pitch=-std::atan2(eye.y-target.y,r);
+                v.fov=std::clamp(228.f/(r+1.02f),43.f,86.f);
+                v.observer=true;v.hud=false;
+                return;
+            }
+        }
+        range=1.43f;
+    }
+    // Cornered players may have no clear view along the chosen direction.
+    v.eye=target+glm::vec3(0,1.93f,0)+behind*.24f;
+    v.yaw=heading;v.pitch=-1.45f;v.fov=80.f;v.observer=true;v.hud=false;
+}
 // A replay owns one simulation. Accumulate poses over its ticks, retaining
 // only the requested moments. A missing tick fails before any PNG is written.
 std::vector<View> replayViews(const World& w,const Options& opt) {
@@ -239,7 +273,7 @@ std::vector<View> replayViews(const World& w,const Options& opt) {
         v.seconds=m.tick*dt;
         const auto& me=m.players[v.seat];
         const auto& other=m.players[1-v.seat];
-        v.eye=xyz(me.feet)+glm::vec3(0,glm::mix(eyeStanding,eyeLow,v.localLow),0);
+        v.eye=xyz(bodyOrigin(me))+glm::vec3(0,glm::mix(eyeStanding,eyeLow,v.localLow),0);
         v.yaw=me.yaw;v.pitch=me.pitch;
         v.hunt=(m.phase==Phase::Hunt||m.phase==Phase::Result)?1.f:0.f;
         v.remoteSpeed=std::min(1.f,std::hypot(other.velocity.x,other.velocity.z)*.25f);
@@ -247,6 +281,7 @@ std::vector<View> replayViews(const World& w,const Options& opt) {
         v.placeable=canPlace(w,m,v.seat,position);
         v.nearby=nearbyPickup(w,m,v.seat)>=0;
         views.push_back(v);
+        orbit(views.back(),w,opt.camera);
         if(!opt.motion)std::cout<<"Replay / seat "<<v.seat<<" / tick "<<m.tick<<" / round "<<m.round<<std::endl;
     };
     session.onTick=[&](const Match& m) {
@@ -324,7 +359,8 @@ struct Sdl {
 };
 void pilotInput(Play& game,PracticePilot& pilot,const World& w,const View& view,Input& input) {
     if(!game.connected())return;
-    input=pilot.sample(w,game.confirmed(),game.player());
+    input=pilot.samplePredicted(w,game.confirmed(),game.player(),game.localMotion());
+    input.viewTick=game.confirmed().tick;
     game.turn(std::remainder(input.yaw-view.yaw,6.2831853f)/.00204f,(view.pitch-input.pitch)/.00204f);
 }
 // Same local client prediction, transport and control policy without SDL or a GPU.
@@ -362,6 +398,7 @@ int run(const Options& opt) {
             "  --gallery folder --view A --view B  Batch live Vulkan views in one session\n"
             "  --replay input.jsonl [--seat 0|1]  Show the last tick from either seat\n"
             "  --gallery folder --replay input.jsonl --tick N [--tick M ...]  Ordered poses\n"
+            "  --camera first|rear|front|left|right  Offline replay camera\n"
             "  --motion --replay FILE --from-tick N --frames N  Play a timed segment\n"
             "  --metrics  Print a local timing report. --probe --join --frames N runs without a GPU.\n"
             "  --width W --height H --fps N --no-vsync --no-taa --silent --hud --stats\n"

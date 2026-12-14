@@ -46,6 +46,10 @@ async def test(render):
                 output = ROOT / "out/checks/mcp-pickup.png"
                 output.parent.mkdir(exist_ok=True, parents=True)
                 output.write_bytes(image)
+                side = await client.call_tool("screenshot", {"camera": "right"})
+                assert not side.isError and base64.b64decode(side.content[0].data) != image
+                bad = await client.call_tool("screenshot", {"camera": "right", "hud": True})
+                assert bad.isError
                 assert (await ask("observe"))["tick"] == 81
             opening = await ask("reset", seed=21, swapped=True, tactics=["flank", "rush"],
                                 levels=["standard", "veteran"])

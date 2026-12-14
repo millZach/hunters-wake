@@ -23,6 +23,7 @@ VIEWS = ("low", "high", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel
          "portrait", "carapace", "claws", "pack", "cell", "run", "run-alien",
          "crouch", "crouch-alien", "focus", "shelter", "stairs", "bay",
          "temple", "nape", "crest", "gills", "profile", "profile-alien", "back", "back-alien")
+CAMERAS = ("first", "rear", "front", "left", "right")
 PORT = 27631
 
 
@@ -142,12 +143,14 @@ def image_reports(stdout):
     return {entry["file"]: entry["metrics"] for entry in entries}
 
 
-def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720):
+def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first'):
     require_game()
     if output.suffix != ".png":
         raise ValueError("Capture path must end with .png")
     if replay is not None and not replay.is_file():
         raise FileNotFoundError(f"Replay not found at {replay}")
+    if camera not in CAMERAS or (camera != 'first' and (not replay or hud)):
+        raise ValueError("External cameras require a replay with the HUD off")
     if not replay and seat:
         raise ValueError("Use --seat with --replay. For station views use --view alien or cyborg.")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -156,7 +159,7 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
         image = Path(tmp) / "frame.png"
         command = [GAME, "--hidden", "--silent", "--frames", "4", "--fps", "30",
                    "--capture", image, "--width", str(width), "--height", str(height)]
-        command += ["--replay", replay, "--seat", str(seat)] if replay else ["--view", view or "low"]
+        command += ["--replay", replay, "--seat", str(seat), "--camera", camera] if replay else ["--view", view or "low"]
         if hud:
             command.append("--hud")
         result = subprocess.run(command, capture_output=True, timeout=60, text=True, errors="replace")
@@ -168,7 +171,7 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
         image.replace(output)
     tick = re.search(r" / tick (\d+) / round ", result.stdout)
     return {"file": str(output.resolve()), "width": width, "height": height,
-            "source": str(replay or view or "low"), "hud": hud,
+            "source": str(replay or view or "low"), "hud": hud, "camera": camera,
             "metrics": image_reports(result.stdout).get("frame.png"),
             "tick": int(tick[1]) if tick else None, "seat": seat if replay else None,
             "sha256": hashlib.sha256(data).hexdigest()}
@@ -176,7 +179,7 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
 
 def snapshot(args):
     emit(ok=True, **capture(args.output, view=args.view, replay=args.replay, seat=args.seat,
-                            hud=args.hud, width=args.width, height=args.height))
+                            hud=args.hud, width=args.width, height=args.height, camera=args.camera))
 
 
 def pace(args):
@@ -194,7 +197,7 @@ def pace(args):
         query = [GAME, "--motion", "--hidden", "--silent", "--metrics", "--no-vsync",
                  "--replay", args.replay, "--seat", str(args.seat), "--from-tick", str(args.from_tick),
                  "--frames", str(args.frames), "--fps", str(args.fps), "--capture", image,
-                 "--width", str(args.width), "--height", str(args.height)]
+                 "--width", str(args.width), "--height", str(args.height), "--camera", args.camera]
         if args.hud:
             query.append("--hud")
         result = subprocess.run(query, text=True, capture_output=True, errors="replace",
@@ -209,7 +212,7 @@ def pace(args):
             raise RuntimeError("Playback ended before the requested frame.")
         report = image_reports(result.stdout)[image.name]
         image.replace(args.output)
-    emit(ok=True, frames=args.frames, warmup_frames=6, hud=args.hud, timing=timing,
+    emit(ok=True, frames=args.frames, warmup_frames=6, camera=args.camera, hud=args.hud, timing=timing,
          replay=str(args.replay.resolve()), replay_sha256=hashlib.sha256(args.replay.read_bytes()).hexdigest(),
          frame=dict(file=str(args.output.resolve()), width=args.width, height=args.height,
                     metrics=report, sha256=hashlib.sha256(data).hexdigest()))
@@ -226,8 +229,8 @@ def gallery(args):
             raise ValueError("Choose up to 24 increasing, distinct positive ticks")
         names = [f"seat-{args.seat}-tick-{tick}" for tick in args.ticks]
     else:
-        if args.ticks or args.seat:
-            raise ValueError("Use --ticks and --seat with --replay")
+        if args.ticks or args.seat or args.camera != 'first':
+            raise ValueError("Use --ticks, --camera and --seat with --replay")
         names = args.views or ["low", "high", "bridge", "kestrel", "mantle", "cell"]
         if len(names) > 24 or len(set(names)) != len(names) or any(view not in VIEWS for view in names):
             raise ValueError(f"Choose up to 24 different views from {', '.join(VIEWS)}")
@@ -239,7 +242,7 @@ def gallery(args):
         if args.hud:
             command.append("--hud")
         if args.replay:
-            command.extend(["--replay", args.replay, "--seat", str(args.seat)])
+            command.extend(["--replay", args.replay, "--seat", str(args.seat), "--camera", args.camera])
             for tick in args.ticks:
                 command.extend(["--tick", str(tick)])
         else:
@@ -259,7 +262,7 @@ def gallery(args):
                             "sha256": hashlib.sha256(data).hexdigest()})
         for item in results:
             (Path(temporary) / (item["name"] + ".png")).replace(item["file"])
-    emit(ok=True, width=args.width, height=args.height, hud=args.hud, images=results)
+    emit(ok=True, width=args.width, height=args.height, hud=args.hud, camera=args.camera, images=results)
 
 
 def check(args):
@@ -321,7 +324,7 @@ def listen(args):
 def sweep(args):
     from balance import measure
     result = measure(args.seed, args.pairs, args.details, args.matrix, args.cyborg, args.alien,
-                     stream=emit if args.jsonl else None)
+                     stream=emit if args.jsonl else None, delay_ticks=args.delay_ticks)
     if args.jsonl:
         result["kind"] = "summary"
     emit(ok=True, **result)
@@ -444,6 +447,8 @@ def cli():
     p = command("sweep", sweep, "Measure paired bot rounds, exchanging roles per seed. CPU only.")
     p.add_argument("--pairs", type=int, default=16)
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--delay-ticks", type=int, default=0,
+                   help="Delay both pilots by 1..24 ticks, at 30 Hz. No simulated packet loss. Zero uses full rate.")
     p.add_argument("--matrix", action="store_true", help="Repeat each pair for all 16 tactic matchups.")
     for role in ("cyborg", "alien"):
         p.add_argument("--" + role, choices=["relaxed", "standard", "veteran"], default="standard")
@@ -467,6 +472,7 @@ def cli():
     p.add_argument("--file", type=Path, help="Defaults to scenarios/first-cell.jsonl.")
     p.add_argument("--render", action="store_true", help="Verify the desktop build and capture the last tick.")
     p = command("pace", pace, "Measure a Vulkan replay segment, including GPU pass times where available.")
+    p.add_argument("--camera", default="first", choices=CAMERAS, help="Offline only. External angles require HUD off.")
     p.add_argument("--replay", required=True, type=Path)
     p.add_argument("--from-tick", type=int, required=True)
     p.add_argument("--seat", type=int, choices=(0, 1), default=0)
@@ -477,6 +483,7 @@ def cli():
     p.add_argument("--width", type=int, default=1920)
     p.add_argument("--height", type=int, default=1080)
     p = command("gallery", gallery, "Capture up to 24 named Vulkan views in one run.")
+    p.add_argument("--camera", default="first", choices=CAMERAS, help="Offline only. External angles require HUD off.")
     p.add_argument("views", nargs="*", help=", ".join(VIEWS))
     p.add_argument("--replay", type=Path, help="JSONL simulation or server recording")
     p.add_argument("--ticks", type=int, nargs="+", help="Increasing replay tick numbers to inspect")
@@ -489,6 +496,7 @@ def cli():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--view", choices=VIEWS)
     mode.add_argument("--replay", type=Path)
+    p.add_argument("--camera", default="first", choices=CAMERAS)
     p.add_argument("--seat", type=int, choices=(0, 1), default=0)
     p.add_argument("--hud", action="store_true")
     p.add_argument("--output", type=Path, default=ROOT / "out/checks/frame.png")

@@ -11,7 +11,9 @@ inline constexpr int prepTicks = 45 * tickRate, huntTicks = 120 * tickRate;
 inline constexpr int veilDuration = 84, veilRecovery = 20, veilCycle = 480;
 inline constexpr int focusDuration = 69, focusGrace = 4;
 inline constexpr float focusRange = 25.f;
+inline constexpr unsigned maxViewAge=14; // upper bound for the impaired local link
 inline constexpr int escapeWindow = 4*tickRate;
+inline constexpr int vaultTicks=40, sidestepTicks=18, sidestepCycle=5*tickRate;
 enum class Role : std::uint8_t { Cyborg, Alien };
 enum class Phase : std::uint8_t { Waiting, Prepare, Hunt, Result };
 enum Action : std::uint16_t {
@@ -21,16 +23,20 @@ struct Input {
     std::uint32_t seq{};
     float forward{}, strafe{}, yaw{}, pitch{};
     std::uint16_t buttons{};
+    std::uint32_t viewTick{}; // displayed rival pose, zero for the current tick
 };
 struct Hunter {
-    Vec3 feet{}, velocity{}, shelter{};
+    Vec3 feet{}, velocity{}, shelter{}, vaultFrom{}, vaultTo{};
     float yaw{}, pitch{}, focus{}; // focus is normalized progress towards a tag
     std::uint32_t ack{};
     std::uint16_t pulse{}; // ticks until the alien can initiate another pulse
-    std::uint8_t grace{}, jumpWindow{}, groundWindow{}, escape{};
+    std::uint8_t grace{}, jumpWindow{}, groundWindow{}, escape{}, vault{};
+    std::uint16_t burst{};
+    bool sideHeld{};
     Role role{};
     bool active{}, grounded{}, crouched{}, carrying{}, deployed{}, splashing{}, ready{}, recalled{}, aiming{};
 };
+inline bool sidestepping(const Hunter& p) { return p.burst > sidestepCycle-sidestepTicks; }
 inline bool veiled(const Hunter& p) { return p.pulse > veilCycle-veilDuration; }
 inline bool recovering(const Hunter& p) { return p.pulse > veilCycle-veilDuration-veilRecovery; }
 struct Match {
@@ -41,11 +47,19 @@ struct Match {
     std::array<std::int8_t, 3> pickupOwner{-1, -1, -1};
     std::array<Hunter, 2> players{};
     std::array<std::uint16_t, 2> score{};
+    // Authoritative target history. Never accept target positions from peers.
+    struct Sight {Vec3 base; std::uint32_t tick; bool low, visible;};
+    std::array<Sight,maxViewAge> trail{};
+    std::uint8_t sightAge{};
 };
 // Fixed ticks. These functions do no networking, disk access or presentation.
 Match newMatch(const World&);
 void step(const World&, Match&, const std::array<Input, 2>&);
 void predict(const World&, const Match&, int seat, Hunter& player, const Input&);
+// The collision capsule must clear the ledge before crossing. Pose and sight
+// use the same continuous body path as the hunter tucks their feet under them.
+Vec3 bodyOrigin(const Hunter&);
+bool vaultTarget(const World&,const Match&,int seat,const Hunter&,Vec3& destination);
 bool contactEligible(const World&, const Match&, const Hunter& alien, const Hunter& cyborg);
 bool lineOfSight(const World&, const Match&, Vec3 from, Vec3 to);
 // Height of the nearest walkable surface for foot placement on ramps and slabs.
@@ -63,6 +77,9 @@ struct PracticePlan {
 struct PracticePilot {
     std::uint32_t seed{1};
     Input sample(const World&, const Match&, int seat);
+    // As on a real client, movement is predicted locally. Inventory, phases,
+    // rival motion and combat feedback still come from the received snapshot.
+    Input samplePredicted(const World&,const Match& received,int seat,const Hunter& local);
     void reset(std::uint32_t variation=1,PracticePlan plan={});
     Tactic policy() const {return tactic;}
     const char* activity() const {return intent;}
@@ -72,7 +89,8 @@ private:
     std::uint32_t round{}, key{}, last{}, perceived{}, stimulus{}, nextPlan{}, nextScan{}, began{}, nextDecision{};
     std::uint32_t concealUntil{},coverCheck{};
     Vec3 memory{}, waypoint{}, goal{}, lastProgress{}, lastSample{},refuge{};
-    std::vector<Vec3> path;
+    std::vector<Vec3> path,walkable;
+    std::uint64_t walkMap{};
     std::size_t next{};
     unsigned leg{}, routeId{}, seenTicks{}, failures{};
     bool saw{}, heard{}, crossing{};

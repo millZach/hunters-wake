@@ -56,6 +56,10 @@ Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker 
 
 Use the arrows or D-pad to adjust sensitivity, field of view, volume, display scale, contrast and vertical inversion. Keyboard bindings are editable in Options. Settings are saved locally. F3 shows diagnostics, F11 toggles fullscreen and F12 saves a PNG under `out/bin/captures`. Esc closes the guide, releases the mouse or exits when released.
 
+Move forward and jump against low cargo to vault. Kestrel can sprint sideways to dodge. Release before trying again. A sidestep takes five seconds to recharge.
+
+The server checks Kestrel’s focus against the pose the client saw, up to nine simulation ticks ago on a normal local connection and fourteen with simulated network impairment. Current cover, distance, recall and veil still apply.
+
 ## Drive the match from code
 
 The portable agent build needs Python 3.10+ and a C++20 compiler. It runs the same fixed-step match without a graphics device, display or server. Use `python3` on Linux.

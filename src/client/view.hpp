@@ -21,7 +21,7 @@ struct View {
     glm::vec3 contactTarget{};
     float contactReach{},contactSide{1},finishAge{2},focusLight{};
     bool contactLatched{};
-    bool body{}, temporal{true}, still{}, cameraCut{};
+    bool body{}, observer{}, temporal{true}, still{}, cameraCut{};
     float volume{.92f}, sensitivity{1.f}, fov{71.f}, hudScale{1.f};
     bool contrast{}, invert{}, options{}, pad{}, binding{}, settingsFailed{};
     int option{}, rebind{};

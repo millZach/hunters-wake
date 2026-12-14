@@ -11,7 +11,7 @@ inline constexpr Vec3 coverHalf{1.2f, .825f, .375f};
 inline constexpr float reach = 1.85f;
 inline float height(const Hunter& p) { return p.crouched ? low : standing; }
 inline Vec3 above(Vec3 v, float h) { v.y += h; return v; }
-inline Vec3 eyes(const Hunter& p) { return above(p.feet, p.crouched ? eyeLow : eyeStanding); }
+inline Vec3 eyes(const Hunter& p) { return above(bodyOrigin(p), p.crouched ? eyeLow : eyeStanding); }
 inline float flatDistance(Vec3 a, Vec3 b) { return std::hypot(a.x-b.x, a.z-b.z); }
 inline float top(const Collider& b, Vec3 p) {
     if (b.shape != Shape::Ramp) return b.hi.y;

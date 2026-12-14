@@ -15,7 +15,8 @@ float turn(float yaw, float target) {
 
 // Two layers preserve both routes where the bridge crosses the underpass.
 // Build only for obstructed paths, using the current shelters as obstacles.
-std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal) {
+std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal,
+                        std::vector<Vec3>& cells,std::uint64_t& cached) {
     auto start = m.players[seat].feet;
     if (std::abs(start.y-goal.y) < .2f) {
         const int samples = static_cast<int>(flatDistance(start,goal)/.25f)+1;
@@ -47,21 +48,38 @@ std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal) {
         const float x = a.x-b.x, z = a.z-b.z, y = a.y-b.y;
         return x*x+z*z+4*y*y;
     };
-    for (int z = 0; z < nz; ++z) for (int x = 0; x < nx; ++x) {
-        Vec3 v{base.lo.x+(x+.5f)*spacing,base.hi.y,base.lo.z+(z+.5f)*spacing};
-        if (m.phase == Phase::Prepare && !homeSide(w,seat,v.z,radius)) continue;
-        float upper = v.y;
-        for (const auto& b : w.solids)
-            if (overlaps(b,v,0,0)) upper = std::max(upper,top(b,v));
-        for (int layer = 0; layer < 2; ++layer) {
-            if (layer && upper <= v.y+eps) continue;
-            if (layer) v.y = upper;
-            if (!fits(w,m,v,standing)) continue;
-            const int id = 2*(z*nx+x)+layer;
-            grid[id] = {v,-1,true};
-            float cost = distance(v,start);
-            if (cost < best) { best = cost; root = id; }
+    // Static walkable layers survive rematches on the same cooked map.
+    // Re-evaluate the divide and player-built cover on every path request.
+    // Uncooked fixture maps have no identity and are deliberately rebuilt.
+    if(!w.mapId || cached!=w.mapId || cells.size()!=grid.size()) {
+        cached=w.mapId;
+        cells.assign(grid.size(),Vec3{0,base.hi.y-1,0});
+        const Match empty{};
+        for (int z = 0; z < nz; ++z) for (int x = 0; x < nx; ++x) {
+            Vec3 v{base.lo.x+(x+.5f)*spacing,base.hi.y,base.lo.z+(z+.5f)*spacing};
+            float upper=v.y;
+            for (const auto& b : w.solids)
+                if(overlaps(b,v,0,0))upper=std::max(upper,top(b,v));
+            const int id=2*(z*nx+x);
+            if(fits(w,empty,v,standing))cells[id]=v;
+            if(upper>v.y+eps) {
+                v.y=upper;
+                if(fits(w,empty,v,standing))cells[id+1]=v;
+            }
         }
+    }
+    for(int id=0;id<int(cells.size());++id) {
+        const auto v=cells[id];
+        if(v.y<base.hi.y || (m.phase==Phase::Prepare&&!homeSide(w,seat,v.z,radius)))continue;
+        bool free=true;
+        for(const auto& hunter:m.players)if(hunter.deployed) {
+            const auto b=cover(hunter.shelter);
+            if(overlaps(b,v)&&v.y<b.hi.y-eps&&v.y+standing>b.lo.y+eps)free=false;
+        }
+        if(!free)continue;
+        grid[id]={v,-1,true};
+        const float cost=distance(v,start);
+        if(cost<best){best=cost;root=id;}
     }
     if (root < 0) return {goal};
     std::vector<int> queue{root};
@@ -145,7 +163,10 @@ bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide) {
 } // namespace
 
 void PracticePilot::reset(std::uint32_t variation,PracticePlan nextPlan) {
+    auto cells=std::move(walkable);
+    const auto map=walkMap;
     *this=PracticePilot{};
+    walkable=std::move(cells);walkMap=map;
     seed=variation;
     plan=nextPlan;
 }
@@ -155,7 +176,7 @@ void PracticePilot::steer(const World& w, const Match& m, int seat, Input& cmd, 
     if (closeTo(p.feet,target,.35f)) return;
     if (m.tick>=nextPlan || !closeTo(goal,target,1.10f) || next>=path.size()) {
         goal=target;
-        path=route(w,m,seat,target);
+        path=route(w,m,seat,target,walkable,walkMap);
         next=0;
         nextPlan=m.tick+37;
     }
@@ -173,6 +194,18 @@ void PracticePilot::steer(const World& w, const Match& m, int seat, Input& cmd, 
     cmd.forward=std::cos(dir-cmd.yaw);
     cmd.strafe=std::sin(dir-cmd.yaw);
     if (sprint && flatDistance(p.feet,target)>1.65f) cmd.buttons|=Sprint;
+}
+
+Input PracticePilot::samplePredicted(const World& w,const Match& received,int seat,const Hunter& local) {
+    if(seat<0||seat>1)return {};
+    auto sight=received;
+    auto& p=sight.players[seat];
+    if(p.recalled==local.recalled && p.role==local.role) {
+        p.feet=local.feet;p.velocity=local.velocity;p.yaw=local.yaw;p.pitch=local.pitch;
+        p.grounded=local.grounded;p.crouched=local.crouched;
+        p.vault=local.vault;p.vaultFrom=local.vaultFrom;p.vaultTo=local.vaultTo;
+    }
+    return sample(w,sight,seat);
 }
 
 Input PracticePilot::sample(const World& w,const Match& m,int seat) {

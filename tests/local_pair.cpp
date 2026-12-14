@@ -33,12 +33,25 @@ void checkWire() {
     m.phase = Phase::Result;
     m.winner = 1;
     m.pickupOwner = {0,1,-1};
+    for(auto& p:m.players) {
+        p.vault=vaultTicks-1;p.vaultFrom={1,2,3};p.vaultTo={4,5,6};
+        p.burst=sidestepCycle;p.sideHeld=true;
+    }
     auto bytes = net::encode(m,1);
     net::Reader reader{{bytes.bytes.data(),bytes.used}};
     Snapshot snap;
     require(net::decode(reader,snap) && snap.match.score == m.score && snap.match.winner == 1 &&
             snap.match.players[1].ack == 34 && snap.match.players[1].splashing &&
             snap.match.players[0].carrying && snap.match.pickupOwner == m.pickupOwner,"snapshot encoding");
+    for(const auto& p:snap.match.players)
+        require(p.vault==vaultTicks-1 && p.vaultFrom.z==3 && p.vaultTo.y==5 &&
+                p.burst==sidestepCycle && p.sideHeld,"missing movement state");
+    net::CommandBatch commands;
+    for(unsigned n=1;n<=4;++n)commands.append({Input{n,0,1,0,0,Focus,n+120}});
+    const auto payload=net::encode(commands);
+    net::CommandBatch decoded;
+    require(net::decode({{payload.bytes.data(),payload.used}},decoded) && decoded.count==4 &&
+            decoded.data[0].input.viewTick==121 && decoded.data[3].input.viewTick==124,"view tick lost");
     reader.bytes = reader.bytes.first(bytes.used-1);
     require(!net::decode(reader,snap),"truncated snapshot accepted");
     require(net::newer(1,0xfffffffeu) && !net::newer(65,67),"sequence comparison");

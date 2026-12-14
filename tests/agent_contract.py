@@ -57,7 +57,8 @@ def check():
         held = a.step(2790, **bots)
         assert held == reference.step(2790, **bots)
         for invalid in ({"seed": -1}, {"seed": 2**32}, {"tactics": ["rush", "typo"]},
-                        {"levels": ["relaxed"]}, {"swapped": "yes"}, {"tick": -1}):
+                        {"levels": ["relaxed"]}, {"swapped": "yes"}, {"tick": -1},
+                        {"delay_ticks": 25}, {"delay_ticks": -1}, {"delay_ticks": 1.5}):
             reply = a.send(json.dumps({"op": "reset", **invalid}))
             assert not reply["ok"] and a.observe() == held, reply
         assert not a.send('{"op":"step","until":"victory"}')["ok"]
@@ -66,6 +67,10 @@ def check():
         assert state == reference.step(18000, until="result", **bots)
         assert state["phase"] == "result" and state["round"] == 1
         assert a.step(20, until="result", **bots) == state
+        a.reset(87, delay_ticks=7)
+        reference.reset(87, delay_ticks=7)
+        a.step(1109, **bots)
+        assert a.step(18000, until="result", **bots) == reference.step(18000, until="result", **bots)
     print("Agent contract passed / input recovery, isolated pilots, replay, first result and failure location")
 
 

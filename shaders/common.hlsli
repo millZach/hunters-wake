@@ -15,6 +15,7 @@ struct Frame {
     float4 coverB;
     float4 flow;
     float4 localFlow;
+    float4 localPosition;
     float4 interaction; // tracking progress, local veil, local and remote recall grace
     float4 echoA,echoB; // recall origin and seconds since departure
     column_major float4x4 bones[42];

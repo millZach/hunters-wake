@@ -27,6 +27,9 @@ private:
     Match state;
     std::array<PracticePilot,2> pilots{};
     std::uint32_t seed{1};
+    // Optional delayed pilot observations for deterministic balance trials.
+    std::vector<Match> history;
+    std::size_t cursor{},available{};
     void reset(std::uint32_t variation=1);
 };
 } // namespace undertow

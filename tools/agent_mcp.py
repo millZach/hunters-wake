@@ -54,15 +54,17 @@ def serve(render, capture):
 
             @server.tool()
             def reset(seed: int = 1, swapped: bool = False, tactics: tuple[Tactic, Tactic] | None = None,
-                      levels: tuple[Level, Level] | None = None) -> dict[str, Any]:
+                      levels: tuple[Level, Level] | None = None, delay_ticks: int = 0) -> dict[str, Any]:
                 """Start at tick zero. Optional tactics and levels use seat order. swapped puts the alien first."""
                 with lock:
                     if not 0 <= seed <= 4294967295:
                         raise ValueError("Seed must fit uint32")
+                    if not 0 <= delay_ticks <= 24:
+                        raise ValueError("Use a delay between 0 and 24 ticks")
                     if sim.log:
                         sim.log.seek(0)
                         sim.log.truncate()
-                    return sim.reset(seed, swapped=swapped, tactics=tactics, levels=levels)
+                    return sim.reset(seed, swapped=swapped, tactics=tactics, levels=levels, delay_ticks=delay_ticks)
 
             @server.tool()
             def step(ticks: int = 1, p0: Input | None = None, p1: Input | None = None,
@@ -82,11 +84,12 @@ def serve(render, capture):
 
             if render:
                 @server.tool()
-                def screenshot(seat: Literal[0, 1] = 0, hud: bool = False) -> Image:
-                    """Render this tick in the real Vulkan client. The HUD is off by default."""
+                def screenshot(seat: Literal[0, 1] = 0, hud: bool = False,
+                               camera: Literal['first', 'rear', 'front', 'left', 'right'] = 'first') -> Image:
+                    """Render this tick in Vulkan. Only the first-person view can show the optional HUD."""
                     with lock:
                         png = Path(folder) / "view.png"
-                        frame = capture(png, replay=replay, seat=seat, hud=hud, width=960, height=540)
+                        frame = capture(png, replay=replay, seat=seat, hud=hud, width=960, height=540, camera=camera)
                         if frame["tick"] != sim.observe()["tick"]:
                             raise RuntimeError("Capture tick mismatch")
                         return Image(data=png.read_bytes(), format="png")

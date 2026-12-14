@@ -55,6 +55,7 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     f.state=vec4(view.hunt,self.role==Role::Alien?1.f:0.f,view.feedback,veiled(other)?1.f:0.f);
     f.flow=vec4(other.velocity.x,other.velocity.z,other.feet.y,other.grounded?1.f:0.f);
     f.localFlow=vec4(self.velocity.x,self.velocity.z,self.feet.y,self.grounded?1.f:0.f);
+    f.localPosition=vec4(xyz(self.feet),view.body?1.f:0.f);
     f.interaction=vec4(view.focusLight,veiled(self)?1.f:0.f,
                        float(self.escape)/escapeWindow,float(other.escape)/escapeWindow);
     f.echoA=vec4(view.recall[0].origin,view.recall[0].age);
@@ -156,12 +157,12 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             const auto role=a==AlienBody?1:0;
             if((a==CyborgBody||a==AlienBody)&&pass!=Terrain)
                 issue((pass==Sun&&!nearTile?visibility.silhouette:visibility.midDetail)[role]);
-            else if(speed<0&&pass==Terrain)issue(visibility.firstPerson[role]);
+            else if(speed<0&&pass==Terrain&&!v.observer)issue(visibility.firstPerson[role]);
             else issue(draws[a]);
         };
         const auto& other=v.match.players[1-v.seat];
         if(other.active&&v.showRemote) {
-            auto model=glm::rotate(moveTo(xyz(other.feet)),-other.yaw,vec3(0,1,0));
+            auto model=glm::rotate(moveTo(xyz(bodyOrigin(other))),-bodyYaw(other),vec3(0,1,0));
 
             const auto asset=other.role==Role::Cyborg?CyborgBody:AlienBody;
             if(frustum.sees(xyz(other.feet)+vec3(0,.95f,0),vec3(1.52f,1.42f,1.52f)))
@@ -175,10 +176,11 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         if(v.body) {
             const auto& me=v.match.players[v.seat];
             auto feet=v.eye-vec3(0,std::lerp(eyeStanding,eyeLow,v.localLow),0);
-            auto model=glm::rotate(moveTo(feet),-v.yaw,vec3(0,1,0));
-            if(pass==Terrain)model=glm::translate(model,vec3(0,0,.158f+.16f*v.localLow));
+            if(v.observer)feet=xyz(bodyOrigin(me));
+            auto model=glm::rotate(moveTo(feet),-(v.observer||me.vault?bodyYaw(me):v.yaw),vec3(0,1,0));
+            if(pass==Terrain&&!v.observer)model=glm::translate(model,vec3(0,0,bodyShift(me,v.localLow)));
             if(pass!=Reflected || frustum.sees(feet+vec3(0,1,0),vec3(1.01f,1.14f,1.01f)))
-                draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,-1.f,v.localStride);
+                draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,v.observer?-2.f:-1.f,v.localStride);
         }
         for(std::size_t i=0;i<v.match.pickupOwner.size();i++){
             if(v.match.pickupOwner[i]>=0) continue;

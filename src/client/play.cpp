@@ -12,7 +12,7 @@ float wrapped(float a){return std::remainder(a,2*std::numbers::pi_v<float>);}
 Vec3 pose(glm::vec3 p){return {p.x,p.y,p.z};}
 }
 Play::Play(const World& w,NetworkOptions o,Telemetry* report):world(w),peer(w.fingerprint,o),stats(report),state(newMatch(w)){
-    predicted=state.players[0];yaw=predicted.yaw;lastPosition=xyz(predicted.feet);
+    predicted=state.players[0];yaw=predicted.yaw;lastPosition=xyz(bodyOrigin(predicted));
 }
 void Play::turn(float dx,float dy) {
     yaw=wrapped(yaw+.00204f*dx);
@@ -55,6 +55,7 @@ void Play::confirm(const Snapshot& snap) {
     seat=snap.seat;
     const auto& me=m.players[seat];
     const auto& before=state.players[seat];
+    const auto previousOrigin=xyz(bodyOrigin(predicted));
     const auto old=xyz(predicted.feet);
     const bool returned=me.recalled!=before.recalled;
     if(reset || state.phase!=m.phase) {
@@ -134,9 +135,9 @@ void Play::confirm(const Snapshot& snap) {
     // A final authority update can arrive after several locally predicted
     // steps. Ease that last offset away without dropping it from telemetry.
     if(reset||returned||(difference>.95f && m.phase!=Phase::Result)){
-        error={};lastPosition=position;
+        error={};lastPosition=xyz(bodyOrigin(predicted));
     } else {
-        const auto delta=old-position;
+        const auto delta=previousOrigin-xyz(bodyOrigin(predicted));
         error+=delta;
         lastPosition-=delta;
     }
@@ -177,9 +178,16 @@ void Play::update(float realSeconds,Input input,View& v) {
         while(accumulator>=dt){
             accumulator-=dt;
             input.seq=++seq;input.yaw=yaw;input.pitch=pitch;
+            if(!input.viewTick && !remote.empty() && (input.buttons&Focus)) {
+                // Date the pose on the previous frame, not a newly polled
+                // snapshot which the player has not yet seen.
+                const float at=std::clamp(time-delta-clockOffset-2.15f/snapshotRate,
+                                          remote.front().seconds,remote.back().seconds);
+                input.viewTick=std::uint32_t(std::lround(at*tickRate));
+            }
             input.buttons=std::uint16_t((input.buttons&~edge)|queued);
             queued=0;
-            lastPosition=xyz(predicted.feet);
+            lastPosition=xyz(bodyOrigin(predicted));
             advance(input);
             peer.send(input);
             pending.push_back(input);if(pending.size()>128)pending.pop_front();
@@ -196,7 +204,7 @@ void Play::update(float realSeconds,Input input,View& v) {
     v.landing=std::max(0.f,v.landing-5.3f*delta);
     const float height=predicted.crouched?eyeLow:eyeStanding;
     eyeHeight=std::lerp(eyeHeight,height,approach(19.f,delta));
-    auto feet=glm::mix(lastPosition,xyz(predicted.feet),accumulator/dt);
+    auto feet=glm::mix(lastPosition,xyz(bodyOrigin(predicted)),accumulator/dt);
     v.eye=feet+error+glm::vec3(0,eyeHeight-.012f*std::sin(v.landing*3.14159f),0);
     v.yaw=yaw;v.pitch=pitch;
     updateGestures(v,state,delta,world);

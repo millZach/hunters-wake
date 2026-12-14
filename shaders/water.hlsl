@@ -63,7 +63,7 @@ float4 waterPS(Water i):SV_Target {
     float2 offset=(swell.rg-.5)*.081+(waves.rg-.5)*.106+((small.rg-.5)*.041+drops*.55)*rippled;
     float sheltered=indoor(p);
     offset*=1-.62*sheltered;
-    float3 disturbance=wake(q,f.eyeTime.xz,f.localFlow)+wake(q,f.contact.xz,f.flow)*f.contact.w;
+    float3 disturbance=wake(q,f.localPosition.xz,f.localFlow)*f.localPosition.w+wake(q,f.contact.xz,f.flow)*f.contact.w;
     disturbance+=departure(q,f.echoA)+departure(q,f.echoB);
     offset+=disturbance.xy;
     // A broken cross sea beyond the dock becomes short capillary waves

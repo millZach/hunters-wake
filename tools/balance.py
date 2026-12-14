@@ -38,11 +38,13 @@ def seed_stats(records):
     return [round(max(0., center-half), 5), round(min(1., center+half), 5)]
 
 
-def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien="standard", stream=None):
+def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien="standard", stream=None, delay_ticks=0):
     if not 1 <= pairs <= 10000 or not 0 <= start <= 2**32 - pairs:
         raise ValueError("Use 1..10000 pairs with seeds that fit unsigned 32-bit integers")
     if matrix and pairs > 625:
         raise ValueError("At most 625 seeds across a 16-matchup matrix")
+    if not 0 <= delay_ticks <= 24:
+        raise ValueError("Use 0..24 ticks of pilot observation delay")
     actions, causes = Counter(), Counter()
     starts = set()
     groups = {name: defaultdict(list) for name in ("by_tactic", "by_lane", "by_route", "by_cyborg", "by_alien")}
@@ -60,10 +62,10 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
         if stream:
             stream(kind="start", map_id=description["map_id"], content_id=description["content_id"],
                    first_seed=start, seed_count=pairs, rounds=2*len(policies)*pairs, levels=levels,
-                   role_order=["cyborg", "alien"], hz=hz, matrix=matrix)
+                   role_order=["cyborg", "alien"], hz=hz, matrix=matrix, delay_ticks=delay_ticks)
         for seed, policy in itertools.product(range(start, start+pairs), policies):
             for swapped in (False, True):
-                sim.reset(seed, swapped=swapped, tactics=policy[::-1] if swapped else policy,
+                sim.reset(seed, swapped=swapped, delay_ticks=delay_ticks, tactics=policy[::-1] if swapped else policy,
                           levels=levels[::-1] if swapped else levels)
                 opening = sim.request("step", ticks=prep, **both)
                 if opening["state"]["phase"] != "hunt":
@@ -117,7 +119,7 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
                     stream(kind="round", **r)
     n = len(records)
     summary = dict(map_id=description["map_id"], content_id=description["content_id"],
-                   first_seed=start, seed_count=pairs, pairs=n//2, **outcome(records),
+                   first_seed=start, seed_count=pairs, pairs=n//2, delay_ticks=delay_ticks, **outcome(records),
                    distinct_start_pairs=len(starts), levels=levels, matrix=matrix, both_built=ready,
                    under_five_seconds=quick, wet_floor=flood, high_tide=full_water, actions=actions,
                    reasons=causes, seconds=percentiles(durations), both_built_s=percentiles(built),

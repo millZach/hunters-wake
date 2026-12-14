@@ -12,6 +12,7 @@ public:
     void update(float realSeconds, Input input, View&);
     bool connected() const {return joined;}
     const Match& confirmed() const {return state;}
+    const Hunter& localMotion() const {return predicted;}
     int player() const {return seat;}
 private:
     const World& world;

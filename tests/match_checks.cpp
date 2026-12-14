@@ -34,6 +34,64 @@ Match live(const World& w, Phase phase = Phase::Hunt) {
     return m;
 }
 
+void traversal() {
+    auto w=fixture();
+    w.solids.push_back({{-4.f,0,13.65f},{-2.f,1.53f,15.56f}});
+    auto m=live(w);
+    auto& p=m.players[0];
+    Vec3 landing{};
+    check(vaultTarget(w,m,0,p,landing)&&std::abs(landing.y-1.53f)<.001f,"find cargo");
+    float y=p.feet.y;
+    for(int n=0;n<vaultTicks;++n) {
+        Input u{std::uint32_t(n+1),1,0,0,0,std::uint16_t(n==0?Jump:0)};
+        auto predicted=p;
+        predict(w,m,0,predicted,u);
+        step(w,m,{u,Input{}});
+        check(p.feet.y==predicted.feet.y && p.feet.z==predicted.feet.z && p.vault==predicted.vault,
+              "vault divergence");
+        check(std::abs(p.feet.y-y)<.116f && (p.feet.z>=15.88f-.0001f || p.feet.y>=1.53f-.0001f),
+              "vault clipping or vertical pop");
+        check(p.grounded==(n+1==vaultTicks),"vault length");
+        y=p.feet.y;
+    }
+    check(std::abs(p.feet.z-landing.z)<.001f && p.feet.y==landing.y,"vault landing");
+    m=live(w);
+    w.solids.push_back({{-5,2.54f,13.6f},{-1,3.12f,17.f}});
+    check(!vaultTarget(w,m,0,p,landing),"vault through low beam");
+    w.solids.pop_back();
+    m.players[1].feet=landing;
+    check(!vaultTarget(w,m,0,p,landing),"vault through other hunter");
+    m=live(w);
+    Input jump{1,1,0,0,0,Jump};
+    step(w,m,{jump,Input{}});
+    check(p.vault>0,"begin vault");
+    m.players[1].feet=landing;
+    // Exercise the physical block independently from the automatic tag.
+    m.players[1].escape=escapeWindow;
+    for(int n=0;n<vaultTicks;++n)step(w,m,{});
+    check(!p.vault && p.feet.z>landing.z+.75f,"landing was occupied in flight");
+    m=live(w);
+    p.feet={1,0,15};
+    const Input side{1,0,1,0,0,Sprint};
+    for(int n=0;n<sidestepTicks;++n)step(w,m,{side,Input{}});
+    check(sidestepping(p)&&p.feet.x>3.f&&p.feet.x<3.7f,"sidestep distance");
+    for(int n=0;n<sidestepCycle;++n)step(w,m,{side,Input{}});
+    check(!p.burst&&p.sideHeld,"holding a direction should not repeat sidestep");
+    step(w,m,{});
+    step(w,m,{side,Input{}});
+    check(sidestepping(p),"second sidestep after release");
+    auto aim=side;aim.buttons|=Focus;
+    step(w,m,{aim,Input{}});
+    check(!p.aiming && !p.focus,"sidestep must interrupt focus");
+    const Input forward{1,1,0,0,0,Sprint};
+    for(int i=0;i<12;++i)step(w,m,{forward,Input{}});
+    check(std::hypot(p.velocity.x,p.velocity.z)<6.601f,"lateral boost transferred forward");
+    auto base=live(w);
+    step(w,base,{aim,side});
+    check(!base.players[0].burst && base.players[0].aiming && !base.players[1].burst,"aim or role bypass");
+    std::cout<<"Traversal passed / swept vault, blocked landing, sidestep and prediction\n";
+}
+
 void movement(const World& w) {
     for (int side : {0,1}) {
         auto m = live(w);
@@ -183,6 +241,34 @@ void gear(const World& w) {
     check(m.winner == 0 && m.score[0] == 1,"cyborg tag");
 }
 
+void delayedSight() {
+    auto w=fixture();auto m=live(w);
+    auto& c=m.players[0];auto& a=m.players[1];
+    c.feet={7.5f,0,8.f};a.feet={7.5f,0,3.8f};
+    step(w,m,{});
+    const Input track{0,0,0,0,0,Focus,m.tick};
+    const Input right{0,0,1,0,0,Sprint};
+    for(int i=0;i<9;++i)step(w,m,{Input{},right});
+    auto now=m;
+    step(w,now,{Input{0,0,0,0,0,Focus},right});
+    check(!now.players[0].focus,"expected lateral movement outside the cone");
+    step(w,m,{track,right});
+    check(c.focus>0 && m.sightAge==10,"delayed aim did not use observed pose");
+    auto protectedState=m;
+    step(w,protectedState,{track,Input{0,0,0,0,0,Focus}});
+    check(!protectedState.players[0].focus,"rewind ignored current veil");
+    // Only the current line is blocked. The older sight line is straight ahead.
+    w.solids.push_back({{7.65f,0,5.f},{8.6f,3,5.17f}});
+    protectedState=m;
+    step(w,protectedState,{track,right});
+    check(!protectedState.players[0].focus,"rewind ignored current cover");
+    w.solids.pop_back();
+    while(m.tick-track.viewTick<maxViewAge)step(w,m,{Input{},right});
+    step(w,m,{track,right});
+    check(!c.focus && !m.sightAge,"stale view tick accepted");
+    std::cout<<"Delayed aim passed / bounded history, present cover and veil\n";
+}
+
 void counterplay() {
     auto w=fixture();
     auto m=live(w);
@@ -309,6 +395,9 @@ void botRound(const World& w, int bot, Vec3 opponent, Role role) {
 }
 
 int main(int argc, char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--traversal"){traversal();return 0;}
+    if(argc==2&&std::string_view(argv[1])=="--sight"){delayedSight();return 0;}
+    traversal();delayedSight();
     const bool flag = argc > 1 && std::string_view(argv[1]) == "--map";
     if (flag && argc < 3) throw std::runtime_error("Missing --map path");
     const auto map = argc > 1 ? readWorld(argv[flag ? 2 : 1]) : fixture();

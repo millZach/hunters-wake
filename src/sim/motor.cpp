@@ -46,7 +46,7 @@ void slide(const World& w, const Match& m, Hunter& p, bool x, float delta,
     auto& coord = x ? next.x : next.z;
     const float start = coord;
     coord = std::clamp(start+delta,minCoord+radius,maxCoord-radius);
-    // Horizontal speeds are bounded to < 0.14 m/tick, well below the diameter.
+    // Horizontal speeds are bounded to < 0.15 m/tick, well below the diameter.
     // Resolve each crossed face and retain the tangential component.
     eachSolid(w,m,[&](const Collider& b) {
         if (!overlaps(b,next) || b.lo.y >= next.y+height(p)-eps) return;
@@ -91,6 +91,80 @@ float axis(float value) { return std::isfinite(value) ? std::clamp(value,-1.f,1.
 } // namespace undertow::sim
 
 namespace undertow {
+Vec3 bodyOrigin(const Hunter& p) {
+    if(!p.vault)return p.feet;
+    const float t=1.f-float(p.vault)/vaultTicks;
+    auto ease=[](float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);};
+    const auto& a=p.vaultFrom;
+    const auto& b=p.vaultTo;
+    const float forward=ease((t-.153f)/.847f);
+    return {std::lerp(a.x,b.x,forward),std::lerp(a.y,b.y,ease(t)),std::lerp(a.z,b.z,forward)};
+}
+
+bool vaultTarget(const World& w,const Match& m,int seat,const Hunter& p,Vec3& destination) {
+    using namespace sim;
+    if(!p.active || !p.grounded || p.crouched || p.vault || sidestepping(p) || veiled(p) ||
+       (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt))return false;
+    const auto base=bounds(w);
+    const float dx=std::sin(p.yaw),dz=-std::cos(p.yaw);
+    const auto front=[&](float distance) {
+        return Vec3{p.feet.x+dx*distance,p.feet.y,p.feet.z+dz*distance};
+    };
+    const auto reachPoint=front(.75f);
+    auto landing=front(1.035f);
+    if(landing.x<base.lo.x+radius || landing.x>base.hi.x-radius ||
+       landing.z<base.lo.z+radius || landing.z>base.hi.z-radius ||
+       (m.phase==Phase::Prepare && !homeSide(w,seat,landing.z,radius)))return false;
+    for(const auto& b:w.solids) {
+        const float rise=b.hi.y-p.feet.y;
+        if(b.shape!=Shape::Solid || rise<.58f || rise>1.76f || b.lo.y>p.feet.y+.08f ||
+           !overlaps(b,reachPoint,.02f,.02f) || !overlaps(b,landing,0,0)) continue;
+        // Require two planted feet, not a grazing corner of a railing.
+        if(landing.x<b.lo.x+.146f || landing.x>b.hi.x-.146f ||
+           landing.z<b.lo.z+.146f || landing.z>b.hi.z-.146f) continue;
+        landing.y=b.hi.y;
+        // Test the whole headroom column and the translation over the crest.
+        if(!fits(w,m,p.feet,standing+rise+.062f))return false;
+        for(int k=1;k<=7;++k) {
+            auto check=front(1.035f*float(k)/7.f);
+            check.y=landing.y;
+            if(!fits(w,m,check,standing+.062f))return false;
+        }
+        const auto& rival=m.players[1-seat];
+        if(rival.active && flatDistance(rival.feet,landing)<.86f &&
+           rival.feet.y+height(rival)>landing.y && rival.feet.y<landing.y+standing)return false;
+        destination=landing;
+        return true;
+    }
+    return false;
+}
+
+namespace {
+bool climb(const World& w,const Match& m,int seat,Hunter& p) {
+    using namespace sim;
+    const float t=float(vaultTicks+1-p.vault)/vaultTicks;
+    auto ease=[](float u){u=std::clamp(u,0.f,1.f);return u*u*(3-2*u);};
+    const float lift=ease(t/.61f),over=ease((t-.58f)/.42f);
+    const auto& a=p.vaultFrom;
+    const auto& b=p.vaultTo;
+    const float crest=.053f*ease(t/.54f)*(1-ease((t-.7f)/.3f));
+    Vec3 next{std::lerp(a.x,b.x,over),std::lerp(a.y,b.y,lift)+crest,std::lerp(a.z,b.z,over)};
+    // Dynamic cover and a rival can arrive after takeoff. Drop back into
+    // regular gravity at the last legal point. Never teleport through them.
+    const auto& rival=m.players[1-seat];
+    if(!fits(w,m,next,standing) || (rival.active && flatDistance(rival.feet,next)<.78f &&
+       rival.feet.y+height(rival)>next.y && rival.feet.y<next.y+standing)) {
+        p.vault=0;p.velocity={};p.vaultFrom=p.vaultTo={};
+        return false;
+    }
+    p.velocity={(next.x-p.feet.x)/dt,(next.y-p.feet.y)/dt,(next.z-p.feet.z)/dt};
+    p.feet=next;p.splashing=p.crouched=p.aiming=false;
+    p.grounded=--p.vault==0;
+    if(p.grounded){p.velocity={};p.vaultFrom=p.vaultTo={};}
+    return true;
+}
+} // namespace
+
 float supportOffset(const World& w,const Match& m,Vec3 point) {
     using namespace sim;
     float offset=-.34f;
@@ -113,11 +187,29 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     p.aiming=p.role==Role::Cyborg && (input.buttons & Focus) && m.phase==Phase::Hunt;
     if (p.escape) --p.escape;
     if (p.pulse) --p.pulse;
+    if(p.burst)--p.burst;
+    if(p.vault && climb(w,m,seat,p))return;
+    if((input.buttons&Jump) && input.forward>.55f && std::abs(input.strafe)<.62f &&
+       !(input.buttons&Crouch) && vaultTarget(w,m,seat,p,p.vaultTo)) {
+        p.vaultFrom=p.feet;p.vault=vaultTicks;
+        p.jumpWindow=p.groundWindow=0;
+        if(climb(w,m,seat,p))return;
+    }
+    const bool dodge=(input.buttons&Sprint)&&std::abs(input.strafe)>.82f&&std::abs(input.forward)<.46f;
+    if(m.phase==Phase::Hunt && p.role==Role::Cyborg && p.grounded && !p.crouched &&
+       !p.burst && !p.aiming && dodge && !p.sideHeld)p.burst=sidestepCycle;
+    p.sideHeld=dodge;
+    const bool burst=sidestepping(p);
+    if(burst)p.aiming=false;
+
     if (m.phase == Phase::Hunt && p.role == Role::Alien && !p.pulse && (input.buttons & Focus))
         p.pulse = veilCycle;
     const bool running = !p.crouched && (input.buttons & Sprint);
     const float waterDepth = std::clamp((m.water-p.feet.y)/.75f,0.f,1.f);
     const float runSpeed = veiled(p) ? 8.15f : maxSpeed;
+    // The boost belongs to the lateral evasion. Turning forward, crouching or
+    // releasing early gives up the extra speed without resetting the cooldown.
+    const bool evading=burst && dodge && !p.crouched && p.grounded;
     // Mantle's splayed feet hold traction on the flooded apron. Kestrel
     // keeps a safe line from above at the cost of giving up the short route.
     const float drag = (p.role==Role::Alien ? .158f : .42f)*waterDepth;
@@ -127,19 +219,20 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     // A backpedal cannot match a forward sprint. Turning to run is faster,
     // but gives up sight of the other player. Smoothly interpolate strafing.
     const float pace=running?runSpeed:4.25f;
-    const float lateral=running?5.45f:4.02f;
+    const float lateral=evading?8.72f:running?5.45f:4.02f;
     const float directional=heading>=0?std::lerp(lateral,pace,heading):
                                          std::lerp(lateral,3.10f,-heading);
     const float speed=(p.crouched?2.25f:p.aiming?std::min(directional,3.16f):directional)*(1-drag);
     const float scale = speed/std::max(1.f,length);
     const float dx = scale*(std::sin(p.yaw)*f+std::cos(p.yaw)*s)-p.velocity.x;
     const float dz = scale*(-std::cos(p.yaw)*f+std::sin(p.yaw)*s)-p.velocity.z;
-    const float accel = (p.grounded ? 43.f : 13.f)*dt;
+    const float accel = (evading?78.f:p.grounded?43.f:13.f)*dt;
     const float blend = accel/std::max(accel,std::hypot(dx,dz));
     p.velocity.x += blend*dx;
     p.velocity.z += blend*dz;
     // Keep the collision step bounded even when predicting from a corrected velocity.
-    const float limit = runSpeed/std::max(runSpeed,std::hypot(p.velocity.x,p.velocity.z));
+    const float cap=evading?8.72f:runSpeed;
+    const float limit = cap/std::max(cap,std::hypot(p.velocity.x,p.velocity.z));
     p.velocity.x *= limit;
     p.velocity.z *= limit;
     // Remember a press just before landing and permit a late takeoff at a ledge.
