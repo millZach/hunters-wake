@@ -36,7 +36,7 @@ struct Telemetry {
         float metres{};
     };
     std::uint32_t boundedSteps{};
-    std::vector<float> rivalReturn;
+    std::vector<float> rivalReturn,finishFirst,finishStep;
     std::uint32_t largestQueue{},longestAckPause{},ackPause{},maxAdvance{};
     Reconciliation worstLive{},worstFreeze{};
     std::vector<Reconciliation> discontinuities;

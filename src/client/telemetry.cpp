@@ -47,6 +47,7 @@ void Telemetry::print(bool rendering,int cap) const {
         {"reconciliation_m",distribution(correction)},{"peak_correction_tick",worstTick},
         {"playing_correction_m",distribution(liveCorrection)},{"final_freeze_m",distribution(finishCorrection)},
         {"visual_offset_m",distribution(offset)},
+        {"result_first_eye_step_m",distribution(finishFirst)},{"result_eye_step_m",distribution(finishStep)},
         {"interval_ms",distribution(interval)}};
     if(replay)out={{"mode","replay_vulkan"},{"first_tick",firstTick},{"last_tick",lastTick},
                    {"cap_hz",cap},{"end_water_m",water},{"seat",seat},{"interval_ms",distribution(interval)}};

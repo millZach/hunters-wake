@@ -132,9 +132,9 @@ void Play::confirm(const Snapshot& snap) {
             if(t.discontinuities.size()<16)t.discontinuities.push_back(sample);
         }
     }
-    // A final authority update can arrive after several locally predicted
-    // steps. Ease that last offset away without dropping it from telemetry.
-    if(reset||returned||(difference>.95f && m.phase!=Phase::Result)){
+    // Stop extrapolating on a result. Its camera starts at the last
+    // *displayed* eye, which can trail the motor by a whole tick.
+    if(reset||returned||difference>.95f||m.phase==Phase::Result){
         error={};lastPosition=xyz(bodyOrigin(predicted));
     } else {
         const auto delta=previousOrigin-xyz(bodyOrigin(predicted));
@@ -143,11 +143,11 @@ void Play::confirm(const Snapshot& snap) {
     }
     const float stamp=m.tick*dt;
     clockOffset=std::lerp(clockOffset,time-stamp,.075f);
-    // A recall, or the instant of a tag, starts a new pose history.
-    // Interpolating across either transition would draw the wrong body
-    // at the old location while the confirmed afterimage plays.
+    // Recall replaces the old body with an afterimage. A contact needs
+    // the shoulder at its final location immediately. On a distant tag
+    // the last stretch of the rival's movement can still play out.
     if(!remote.empty()&&(remote.back().pose.recalled!=state.players[1-seat].recalled||
-                         state.phase==Phase::Result))remote.clear();
+                         state.outcome==Outcome::Contact))remote.clear();
     remote.push_back({state.players[1-seat],stamp});
     while(remote.size()>12) remote.pop_front();
 }
@@ -194,8 +194,7 @@ void Play::update(float realSeconds,Input input,View& v) {
         }
     }
     v.correction=glm::length(error);
-    if(stats && joined)stats->offset.push_back(v.correction);
-    error*=std::exp(-delta*(state.phase==Phase::Result?11.f:19.f));
+    error*=std::exp(-delta*19.f);
     if(v.connected && state.round==v.match.round && predicted.grounded) {
         const auto& prev=v.match.players[seat];
         if(!prev.grounded && prev.velocity.y<-2.f && prev.recalled==predicted.recalled)
@@ -204,10 +203,33 @@ void Play::update(float realSeconds,Input input,View& v) {
     v.landing=std::max(0.f,v.landing-5.3f*delta);
     const float height=predicted.crouched?eyeLow:eyeStanding;
     eyeHeight=std::lerp(eyeHeight,height,approach(19.f,delta));
-    auto feet=glm::mix(lastPosition,xyz(bodyOrigin(predicted)),accumulator/dt);
-    v.eye=feet+error+glm::vec3(0,eyeHeight-.012f*std::sin(v.landing*3.14159f),0);
     v.yaw=yaw;v.pitch=pitch;
     updateGestures(v,state,delta,world);
+    if(state.phase==Phase::Result) {
+        // The authoritative body is already stationary. Do not rewind
+        // the camera at running speed or wait for another input tick.
+        const auto goal=xyz(bodyOrigin(predicted))+glm::vec3(0,height,0);
+        const bool arriving=v.match.phase!=Phase::Result;
+        const bool continuous=v.connected&&v.seat==seat&&v.match.round==state.round;
+        if(arriving||!continuous||finishSpan==0) {
+            finishFrom=continuous?v.eye:goal;
+            const float gap=glm::distance(finishFrom,goal);
+            finishSpan=std::min(.54f,.16f+.34f*gap);
+            if(gap>1.8f||!lineOfSight(world,state,pose(finishFrom),pose(goal)))finishFrom=goal;
+        }
+        const auto eye=glm::mix(finishFrom,goal,glm::smoothstep(0.f,finishSpan,v.finishAge));
+        if(stats&&continuous) {
+            const float step=glm::distance(eye,v.eye);
+            if(arriving)stats->finishFirst.push_back(step);
+            if(v.finishAge<=finishSpan+delta)stats->finishStep.push_back(step);
+        }
+        v.eye=eye;
+        v.correction=glm::distance(eye,goal);
+    } else {
+        const auto feet=glm::mix(lastPosition,xyz(bodyOrigin(predicted)),accumulator/dt);
+        v.eye=feet+error+glm::vec3(0,eyeHeight-.012f*std::sin(v.landing*3.14159f),0);
+    }
+    if(stats && joined)stats->offset.push_back(v.correction);
     v.match=state;v.seat=seat;
     v.match.players[seat]=predicted;
     auto other=interpolate();

@@ -117,3 +117,8 @@ add_executable(undertow_pose_checks EXCLUDE_FROM_ALL tests/pose_checks.cpp src/c
 target_include_directories(undertow_pose_checks PRIVATE src/client)
 target_link_libraries(undertow_pose_checks PRIVATE glm::glm undertow_sim)
 add_dependencies(undertow_pose_checks undertow_map)
+add_executable(undertow_result_checks EXCLUDE_FROM_ALL tests/result_checks.cpp
+  src/client/play.cpp src/client/motion.cpp src/client/gait.cpp)
+target_include_directories(undertow_result_checks PRIVATE src/client)
+target_link_libraries(undertow_result_checks PRIVATE glm::glm undertow_sim)
+add_dependencies(undertow_result_checks undertow_map)
