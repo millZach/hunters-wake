@@ -312,26 +312,40 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         };
         auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
             DrawData d{model,{mirror,float(a),speed,cycle}};push(d);
-            if(pass==Terrain&&(a==CyborgBody||a==AlienBody))
-                pipeline(speed>=0.f && speed<=1.5f ? Actor : Terrain);
+            if(a!=CyborgBody && a!=AlienBody) {
+                const Draw range=a==Cover && speed<.5f?visibility.steelCover:draws[a];
+                issue(range);
+                return;
+            }
             const auto role=a==AlienBody?1:0;
-            if((a==CyborgBody||a==AlienBody)&&pass!=Terrain)
+            if(pass!=Terrain)
                 issue((pass==Sun&&!nearTile?visibility.silhouette:visibility.midDetail)[role]);
-            else if(speed<0&&pass==Terrain&&!v.observer) {
+            else if(speed<0 && !v.observer) {
                 const auto local=std::span(frame.bones).subspan<jointCount,jointCount>();
                 visibility.firstPerson[role].collect(visibleBody,matrix*model,local);
+                // Reject hidden layers of cloth and shell before shading
+                // them. The depth and colour passes share the collar cut.
+                if(clipWater) {
+                    pipeline(HandDepth);batch(visibleBody);
+                    pipeline(Hands);
+                } else pipeline(Terrain);
                 batch(visibleBody);
-            } else if(a==CyborgBody || a==AlienBody) {
+            } else {
                 // Use projected size, so a narrow field of view or a higher
                 // output resolution buys back detail at the same distance.
                 const vec3 at=vec3(model[3])+vec3(0,.94f,0);
                 const float nearSide=glm::distance(v.eye,at)-1.03f;
                 const float focal=.5f*float(size.height)/std::tan(glm::radians(v.fov)*.5f);
-                if(nearSide>std::max(8.5f,1.27f*focal*Visibility::mediumCell))issue(visibility.midDetail[role]);
-                else if(nearSide>std::max(3.85f,1.27f*focal*Visibility::nearCell))issue(visibility.nearDetail[role]);
-                else issue(draws[a]);
-            } else if(a==Cover && speed<.5f)issue(visibility.steelCover);
-            else issue(draws[a]);
+                const bool echo=speed>1.5f;
+                auto range=draws[a];
+                if(nearSide>std::max(8.5f,1.27f*focal*Visibility::mediumCell))range=visibility.midDetail[role];
+                else if(nearSide>std::max(3.85f,1.27f*focal*Visibility::nearCell))range=visibility.nearDetail[role];
+                else if(!echo) {
+                    pipeline(BodyDepth);issue(range);
+                }
+                pipeline(echo?Terrain:Actor);
+                issue(range);
+            }
         };
         std::array<mat4,2> carrier{};
         std::array<bool,2> equipped{};
@@ -362,6 +376,11 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             }
         }
         if(pass==Terrain)stamp(6);
+        if(pass==Terrain && visibility.occluders.count) {
+            push({mat4(1),{mirror,float(Station),0.f,0.f}});
+            pipeline(Prime);
+            issue(visibility.occluders);
+        }
         if(pass!=Sun)pipeline(pass==Reflected?MirrorScenery:Scenery);
         for(int i=0;i<2;++i)if(equipped[i]) {
             const auto first=frame.bones.data()+(i==v.seat?jointCount:0);
@@ -401,11 +420,6 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             // in the masked pipeline in both light and camera space.
             visibility.surfaces(visibleStation,visible,frustum,floor);
             if(pass==Sun)pipeline(SolidSun);
-            if(pass==Terrain && visibility.occluders.count) {
-                pipeline(Prime);
-                issue(visibility.occluders);
-                pipeline(Scenery);
-            }
             batch(visibleStation.solid);
             if(pass==Terrain)stamp(7);
             if(!visibleStation.leaves.empty()) {

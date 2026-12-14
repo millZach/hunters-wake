@@ -261,6 +261,11 @@ Surface transformSurface(InVertex v,bool hunter) {
     return o;
 }
 Surface sceneVS(InVertex v) {return transformSurface(v,true);}
+// Clip the local collar in rest space so the hands can use early depth.
+Surface handsVS(InVertex v,out float neckline:SV_ClipDistance0) {
+    neckline=min(1.29-v.p.y,max(1.-v.p.y,abs(v.p.x)-.21));
+    return transformSurface(v,true);
+}
 Surface sceneryVS(InVertex v) {return transformSurface(v,false);}
 struct ShadowVertex {
     float4 h:SV_Position;
@@ -2293,8 +2298,8 @@ float4 hunterColor(Surface i,bool canDissolve) {
     return float4(toLinear(sceneTint(illuminate(i,false,true,canDissolve),i.h.xy/f.screen.xy)),skin);
 }
 // Test the visible hunter before shading the hundreds of thousands of
-// overlapping layers in the plaits, jacket and gills. The first-person
-// cutaway and the dissolving recall echo still need late depth writes.
+// overlapping layers in the plaits, jacket and gills. Only the recall
+// echo and first-person clip fallback need late depth writes.
 [earlydepthstencil]
 float4 actorPS(Surface i):SV_Target {
     return hunterColor(i,false);

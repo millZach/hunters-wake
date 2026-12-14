@@ -221,8 +221,9 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         if(range<26.f) {
             const auto material=scene.vertices[scene.indices[k]].material;
             const auto area=glm::cross(b-a,c-a);
-            // A cross product has twice the area of its triangle.
-            constexpr float twiceArea=.064f;
+            // Twice the area of a 4 cm square. The depth pass covers
+            // railing faces and window frames, but skips the tiny fittings.
+            constexpr float twiceArea=.0032f;
             if(!vegetation(material) && glm::dot(area,area)>twiceArea*twiceArea) {
                 packed.insert(packed.end(),scene.indices.begin()+k,scene.indices.begin()+k+3);
                 occluders.count+=3;

@@ -107,7 +107,7 @@ int main() try {
     for(unsigned code : {4,32,44,1,45,49,49,32}) {
         const auto first=std::uint32_t(site.vertices.size());
         const float z=first>=18?-8.f:.6f;
-        for(Vec3 p : {Vec3{0,0,z},Vec3{.2f,0,z},Vec3{0,.2f,z}}) {
+        for(Vec3 p : {Vec3{0,0,z},Vec3{.04f,0,z},Vec3{0,.04f,z}}) {
             site.indices.push_back(std::uint32_t(site.vertices.size()));
             site.vertices.push_back({p,{},0,code});
         }
