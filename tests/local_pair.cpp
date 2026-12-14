@@ -61,6 +61,14 @@ void checkWire() {
     require(!receive(),"excess seal charge accepted");
     user.seals=1;user.spare=Spare::Lure;
     require(!receive(),"two items made from one cell");
+    user.seals=0;user.spare=Spare::Unspent;
+    auto& mantle=fitted.players[1];
+    mantle.reachAge=0;mantle.vault=0;
+    mantle.swipe=swipeTicks;mantle.strikeHeld=true;
+    require(receive() && snap.match.players[1].swipe==swipeTicks && snap.match.players[1].strikeHeld,
+            "Free swipe dropped");
+    mantle.reachAge=1;
+    require(!receive(),"Reach and swipe played together");
     net::CommandBatch commands;
     for(unsigned n=1;n<=4;++n)commands.append({Input{n,0,1,0,0,Strike,n+120}});
     // Simulate an expired or dropped transition. No held bit remains by

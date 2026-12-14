@@ -477,12 +477,16 @@ void reach() {
     auto& c=m.players[0];auto& a=m.players[1];
     a.feet={7.5f,0,6};c.feet={7.5f,0,6.91f};
     const Input strike{0,0,0,0,0,Strike};
-    for(int i=0;i<=reachTicks;++i)step(w,m,{Input{},strike});
+    step(w,m,{Input{},strike});
+    check(a.swipe==swipeTicks && !a.reachAge,"Missing out-of-reach gesture");
+    for(int i=0;i<swipeTicks;++i)step(w,m,{Input{},strike});
+    check(!a.swipe,"One press repeated the free swipe");
     check(!a.reachAge && m.winner<0,"contact behind Mantle");
     c.feet.z=5.06f;
     for(int i=0;i<=reachTicks;++i)step(w,m,{strike,Input{}});
     check(!a.reachAge && m.winner<0,"Mantle scored without choosing to strike");
     step(w,m,{Input{},strike});
+    check(a.reachAge==1 && !a.swipe,"A valid reach played a free swipe");
     for(int i=2;i<reachTicks;++i)step(w,m,{});
     check(a.reachAge==reachTicks-1 && m.winner<0,"instant reach");
     step(w,m,{Input{},Input{0,0,0,pi,0,0}});

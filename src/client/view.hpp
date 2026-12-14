@@ -40,6 +40,7 @@ struct PoseFrame {
     struct Handling {
         float collect{},place{},drop{}; // independent fractions remaining
         glm::vec3 source{};
+        float swipeFor{};
         float protectedFor{},veilFor{}; // seconds of protection and pulse cooldown remaining
     };
     std::array<Handling,2> hands{};

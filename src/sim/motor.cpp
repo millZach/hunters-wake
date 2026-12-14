@@ -230,10 +230,15 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     if (p.escape) --p.escape;
     if (p.pulse) --p.pulse;
     if(p.burst)--p.burst;
+    const bool strike=p.role==Role::Alien && m.phase==Phase::Hunt && (input.buttons&Strike);
+    const bool pressed=strike&&!p.strikeHeld;
+    p.strikeHeld=strike;
+    if(p.swipe)--p.swipe;
+    if(p.vault)p.swipe=0;
     if(p.vault && climb(w,m,seat,p))return;
     if((input.buttons&Jump) && input.forward>.55f && std::abs(input.strafe)<.62f &&
        !(input.buttons&Crouch) && vaultTarget(w,m,seat,p,p.vaultTo)) {
-        p.vaultFrom=p.feet;p.vault=vaultTicks;
+        p.vaultFrom=p.feet;p.vault=vaultTicks;p.swipe=0;
         p.jumpWindow=p.groundWindow=0;
         if(climb(w,m,seat,p))return;
     }
@@ -246,6 +251,11 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
 
     if (m.phase == Phase::Hunt && p.role == Role::Alien && !p.pulse && (input.buttons & Focus))
         p.pulse = veilCycle;
+    // Show a free swipe even when there is no target. A legal reach
+    // replaces the gesture in the same tick. It never queues a later tag.
+    if(p.escape||recovering(p))p.swipe=0;
+    else if(pressed && !p.reachAge && !p.swipe && m.phase==Phase::Hunt)
+        p.swipe=swipeTicks;
     const bool running = !p.crouched && (input.buttons & Sprint);
     const float waterDepth = std::clamp((m.water-p.feet.y)/.75f,0.f,1.f);
     const float runSpeed = veiled(p) ? 8.15f : maxSpeed;

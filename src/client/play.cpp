@@ -208,7 +208,11 @@ void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
     const float height=predicted.crouched?eyeLow:eyeStanding;
     eyeHeight=std::lerp(eyeHeight,height,approach(19.f,delta));
     v.yaw=yaw;v.pitch=pitch;
-    updateGestures(v,state,delta,world);
+    // Lead the free swipe immediately on the local wrist. The position
+    // of the opponent and every tag still come from the server.
+    auto gestures=state;
+    gestures.players[seat].swipe=predicted.swipe;
+    updateGestures(v,gestures,delta,world);
     if(state.phase==Phase::Result) {
         // The authoritative body is already stationary. Do not rewind
         // the camera at running speed or wait for another input tick.

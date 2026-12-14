@@ -14,7 +14,7 @@ inline constexpr int lureTicks=8*tickRate, lureDelay=48, sealTicks=8*tickRate;
 enum class Outcome : std::uint8_t { Pending, Contact, Focus, Beacon, Recall, Draw };
 // A mantle pulse trades contact for a short, conspicuous break in tracking.
 inline constexpr int veilDuration = 84, veilRecovery = 20, veilCycle = 480;
-inline constexpr int reachTicks=13;
+inline constexpr int reachTicks=13, swipeTicks=21;
 inline constexpr float reachStart=1.83f, contactRange=1.05f;
 inline constexpr int focusDuration = 69, focusGrace = 4;
 inline constexpr float focusRange = 25.f;
@@ -39,10 +39,10 @@ struct Hunter {
     float yaw{}, pitch{}, focus{}; // focus is normalized progress towards a tag
     std::uint32_t ack{};
     std::uint16_t pulse{}; // ticks until the alien can initiate another pulse
-    std::uint8_t grace{}, jumpWindow{}, groundWindow{}, escape{}, vault{}, reachAge{};
+    std::uint8_t grace{}, jumpWindow{}, groundWindow{}, escape{}, vault{}, reachAge{}, swipe{};
     std::uint16_t burst{},lure{},seals{};
     Spare spare{};
-    bool sideHeld{};
+    bool sideHeld{},strikeHeld{};
     Role role{};
     bool active{}, grounded{}, crouched{}, carrying{}, deployed{}, splashing{}, ready{}, recalled{}, aiming{};
 };

@@ -135,6 +135,7 @@ void finish(Match& m,int winner,Outcome reason) {
     for (auto& p : m.players) {
         p.velocity = {};
         p.aiming = false;
+        p.swipe=0;
         p.splashing = false;
         p.ready = false;
     }
@@ -158,7 +159,7 @@ void tag(Match& m,int winner) {
     victim.escape=escapeWindow;
     victim.jumpWindow=victim.groundWindow=victim.vault=0;
     victim.vaultFrom=victim.vaultTo={};victim.burst=0;
-    for(auto& p:m.players) {p.focus=0;p.grace=0;p.reachAge=0;}
+    for(auto& p:m.players) {p.focus=0;p.grace=0;p.reachAge=p.swipe=0;}
 }
 void reset(const World& w, Match& m, bool rematch) {
     Match next = newMatch(w);
@@ -231,6 +232,7 @@ bool advanceReach(const World& w,const Match& m,Hunter& a,const Hunter& c,bool s
         a.reachAge=0;
         return false;
     }
+    a.swipe=0;
     if(a.reachAge<reachTicks)++a.reachAge;
     return a.reachAge==reachTicks && !recovering(a) && distance<=contactRange;
 }

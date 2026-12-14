@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x0c575455; // UTW, revision 12
+constexpr std::uint32_t protocol = 0x0d575455; // UTW, revision 13
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,6> pulse{Jump,Interact,Shelter,Ready,Strike,Focus};
@@ -127,7 +127,8 @@ inline Writer encode(const Match& m, int seat) {
         w.vec(p.feet); w.vec(p.velocity); w.vec(p.shelter);
         w.scalar(p.yaw); w.scalar(p.pitch); w.scalar(p.focus);
         w.scalar(p.pulse); w.scalar(p.grace); w.scalar(p.jumpWindow); w.scalar(p.groundWindow);
-        w.scalar(p.reachAge);w.scalar(p.vault);w.scalar(p.burst);w.scalar<std::uint8_t>(p.sideHeld);
+        w.scalar(p.reachAge);w.scalar(p.swipe);w.scalar<std::uint8_t>(p.strikeHeld);
+        w.scalar(p.vault);w.scalar(p.burst);w.scalar<std::uint8_t>(p.sideHeld);
         if(p.vault){w.vec(p.vaultFrom);w.vec(p.vaultTo);}
         w.scalar(p.lure);w.scalar(p.spare);w.scalar(p.seals);
         if(p.lure)w.vec(p.lureOrigin);
@@ -161,7 +162,10 @@ inline bool decode(Reader r, Snapshot& out) {
         p.jumpWindow = r.scalar<std::uint8_t>(); p.groundWindow = r.scalar<std::uint8_t>();
         if (p.pulse>veilCycle || p.grace>focusGrace || p.jumpWindow>7 || p.groundWindow>5) return false;
         p.reachAge=r.scalar<std::uint8_t>();
-        if(p.reachAge>reachTicks)return false;
+        p.swipe=r.scalar<std::uint8_t>();
+        auto strike=r.scalar<std::uint8_t>();
+        if(p.reachAge>reachTicks || p.swipe>swipeTicks || strike>1 || (p.swipe&&p.reachAge))return false;
+        p.strikeHeld=strike!=0;
         p.vault=r.scalar<std::uint8_t>();p.burst=r.scalar<std::uint16_t>();
         auto heldSide=r.scalar<std::uint8_t>();
         if(p.vault>=vaultTicks || p.burst>sidestepCycle || heldSide>1)return false;

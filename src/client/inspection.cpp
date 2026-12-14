@@ -473,7 +473,7 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
         }
         v.recall[i].age=std::lerp(a.recall[i].age,b.recall[i].age,t);
         for(auto member:{&PoseFrame::Handling::collect,&PoseFrame::Handling::place,&PoseFrame::Handling::drop,
-                         &PoseFrame::Handling::protectedFor,&PoseFrame::Handling::veilFor}) {
+                         &PoseFrame::Handling::protectedFor,&PoseFrame::Handling::veilFor,&PoseFrame::Handling::swipeFor}) {
             const float f=a.hands[i].*member,g=b.hands[i].*member;
             if(f>=g)v.hands[i].*member=std::lerp(f,g,t);
         }

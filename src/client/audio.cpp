@@ -22,7 +22,27 @@ namespace fs=std::filesystem;
 constexpr int rate=48000;
 constexpr float tau=6.28318531f;
 using Samples=std::vector<float>;
-enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,ClipCount=28};
+enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,ClipCount=29};
+// Air over a moving crest. The short, band-limited rush peaks as the
+// empty hand crosses the body. No contact transient on this sound.
+Samples swipeSound() {
+    Samples out(rate*swipeTicks/tickRate);
+    std::uint32_t seed=0xa719fe13u;
+    float lo=0,mid=0,air=0;
+    for(std::size_t k=0;k<out.size();++k) {
+        seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+        const float noise=float(seed>>8)*(2.f/16777216.f)-1.f;
+        const float t=float(k)/float(out.size());
+        const float gust=std::sin(tau*.5f*t);
+        const float weight=gust*gust*gust*gust;
+        air+=(noise-air)*(.183f+.36f*weight);
+        mid+=(air-mid)*(.063f+.113f*weight);
+        lo+=(mid-lo)*.037f;
+        out[k]=weight*(1.42f*(mid-lo)+.292f*(air-mid));
+    }
+    return out;
+}
+
 Samples readClip(const fs::path& file,int channels) {
     // Only the shipped, canonical 16-bit PCM assets are accepted.
     std::ifstream f(file,std::ios::binary|std::ios::ate);
@@ -296,6 +316,12 @@ class Mixer {
         for(int i=0;i<2;i++) {
             const auto& p=m.players[i];const auto& was=last.players[i];
             const auto source=locate(v,i);
+            if(p.swipe && !was.swipe) {
+                auto wind=source;
+                if(i==v.seat)wind.pan=.154f;
+                play(Sweep,wind,.369f,.971f+.018f*((m.tick/7)%5));
+                if(i!=v.seat)caption(v,"Swipe",2,source,.369f);
+            }
             if(p.reachAge && !was.reachAge && (!lastStrain||m.tick-lastStrain>48)) {
                 lastStrain=m.tick;
                 if(i!=v.seat)caption(v,"Rasp",4,source,.489f);
@@ -389,6 +415,7 @@ public:
         if(!speakers)field.load(root/"ears.bin");
         rain=readClip(root/"rain.wav",2);
         shore=readClip(root/"shore.wav",2);
+        clips[Sweep]=swipeSound();
         int id=0;
         for(auto prefix:{"boots","metal","water","servo","splash"}) {
             for(int j=0;j<5 && id<Exhale;j++)

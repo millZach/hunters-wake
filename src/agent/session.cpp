@@ -144,6 +144,8 @@ Json snapshot(const World& w, const Match& m) {
         player["seals_fitted"]=p.spare==Spare::Seals;
         player["seal_ticks"]=p.seals;
         player["quiet_wading"]=quietWading(m,p);
+        player["swipe_ticks"]=p.swipe;
+        player["strike_held"]=p.strikeHeld;
         player["tag_available"]=player.at("can_tag");
         auto pose=m.players[seat];
         const bool mantle=pose.role==Role::Alien;
@@ -184,7 +186,7 @@ Json info(){
             {"vault","Jump while moving forward into low cargo. The landing must be clear."},
             {"vault_ticks",vaultTicks},{"sidestep_ticks",sidestepTicks},{"sidestep_cycle",sidestepCycle},
             {"sidestep","With Kestrel, sprint sideways without focus, then release to rearm."},
-            {"reach_ticks",reachTicks},{"reach_start_m",reachStart},{"contact_range_m",contactRange},
+            {"swipe_ticks",swipeTicks},{"reach_ticks",reachTicks},{"reach_start_m",reachStart},{"contact_range_m",contactRange},
             {"escape_ticks",escapeWindow},{"focus_range_m",focusRange},{"focus_ticks",focusDuration},{"max_view_age",maxViewAge},{"jitter_grace_ticks",focusGrace},
             {"pulse_ticks",veilDuration},{"recovery_ticks",veilRecovery},{"cooldown_ticks",veilCycle}}},
         {"practice",{{"tactics",tactics},{"levels",levels},
@@ -302,6 +304,7 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
             }
             const auto old=m;
             step(world,m,commands);
+            if(automaticReach)for(auto& p:m.players)p.swipe=0;
             if(frozen) {
                 block.push_back(commands);
                 if(block.size()==tickRate) {
@@ -332,6 +335,8 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","recall"},{"feet",vec(m.players[i].feet)}});
                 if(!old.players[i].vault && m.players[i].vault)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","vault"},{"landing",vec(m.players[i].vaultTo)}});
+                if(!old.players[i].swipe && m.players[i].swipe)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","swipe"}});
                 if(!old.players[i].reachAge && m.players[i].reachAge && m.phase==Phase::Hunt)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","reach"},{"target",1-i}});
                 if(old.players[i].reachAge && !m.players[i].reachAge && m.phase==Phase::Hunt && tagged<0)

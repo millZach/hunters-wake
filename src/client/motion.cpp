@@ -289,6 +289,13 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const auto pulse=motion::sample(motion::veil,alien?veilTime:.0f);
     const auto pursuit=motion::sample(motion::intercept,alien&&!p.escape?v.contactReach:0.f);
     const float tag=pursuit.a;
+    // Let the shoulder follow an empty swipe. The return hand balances
+    // the momentum while the feet and the player's camera stay in place.
+    const float stroke=1.f-gear.swipeFor/(swipeTicks*dt);
+    const float free=alien && !p.vault && !p.escape && !tagged?
+        (1-glm::smoothstep(.0f,.63f,v.contactReach))*(1-pulse.a)*(1-task.a):0.f;
+    const float cut=free*glm::smoothstep(.086f,.496f,stroke)*(1-glm::smoothstep(.52f,.968f,stroke));
+    const float gather=free*glm::smoothstep(.0f,.256f,stroke)*(1-glm::smoothstep(.282f,.639f,stroke));
     // Flinch towards a visible reaching arm. A rear approach must not
     // silently warn the player. No camera or movement input is taken over.
     const auto gap=xyz(bodyOrigin(v.match.players[1-index]))-root;
@@ -339,12 +346,12 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         vaultCarry=hold.outward*(clear*std::max(0.f,.43f+.047f*pushOff-space));
         vaultCarry.y=climb*(.111f+.232f*high+.044f*(1-high)*pushOff);
     }
-    const float lean=.047f+.301f*fold+(alien?0.f:.099f)*braceWeight+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.237f:.037f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
+    const float lean=.047f+.118f*cut-.057f*gather+.301f*fold+(alien?0.f:.099f)*braceWeight+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.237f:.037f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
         .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+climbLean+stagger.b*(alien?.352f:.073f)-.449f*kneel;
     const float recoil=tagged?follow.c:0.f;
     const float align=p.vault?.63f*std::atan2(hold.outward.x,hold.outward.z)*
         glm::smoothstep(0.f,.128f,climbTime)*(1.f-glm::smoothstep(.167f,.325f,climbTime)):0.f;
-    const float turn=align+task.c+.208f*poise+v.contactSide*(.236f*pursuit.b-.183f*protect.c+
+    const float turn=align+task.c+.249f*cut-.186f*gather+.208f*poise+v.contactSide*(.236f*pursuit.b-.183f*protect.c+
                      (alien?.142f:.238f)*flinch-.276f*stagger.b);
     auto pivot=[&](int n){return xyz(bind[n]);};
     // Transfer weight over the lead toes and raise the trailing hock.
@@ -508,15 +515,22 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         // the other wrist low until focus, leaving a gap under the chin.
         if(alien||!s) {
             const float carry=gear::carryWeight(v,index);
-            const float raise=alien?(s?1.f:.953f):1.f;
-            const auto ray=gear::heading(v,index,side,1.f);
-            const float roll=alien?.654f:.213f;
+            const float raise=alien?(s?1.f:.931f):1.f;
+            auto ray=gear::heading(v,index,side,1.f);
+            float roll=alien?(s?.816f:.658f):.213f;
             const float space=v.gait[index].armRoom;
             const float steady=carry*raise*space;
-            const float height=(alien?(s?1.343f:1.294f):1.306f+.119f*aim)-
+            const float height=(alien?(s?1.338f:1.223f):1.306f+.119f*aim)-
                  .568f*low-.065f*run+.023f*momentum+.006f*breathe+.496f*ray.y;
-            const float ahead=(alien?.611f:.438f+.038f*aim)+.028f*momentum+.51f*shift;
-            const vec3 home{side*((alien?.384f:.245f)+.036f*run),height,-ahead};
+            const float ahead=(alien?(s?.604f:.641f):.438f+.038f*aim)+.032f*momentum+.51f*shift;
+            vec3 home{side*((alien?.384f:.245f)+.036f*run),height,-ahead};
+            if(alien && s) {
+                home+=vec3(.127f*gather-.389f*cut,.081f*gather-.163f*cut,-.057f*gather+.047f*cut);
+                ray=normalize(ray+vec3(-.583f*cut,.147f*gather-.153f*cut,0));
+                roll+=.341f*gather-.74f*cut;
+            } else if(alien) {
+                home+=vec3(-.085f*cut,-.087f*cut,.177f*cut);
+            }
             const auto natural=point(skin[arm+2],pivot(arm+3));
             taskPose(skin,bind,arm+1,side,alien,steady,mix(natural,home,steady),ray,Palm::Gear,roll);
         }
@@ -739,6 +753,8 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         };
         hand.protectedFor=follow(hand.protectedFor,after.escape);
         hand.veilFor=follow(hand.veilFor,after.pulse);
+        hand.swipeFor=after.swipe?follow(hand.swipeFor,after.swipe):
+            std::max(0.f,hand.swipeFor-delta);
         decay(hand.collect);decay(hand.place);decay(hand.drop);
         const unsigned flags=unsigned(after.carrying)+2u*after.deployed+4u*after.recalled+8u*(after.spare!=Spare::Unspent);
         const unsigned events=flags&~v.observed[i];
