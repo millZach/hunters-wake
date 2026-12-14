@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Reexport,
+    [switch]$Hunters,
     [switch]$Offline,
     [switch]$ConfigureOnly,
     [switch]$Headless,
@@ -68,14 +69,17 @@ try {
         & "$pkg\vcpkg.exe" @install
         Confirm-ExitCode 'Installing engine dependencies'
     }
-    if ($Reexport -or !(Test-Path -LiteralPath 'content/tide-station.glb')) {
+    if ($Hunters -and $Reexport) { throw 'Choose either a full export or just the hunters.' }
+    if ($Reexport -or $Hunters -or !(Test-Path -LiteralPath 'content/tide-station.glb') -or !(Test-Path -LiteralPath 'content/hunters.glb')) {
         $blender = $env:BLENDER_EXE
         if (!$blender) {
             $blender = Get-ChildItem -Path "$env:ProgramFiles\Blender Foundation\Blender *\blender.exe" -File |
                 Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
         }
         if (!$blender) { throw 'Set BLENDER_EXE to Blender 5.2 or use the pre-exported station.' }
-        & $blender -b --factory-startup --python-exit-code 1 -P 'content/blender/tide_station.py'
+        $artArgs = @()
+        if ($Hunters -and (Test-Path -LiteralPath 'content/tide-station.glb')) { $artArgs = @('--','--actors-only') }
+        & $blender -b --factory-startup --python-exit-code 1 -P 'content/blender/tide_station.py' @artArgs
         Confirm-ExitCode 'Exporting Tide Station'
     }
     $params = @('--no-warn-unused-cli','-S','.', '-B','out/build','-G','Visual Studio 17 2022','-A','x64','-T','v143',

@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "telemetry.hpp"
 #include "undertow/session.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -261,7 +262,7 @@ void renderAudio(const World& w,const fs::path& data,const fs::path& replay,cons
     std::array<float,2*rate/tickRate> tmp{};
     View v{};v.seat=seat;v.connected=true;
     std::vector<int16_t> samples;
-    std::size_t peak=0;
+    std::size_t peak=0,clipped=0;
     sim.onTick=[&](const Match& m) {
         if(m.tick<=firstTick)return;
         if(samples.size()>=2*rate*240)throw std::runtime_error("Choose up to 240 seconds of game audio");
@@ -270,6 +271,7 @@ void renderAudio(const World& w,const fs::path& data,const fs::path& replay,cons
         for(float n:tmp) {
             const int value=int(std::lround(n*32767));
             peak=std::max(peak,std::size_t(std::abs(value)));
+            if(std::abs(value)>32767)++clipped;
             samples.push_back(std::int16_t(std::clamp(value,-32767,32767)));
         }
     };
@@ -284,6 +286,7 @@ void renderAudio(const World& w,const fs::path& data,const fs::path& replay,cons
     dst.write(reinterpret_cast<const char*>(samples.data()),size);
     dst.close();
     if(!dst)throw std::runtime_error("Could not save WAV");
+    audioReport(samples,rate,clipped);
     std::cout<<"Stereo / seat "<<seat<<" / "<<samples.size()/2<<" frames / peak "<<peak<<"/32767\n";
 }
 } // namespace undertow

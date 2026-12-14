@@ -6,6 +6,8 @@
 #include <stb_image.h>
 #include <glm/packing.hpp>
 #include "undertow/surfaces.hpp"
+#include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -43,9 +45,30 @@ int main(int argc,char** argv) try {
     std::vector<unsigned char> color(planeBytes),surface(planeBytes);
     for(unsigned i=0;i<layers;i++) {
         const std::string id=names[i];
+        if(id=="kestrel") {
+            auto tile=bytes(root/"kestrel.skin");
+            if(tile.size()!=4+3*side*side || std::memcmp(tile.data(),"UWS1",4)!=0)
+                throw std::runtime_error("Invalid Kestrel face tile");
+            auto sample=[&](int x,int y) {
+                x=std::clamp(x,0,int(side)-1);y=std::clamp(y,0,int(side)-1);
+                const auto* c=tile.data()+4+3*(x+y*side);
+                return .31f*c[0]+.56f*c[1]+.13f*c[2];
+            };
+            auto slope=[](float d){return (unsigned char)std::clamp(128.f+1.48f*d,96.f,160.f);};
+            for(int y=0;y<int(side);++y)for(int x=0;x<int(side);++x) {
+                const auto p=y*side+x;
+                const auto j=4*(i*side*side+p);
+                std::copy_n(tile.data()+4+3*p,3,color.data()+j);color[j+3]=255;
+                surface[j]=slope(sample(x-1,y)-sample(x+1,y));
+                surface[j+1]=slope(sample(x,y+1)-sample(x,y-1));
+                surface[j+2]=117;surface[j+3]=0;
+            }
+            continue;
+        }
         Scan base(root/(id+"_diff_1k.jpg")),normal(root/(id+"_nor_gl_1k.jpg")),arm(root/(id+"_arm_1k.jpg"));
         std::unique_ptr<Scan> alpha;
-        if(id=="pine_tree_01_twig")alpha=std::make_unique<Scan>(root/(id+"_alpha_1k.jpg"));
+        if(id=="pine_tree_01_twig" || id=="fern_02" || id=="shrub_03")
+            alpha=std::make_unique<Scan>(root/(id+"_alpha_1k.jpg"));
         for(unsigned y=0;y<side;y++)for(unsigned x=0;x<side;x++){
             const auto c=base.at(x,y),n=normal.at(x,y),a=arm.at(x,y);
             const unsigned j=4*((i*side+y)*side+x);

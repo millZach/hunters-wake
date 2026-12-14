@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x03575455; // UTW, revision 3
+constexpr std::uint32_t protocol = 0x04575455; // UTW, revision 4
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,4> pulse{Jump,Interact,Shelter,Ready};
@@ -107,7 +107,7 @@ inline bool decode(Reader r,CommandBatch& batch) {
 inline Writer encode(const Match& m, int seat) {
     Writer w(Kind::State);
     w.scalar<std::uint8_t>(static_cast<std::uint8_t>(seat));
-    w.scalar(m.tick); w.scalar(m.round); w.scalar(m.remaining);
+    w.scalar(m.tick); w.scalar(m.round); w.scalar(m.remaining); w.scalar(m.huntElapsed);
     w.scalar(m.phase); w.scalar(m.winner); w.scalar(m.water);
     for (auto id : m.pickupOwner) w.scalar(id);
     for (auto score : m.score) w.scalar(score);
@@ -126,7 +126,8 @@ inline bool decode(Reader r, Snapshot& out) {
     out.seat = r.scalar<std::uint8_t>();
     Match& m = out.match;
     m.tick = r.scalar<std::uint32_t>(); m.round = r.scalar<std::uint32_t>();
-    m.remaining = r.scalar<std::uint32_t>(); m.phase = r.scalar<Phase>();
+    m.remaining = r.scalar<std::uint32_t>(); m.huntElapsed = r.scalar<std::uint32_t>();
+    m.phase = r.scalar<Phase>();
     m.winner = r.scalar<std::int8_t>(); m.water = r.scalar<float>();
     for (auto& id : m.pickupOwner) {
         id = r.scalar<std::int8_t>();
@@ -151,6 +152,6 @@ inline bool decode(Reader r, Snapshot& out) {
         if (p.role > Role::Alien || p.focus < 0 || p.focus > 1) return false;
     }
     return r.done() && out.seat < 2 && m.players[out.seat].active && m.phase <= Phase::Result &&
-           m.winner >= -1 && m.winner <= 1 && m.remaining <= huntTicks;
+           m.winner >= -1 && m.winner <= 1 && m.remaining <= huntTicks && m.huntElapsed <= huntTicks;
 }
 } // namespace undertow::net

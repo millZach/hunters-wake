@@ -194,4 +194,4 @@ def rails(a,b,n,mat=RAIL,thick=.033,height=1.04,mid=True):
             tube((6,'605548'),p+up*.88,p+up*.922,thick*1.19,11)
     tube(mat,a+up,b+up,thick*1.18,16)
     if mid:
-        tube(mat,a+.52*up,b+.52*up,thick*.76,6)
+        tube(mat,a+.52*up,b+.52*up,thick*.76,12)

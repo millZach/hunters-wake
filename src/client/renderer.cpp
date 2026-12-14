@@ -1,5 +1,6 @@
 #include "device.hpp"
 #include "motion.hpp"
+#include "telemetry.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -40,14 +41,24 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     auto sun=glm::orthoRH_ZO(-32.f,32.f,-32.f,32.f,1.f,147.f);
     sun[1][1]*=-1;
     f.sunProj=sun*glm::lookAtRH(center+light*86.f,center,up);
+    // Snap the centre of the near cascade in light space. Its 6.84 mm
+    // texels stay stationary on surfaces while the hunter moves or looks.
+    constexpr float half=7.f,step=half*2.f/2048.f;
+    const auto lightView=glm::lookAtRH(center+light*86.f,center,up);
+    const auto offset=glm::round(glm::vec2(lightView*vec4(view.eye,1))/step)*step;
+    auto close=glm::orthoRH_ZO(offset.x-half,offset.x+half,offset.y-half,offset.y+half,1.f,147.f);
+    close[1][1]*=-1;close[3][1]*=-1;
+    f.closeSun=close*lightView;
     f.eyeTime=vec4(view.eye,view.seconds);
     f.screen=vec4(float(wh.width),float(wh.height),m.water,plane);
     f.sun=vec4(light,1.f);
     f.state=vec4(view.hunt,self.role==Role::Alien?1.f:0.f,view.feedback,veiled(other)?1.f:0.f);
     f.flow=vec4(other.velocity.x,other.velocity.z,other.feet.y,other.grounded?1.f:0.f);
     f.localFlow=vec4(self.velocity.x,self.velocity.z,self.feet.y,self.grounded?1.f:0.f);
-    f.interaction=vec4(std::max(self.focus,other.focus),veiled(self)?1.f:0.f,
+    f.interaction=vec4(view.focusLight,veiled(self)?1.f:0.f,
                        float(self.escape)/escapeWindow,float(other.escape)/escapeWindow);
+    f.echoA=vec4(view.recall[0].origin,view.recall[0].age);
+    f.echoB=vec4(view.recall[1].origin,view.recall[1].age);
     f.contact=vec4(xyz(other.feet),other.active && view.showRemote?1.f:0.f);
     f.coverA=vec4(xyz(self.shelter),self.deployed?1.f:0.f);
     f.coverB=vec4(xyz(other.shelter),other.deployed?1.f:0.f);
@@ -74,6 +85,22 @@ void beginPass(VkCommandBuffer cmd,VkExtent2D extent,const Image* depth,VkImageV
 }
 }
 
+void Renderer::Impl::timings(FrameSlot& slot) {
+    if(!slot.timestampReady)return;
+    slot.timestampReady=false;
+    std::array<std::uint64_t,6> t{};
+    const auto result=vkGetQueryPoolResults(device,slot.timestamps,0,6,sizeof t,t.data(),
+                                           sizeof(t.front()),VK_QUERY_RESULT_64_BIT);
+    if(result==VK_NOT_READY)return;
+    check(result,"Read GPU timestamps");
+    if(!slot.measure)return;
+    const auto mask=UINT64_MAX>>(64-timestampBits);
+    const auto cost=[&](std::size_t a,std::size_t b) {
+        return float(((t[b]-t[a])&mask)*double(properties.limits.timestampPeriod)*1e-6);
+    };
+    report->gpu[0].push_back(cost(0,5));
+    for(std::size_t i=1;i<t.size();++i)report->gpu[i].push_back(cost(i-1,i));
+}
 void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,bool capture) {
     // Sample the same rotated grid in motion and at rest. A cut never inherits
     // the last viewpoint, even when several inspections share one swapchain.
@@ -98,6 +125,14 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(cmd,&begin),"Begin frame");
+    if(slot.timestamps) {
+        vkCmdResetQueryPool(cmd,slot.timestamps,0,6);
+        vkCmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,slot.timestamps,0);
+        slot.measure=framesSeen++>=6;
+    }
+    const auto stamp=[&](unsigned k){
+        if(slot.timestamps)vkCmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,slot.timestamps,k);
+    };
     vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&slot.descriptor,0,nullptr);
     const VkDeviceSize offset=0;
     vkCmdBindVertexBuffers(cmd,0,1,&vertices.buffer,&offset);
@@ -106,32 +141,50 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     auto push=[&](const DrawData& d){
         vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(d),&d);
     };
-    auto geometry=[&](Pipeline pass){
+    auto geometry=[&](Pipeline pass,bool nearTile=false){
         pipeline(pass);
-        const float mirror=pass==Reflected?1.f:0.f;
+        const float mirror=nearTile?2.f:pass==Reflected?1.f:0.f;
+        const auto& matrix=nearTile?frame.closeSun:pass==Sun?frame.sunProj:pass==Reflected?frame.mirrorProj:frame.viewProj;
+        const Frustum frustum(matrix);
+        std::uint32_t submitted=0;
+        const auto issue=[&](Draw range){
+            vkCmdDrawIndexed(cmd,range.count,1,range.first,0,0);
+            submitted+=range.count/3;
+        };
         auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
             DrawData d{model,{mirror,float(a),speed,cycle}};push(d);
-            const auto& range=draws[a];
-            vkCmdDrawIndexed(cmd,range.count,1,range.first,0,0);
+            const auto role=a==AlienBody?1:0;
+            if((a==CyborgBody||a==AlienBody)&&pass!=Terrain)
+                issue((pass==Sun&&!nearTile?visibility.silhouette:visibility.midDetail)[role]);
+            else if(speed<0&&pass==Terrain)issue(visibility.firstPerson[role]);
+            else issue(draws[a]);
         };
         const auto& other=v.match.players[1-v.seat];
         if(other.active&&v.showRemote) {
             auto model=glm::rotate(moveTo(xyz(other.feet)),-other.yaw,vec3(0,1,0));
 
-            draw(other.role==Role::Cyborg?CyborgBody:AlienBody,model,v.remoteSpeed,v.stride);
+            const auto asset=other.role==Role::Cyborg?CyborgBody:AlienBody;
+            if(frustum.sees(xyz(other.feet)+vec3(0,.95f,0),vec3(1.52f,1.42f,1.52f)))
+                draw(asset,model,v.remoteSpeed,v.stride);
+            const auto& echo=v.recall[1-v.seat];
+            if(echo.age<.51f && pass==Terrain) {
+                const auto origin=glm::rotate(moveTo(echo.origin),-echo.yaw,vec3(0,1,0));
+                draw(asset,origin,2.f,echo.age/.51f);
+            }
         }
-        if(v.body && pass==Terrain) {
+        if(v.body) {
             const auto& me=v.match.players[v.seat];
             auto feet=v.eye-vec3(0,std::lerp(eyeStanding,eyeLow,v.localLow),0);
             auto model=glm::rotate(moveTo(feet),-v.yaw,vec3(0,1,0));
-            model=glm::translate(model,vec3(0,0,.158f+.16f*v.localLow));
-            draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,-1.f,v.localStride);
+            if(pass==Terrain)model=glm::translate(model,vec3(0,0,.158f+.16f*v.localLow));
+            if(pass!=Reflected || frustum.sees(feet+vec3(0,1,0),vec3(1.01f,1.14f,1.01f)))
+                draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,-1.f,v.localStride);
         }
         for(std::size_t i=0;i<v.match.pickupOwner.size();i++){
             if(v.match.pickupOwner[i]>=0) continue;
             auto p=xyz(pickups[i]);
             p.y=std::max(p.y,v.match.water-.075f+.025f*std::sin(v.seconds*2.9f+float(i)));
-            draw(Supply,glm::rotate(moveTo(p),float(i)*.9f+.26f,vec3(0,1,0)));
+            if(frustum.sees(p,vec3(.72f)))draw(Supply,glm::rotate(moveTo(p),float(i)*.9f+.26f,vec3(0,1,0)));
         }
         for(const auto& p:v.match.players) if(p.deployed) draw(Cover,moveTo(xyz(p.shelter)));
         if(v.match.phase==Phase::Prepare || v.match.phase==Phase::Waiting) {
@@ -144,22 +197,36 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             arm(7.52f,5.27f,0);arm(12.6f,3.41f,0);arm(18,6,0);
             arm(1.73f,5.74f,3.6f);
         }
-        draw(Station,mat4(1));
+        visibility.collect(visible,frustum,v.eye,pass==Reflected?frame.screen.w:-1e9f);
+        push({mat4(1),{mirror,float(Station),0.f,0.f}});
+        for(auto k:visible)issue(visibility.chunks[k].indices);
+        if(report) {
+            auto& samples=report->triangles[pass==Sun?0:pass==Reflected?1:2];
+            if(nearTile)samples.back()+=float(submitted);
+            else samples.push_back(float(submitted));
+        }
         if(pass!=Sun) {pipeline(Sky);vkCmdDraw(cmd,3,1,0,0);}
     };
     beginPass(cmd,slot.shadow.extent,&slot.shadow);
-    geometry(Sun);
+    for(int i=0;i<2;++i) {
+        const VkViewport tile{float(i*2048),0,2048.f,2048.f,0.f,1.f};
+        vkCmdSetViewport(cmd,0,1,&tile);
+        geometry(Sun,i==1);
+    }
     vkCmdEndRendering(cmd);
+    stamp(1);
     changeImage(cmd,slot.shadow.image,depthAspect,depthTarget,sampleTarget);
     changeImage(cmd,slot.reflection.image,colorAspect,discard,colorTarget);
     beginPass(cmd,slot.mirrorDepth.extent,&slot.mirrorDepth,slot.reflection.view);
     geometry(Reflected);
     vkCmdEndRendering(cmd);
+    stamp(2);
     changeImage(cmd,slot.reflection.image,colorAspect,colorTarget,sampleTarget);
     changeImage(cmd,slot.sceneColor.image,colorAspect,discard,colorTarget);
     beginPass(cmd,size,&slot.depth,slot.sceneColor.view);
     geometry(Terrain);
     vkCmdEndRendering(cmd);
+    stamp(3);
     // Preserve the opaque color and depth. A refracted sample must not read
     // a target while the water pass is writing to it.
     auto preserve=[&](const Image& src,const Image& copy,VkImageAspectFlags aspect,VkImageLayout attachment) {
@@ -179,6 +246,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     pipeline(Water);vkCmdDraw(cmd,6*160*160,1,0,0);
     pipeline(Rain);vkCmdDraw(cmd,6*3700,1,0,0);
     vkCmdEndRendering(cmd);
+    stamp(4);
     changeImage(cmd,slot.sceneColor.image,colorAspect,colorTarget,sampleTarget);
     changeImage(cmd,slot.depth.image,depthAspect,depthTarget,sampleTarget);
     // Two in-flight slots share the histories on the graphics queue. Wait
@@ -199,6 +267,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         vkCmdDraw(cmd,uint32_t(overlay.size()),1,0,0);
     }
     vkCmdEndRendering(cmd);
+    stamp(5);
     if(capture) {
         if(!slot.readback.buffer) slot.readback=buffer(VkDeviceSize(size.width)*size.height*4,VK_BUFFER_USAGE_TRANSFER_DST_BIT,true);
         changeImage(cmd,target.image,colorAspect,colorTarget,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -229,6 +298,7 @@ void Renderer::Impl::saveFrame(FrameSlot& slot,const std::filesystem::path& path
                                             bytes.data(),int(extent.width)*4);
         out.close();
         if(!ok || !out)throw std::runtime_error("Could not save screenshot");
+        imageReport(path.filename().string(),bytes,extent.width,extent.height);
         std::cout<<"Captured "<<path.filename().string()<<std::endl;
     });
 }
@@ -236,6 +306,7 @@ bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
     if(changed&&!rebuild()) return false;
     auto& s=slots[cursor];
     check(vkWaitForFences(device,1,&s.fence,VK_TRUE,UINT64_MAX),"Frame fence");
+    timings(s);
     std::uint32_t imageIndex=0;
     auto result=vkAcquireNextImageKHR(device,chain,UINT64_MAX,s.available,VK_NULL_HANDLE,&imageIndex);
     if(result==VK_ERROR_OUT_OF_DATE_KHR){changed=true;return false;}
@@ -251,6 +322,7 @@ bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
     submit.commandBufferCount=1;submit.pCommandBuffers=&s.cmd;
     submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&target.ready;
     check(vkQueueSubmit(queue,1,&submit,s.fence),"Queue frame");
+    s.timestampReady=bool(s.timestamps);
     VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     p.waitSemaphoreCount=1;p.pWaitSemaphores=&target.ready;p.swapchainCount=1;
     p.pSwapchains=&chain;p.pImageIndices=&imageIndex;
@@ -261,14 +333,21 @@ bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
     cursor=(cursor+1)%slots.size();
     return true;
 }
-Renderer::Renderer(SDL_Window* window,const std::filesystem::path& data,const Scene& scene,const World& world,bool vsync)
+Renderer::Renderer(SDL_Window* window,const std::filesystem::path& data,const Scene& scene,const World& world,bool vsync,Telemetry* report)
 :impl(std::make_unique<Impl>()) {
+    impl->report=report;
     impl->pickups=world.pickups;
     impl->footing=world;
     impl->init(window,data,scene,vsync);
 }
 Renderer::~Renderer()=default;
-void Renderer::finishCaptures(){if(impl->writing.valid())impl->writing.get();}
+void Renderer::finishCaptures(){
+    if(impl->writing.valid())impl->writing.get();
+    for(auto& s:impl->slots)if(s.timestampReady) {
+        check(vkWaitForFences(impl->device,1,&s.fence,VK_TRUE,UINT64_MAX),"Final timings");
+        impl->timings(s);
+    }
+}
 void Renderer::resize(){
     int width=0,height=0;
     SDL_GetWindowSizeInPixels(impl->window,&width,&height);

@@ -1,6 +1,6 @@
 """Weather cabinets, recovery winches and glazed operations rooms."""
 from geometry import *
-from outfitting import casing,bolt,registration,FILM,TRIM,MOUNT,INK,GASKET
+from outfitting import casing,bolt,inspection_plate,registration,FILM,TRIM,MOUNT,INK,GASKET
 
 SEA=(33,'486163')
 BLUE=(33,'435355')
@@ -46,14 +46,40 @@ def winch(x,z,n):
     casing(EARTH,(x,.153,z),(2.48,.306,1.628),.064)
     h=.94
     tube(METAL,(x-1.111,h,z),(x+1.111,h,z),.45,24)
-    for i in range(29):
-        a=x-.8+.057*i
-        tube((22,'353631' if i%2 else '3a3835'),(a,h,z),(a+.052,h,z),.502+.009*sin(i*.73),21)
+    tube(DARK,(x-.873,h,z),(x+.873,h,z),.481,48)
+    # Continuous coiled hose with a shallow spiral and two narrow tracer
+    # lines. Its side silhouette stays round even with the camera alongside.
+    sides=42
+    winds=24
+    points=[]
+    faces=[]
+    for i in range(sides*winds+1):
+        a=i*tau/sides
+        t=i/(sides*winds)
+        u=x-.81+1.62*t
+        r=.495+.006*sin(t*18+.24*cos(a))
+        for j in range(9):
+            theta=tau*j/9.
+            radial=r+.037*cos(theta)
+            points.append((u+.034*sin(theta),h+radial*cos(a),z+radial*sin(a)))
+            if i:
+                k=(i-1)*9
+                m=(j+1)%9
+                faces.append((k+j,k+9+j,k+9+m,k+m))
+    geom((22,'433e36'),points,faces,True)
+    for off in (-.623,.47):
+        for i in range(sides):
+            a=tau*i/sides
+            def point(t):
+                return (x+off+.029*sin(t),h+.539*cos(t),z+.539*sin(t))
+            tube((33,'af914e'),point(a),point(a+tau/sides),.013,6,caps=False)
     for s in (-1,1):
         a=x+s*.854
-        tube((1,'8a4328'),(a,h,z),(a+s*.111,h,z),.709,32)
-        tube(TRIM,(a+s*.11,h,z),(a+s*.131,h,z),.618,32)
-        tube(METAL,(a+s*.129,h,z),(a+s*.153,h,z),.556,32)
+        tube((1,'8a4328'),(a,h,z),(a+s*.111,h,z),.709,54)
+        for dx in (.006,.098):
+            tube((6,'7a6e62'),(a+s*dx,h,z),(a+s*(dx+.014),h,z),.715,54)
+        tube(TRIM,(a+s*.11,h,z),(a+s*.131,h,z),.618,52)
+        tube(METAL,(a+s*.129,h,z),(a+s*.153,h,z),.556,52)
         tube(TREAD,(a+s*.151,h,z),(a+s*.357,h,z),.227,20)
         tube(STEEL,(a+s*.345,h,z),(a+s*.37,h,z),.164,12)
         for j in range(12):
@@ -67,6 +93,9 @@ def winch(x,z,n):
         for w in (-.975,.975):
             tube(TREAD,(x+w,.29,z+.69*s),(x+w,1.16,z+.69*s),.036,10)
         box((18,'c1a36d'),(x,.16,z+.815*s),(2.22,.078,.015))
+        for dx in (-.6,.6):
+            box(METAL,(x+dx,.16,z+s*.825),(.38,.21,.021))
+            inspection_plate(x+dx,.16,z+s*.842,s,.31,n*6+int(dx>0))
 
 
 def service_islands():

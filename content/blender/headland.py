@@ -67,9 +67,12 @@ def scarp(origin,tangent,inland,length,scale,bias):
             q=3.25+8.2*v+shelf+3.5*profile[1](u+.038*v)+1.6*profile[2](u-.04*v)+rnd(-.2,.18)
             p=V(origin)+V(tangent)*(length*u)+V(inland)*q
             p.y=-3+height*terrace+3.8*v+1.42*profile[2](u+v*.17)+.6*sin(v*22+u*25)+rnd(-.24,.24)
+            taper=max(0.,min(1.,min(u,1.-u)*8.5))
+            p.y=-3.3+(3.3+p.y)*taper*taper*(3.-2.*taper)
             verts.append(p)
             if j>=10 and rng.random()<.037:
-                fir(p.x,p.y-.85,p.z,rnd(4.,10.6)*bias,True)
+                size=rnd(4.,10.6)*bias
+                if p.y>-.48:fir(p.x,p.y-.85,p.z,size,True)
             if i and j:
                 k=len(verts)-1
                 faces.append((k-rows-2,k-1,k,k-rows-1))

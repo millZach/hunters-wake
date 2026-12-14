@@ -17,7 +17,8 @@ private:
     const World& world;
     Peer peer;
     Telemetry* stats{};
-    Match state;
+    Match state,projected;
+    unsigned lookahead{};
     Hunter predicted{};
     struct Remote {Hunter pose;float seconds;};
     std::deque<Input> pending;
@@ -29,6 +30,7 @@ private:
     int seat{};
     bool joined{};
     void confirm(const Snapshot&);
+    void advance(const Input&);
     Hunter interpolate() const;
 };
 } // namespace undertow

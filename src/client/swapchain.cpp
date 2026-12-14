@@ -175,6 +175,7 @@ Renderer::Impl::~Impl() {
         for(auto pipe:pipes) if(pipe) vkDestroyPipeline(device,pipe,nullptr);
         for(auto& slot:slots) {
             destroy(slot.constants);destroy(slot.overlay);destroy(slot.shadow);
+            if(slot.timestamps)vkDestroyQueryPool(device,slot.timestamps,nullptr);
             if(slot.fence) vkDestroyFence(device,slot.fence,nullptr);
             if(slot.available) vkDestroySemaphore(device,slot.available,nullptr);
             if(slot.pool) vkDestroyCommandPool(device,slot.pool,nullptr);

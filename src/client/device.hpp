@@ -3,6 +3,7 @@
 #include <volk.h>
 #include "renderer.hpp"
 #include "overlay.hpp"
+#include "visibility.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #include <array>
@@ -28,20 +29,22 @@ struct Image {
     VkFormat format{};
 };
 struct alignas(16) FrameData {
-    glm::mat4 viewProj,mirrorProj,sunProj,invViewProj,previousViewProj;
+    glm::mat4 viewProj,mirrorProj,sunProj,closeSun,invViewProj,previousViewProj;
     glm::vec4 temporal;
-    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,interaction;
+    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,interaction,echoA,echoB;
     std::array<glm::mat4,2*jointCount> bones;
 };
 struct alignas(16) DrawData {
     glm::mat4 model{1};
     glm::vec4 animation{};
 };
-static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==496+128*jointCount);
+static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==592+128*jointCount);
 struct FrameSlot {
     VkCommandPool pool{};
     VkCommandBuffer cmd{};
     VkFence fence{};
+    VkQueryPool timestamps{};
+    bool timestampReady{},measure{};
     VkSemaphore available{};
     VkDescriptorSet descriptor{};
     Buffer constants,overlay,readback;
@@ -58,7 +61,7 @@ struct Renderer::Impl {
     static constexpr VkFormat hdrFormat=VK_FORMAT_R16G16B16A16_SFLOAT;
     static constexpr VkFormat depthFormat=VK_FORMAT_D32_SFLOAT;
     static constexpr int maxUiVertices=32768;
-    static constexpr VkExtent2D sunSize{2048,2048};
+    static constexpr VkExtent2D sunSize{4096,2048};
     SDL_Window* window{};
     std::filesystem::path data;
     VkInstance instance{};
@@ -67,7 +70,9 @@ struct Renderer::Impl {
     VkPhysicalDeviceProperties properties{};
     VkPhysicalDeviceMemoryProperties memoryProperties{};
     VkDevice device{};
-    std::uint32_t family{};
+    std::uint32_t family{},timestampBits{},framesSeen{};
+    Telemetry* report{};
+    void timings(FrameSlot&);
     VkQueue queue{};
     VkSwapchainKHR chain{};
     VkExtent2D size{};
@@ -90,6 +95,8 @@ struct Renderer::Impl {
     Image noise,atlas,albedo,detail,horizon;
     bool anisotropic{};
     Buffer vertices,indices;
+    Visibility visibility;
+    std::vector<std::uint32_t> visible;
     std::array<Draw,AssetCount> draws{};
     std::array<Vec3,3> pickups{};
     std::array<BindPose,2> bind{};

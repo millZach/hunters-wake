@@ -84,7 +84,8 @@ void appendMesh(Scene& target,const cgltf_node& n,int body) {
         const auto joints=cgltf_find_accessor(&prim,cgltf_attribute_type_joints,0);
         const auto weights=cgltf_find_accessor(&prim,cgltf_attribute_type_weights,0);
         const auto uv=cgltf_find_accessor(&prim,cgltf_attribute_type_texcoord,0);
-        if(kind==32 && !uv)throw std::runtime_error("Foliage requires atlas coordinates");
+        if((kind==32 || (kind>=42 && kind<=45)) && !uv)
+            throw std::runtime_error("Shore mesh requires atlas coordinates");
         const auto colors=cgltf_find_accessor(&prim,cgltf_attribute_type_color,0);
         std::array<std::uint32_t,jointCount> palette{};
         if(body>=0) {
@@ -150,7 +151,7 @@ Asset group(std::string_view s) {
     if (s.starts_with("BARRIER_")) return Barrier;
     return Station;
 }
-void cook(const fs::path& input,const fs::path& out) {
+auto readGlb(const fs::path& input) {
     cgltf_options options{};cgltf_data* raw=nullptr;
     if (cgltf_parse_file(&options,input.string().c_str(),&raw)!=cgltf_result_success)
         throw std::runtime_error("Cannot parse Blender export "+input.string());
@@ -160,6 +161,11 @@ void cook(const fs::path& input,const fs::path& out) {
     if(cgltf_load_buffers(&options,data.get(),nullptr)!=cgltf_result_success ||
        cgltf_validate(data.get())!=cgltf_result_success)
         throw std::runtime_error("Invalid glTF buffers");
+    return data;
+}
+void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
+    auto data=readGlb(input);
+    auto cast=readGlb(hunters);
     World w; Scene scene;
     std::array<std::vector<const cgltf_node*>,AssetCount> groups;
     constexpr std::array<std::string_view,5> markers={"SPAWN_S","SPAWN_N","CELL0","CELL1","CELL2"};
@@ -176,7 +182,18 @@ void cook(const fs::path& input,const fs::path& out) {
             const auto p=Matrix(&node).point();
             if(index<2) w.spawns[index]={p,index==0?0.f:std::numbers::pi_v<float>};
             else w.pickups[index-2]=p;
-        } else if(node.mesh) groups[group(name)].push_back(&node);
+        } else if(node.mesh) {
+            const auto id=group(name);
+            if(id==CyborgBody || id==AlienBody)throw std::runtime_error("Hunter mesh in the level file");
+            groups[id].push_back(&node);
+        }
+    }
+    for(std::size_t i=0;i<cast->nodes_count;++i) {
+        const auto& node=cast->nodes[i];
+        if(!node.mesh)continue;
+        const auto id=group(node.name?node.name:"");
+        if(id!=CyborgBody && id!=AlienBody)throw std::runtime_error("Non-hunter mesh in the character file");
+        groups[id].push_back(&node);
     }
     for (std::size_t i=0;i<seen.size();++i) if (!seen[i])
         throw std::runtime_error("Missing required marker "+std::string(markers[i]));
@@ -204,9 +221,10 @@ void cook(const fs::path& input,const fs::path& out) {
 }
 int main(int argc,char** argv) {
     try {
-        if(argc!=3) throw std::runtime_error("Usage: undertow_cook <input.glb> <output.utw>");
+        if(argc!=3 && argc!=4) throw std::runtime_error("Usage: undertow_cook <level.glb> <output.utw> [hunters.glb]");
         if(fs::path(argv[2]).extension()!=".utw") throw std::runtime_error("Output must be a .utw file");
-        cook(argv[1],argv[2]);
+        auto hunters=argc==4?fs::path(argv[3]):fs::path(argv[1]).parent_path()/"hunters.glb";
+        cook(argv[1],argv[2],hunters);
         return 0;
     } catch(const std::exception& e) {std::cerr<<"Cook failed: "<<e.what()<<'\n';return 1;}
 }

@@ -1,6 +1,7 @@
 """Tide Station, with identical north and south access to the main deck."""
 from geometry import *
 from yard import glazing, hatch, service_islands
+from harbor import intake, service_pier
 
 
 def dish(at):
@@ -54,7 +55,19 @@ def lamp(x,y,z,s=1,c=AMBER):
 
 
 def room(x1,x2,z1,z2,roof,name):
-    slab(PAINT,(x1,3.60,z1),(x2,roof,z2),name)
+    # The collision envelope includes glazing, rain pipes, sills and the
+    # hatch hardware. Recess the wall behind those finishes so a shoulder
+    # following the playable boundary has room to clear the frame.
+    collider(name,(x1,3.60,z1),(x2,roof,z2))
+    box(EARTH,((x1+x2)/2,3.834,(z1+z2)/2),(x2-x1,.468,z2-z1))
+    box(METAL,((x1+x2)/2,roof+.08,(z1+z2)/2),(x2-x1+.08,.19,z2-z1+.08))
+    for x in (x1+.119,x2-.119):
+        for z in (z1+.136,z2-.136):
+            box(PAINT,(x,(3.60+roof)/2,z),(.235,roof-3.60,.27))
+            for h in (4.11,5.48,6.36):
+                box(METAL,(x,h,z),(.239,.046,.278))
+    x1+=.35;x2-=.35;z1+=.394;z2-=.394
+    slab(PAINT,(x1,3.60,z1),(x2,roof,z2))
     box(EARTH,((x1+x2)/2,3.88,(z1+z2)/2),(x2-x1+.16,.56,z2-z1+.16))
     box(METAL,((x1+x2)/2,roof+.08,(z1+z2)/2),(x2-x1+.5,.19,z2-z1+.5))
     box(STEEL,((x1+x2)/2,roof-.08,(z1+z2)/2),(x2-x1+.18,.23,z2-z1+.18))
@@ -88,7 +101,10 @@ def room(x1,x2,z1,z2,roof,name):
             box(STEEL,(x,5.89,z+s*.25),(width,.051,.05))
         box(TREAD,((end+start)/2,4.58,z+s*.22),(end-start+.2,.085,.34))
         for i in [x1+.25,x2-.27]:
-            tube(RUST,(i,3.62,z+s*.15),(i,roof-.2,z+s*.15),.08,9)
+            tube(RUST,(i,3.62,z+s*.172),(i,roof-.2,z+s*.172),.08,22)
+            for h in (4.22,5.76,6.39):
+                tube(METAL,(i,h,z+s*.172),(i,h+.058,z+s*.172),.091,18)
+                box(STEEL,(i,h+.029,z+s*.089),(.188,.052,.164))
         lamp(x2-.45,6.36,z+s*.28,s)
     for x,s in ((x1,-1),(x2,1)):
         box(DARK,(x+s*.041,4.93,-2),( .21,2.65,1.8))
@@ -104,7 +120,12 @@ def stairs(s):
     for j in range(21):
         h=3.6-(j+.45)*3.6/21
         z=z0+s*(j+.48)*8/21
-        box((13,'494643'),(1.8,h-.065,z),(3.54,.136,.392))
+        box((13,'494643'),(1.8,h-.079,z),(3.54,.109,.368))
+        # Real pickets cast through gaps at the tread lip and catch wet light.
+        for k in range(61):
+            box((33,'636357'),(.063+k*.0579,h-.019,z),(.012,.047,.326))
+        for k in (-1,0,1):
+            box((33,'4d524e'),(1.8,h-.013,z+k*.112),(3.518,.033,.014))
         box(TREAD,(1.8,h-.067,z+.18*s),(3.6,.14,.055))
         box(RUST if j%5 else YELLOW,(1.8,h+.008,z+.175*s),(3.53,.018,.046))
         for x in (.28,3.32):
@@ -225,6 +246,7 @@ def details():
             box(METAL,(.5,4.45,z-3.37+j*1.36),(16.1,.39,.17))
         for x in (-6.5,-6.22,6.54):
             tube(RUST,(x,4.09,z-3.57),(x,4.09,z+3.57),.121,12)
+        intake(s,z)
     # Quayside paint, bollards, broken pickets and shore fenders.
     for z in range(-23,20,4):
         x=-14.73
@@ -241,14 +263,8 @@ def details():
     for x in (-12.5,16.1):
         for j in range(16):
             box((19,'b3a974'),(x,.009,-22.45+2.62*j),(.078,.012,1.65))
-    for i in range(6):
-        x=-11.5-4*i
-        box(EARTH,(x,1.07,-13),(4,.47,3.33))
-        for z in (-14.33,-11.67):
-            tube(METAL,(x,-3,z),(x,1.24,z),.29,8)
-            tube(RUST,(x,1.1,z),(x,1.94,z),.128,8)
-    for z in (-14.33,-11.67):
-        cable(RUBBER,(-11.5,1.91,z),(-31.5,1.91,z),.5,.038,18)
+    service_pier()
+    set_group("APRON")
     # Lamps, panel markers and a sealed pump cabinet in the lower bay.
     for x in (-9.3,12.8):
         slab(METAL,(x-.74,0,-4.2),(x+.74,2.26,-3.40),'cabinet'+str(x))

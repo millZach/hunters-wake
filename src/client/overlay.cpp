@@ -173,18 +173,47 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
         }
         row(v.pad?"START    Return":"F1    Return",0,448,15,color);
         row(v.pad?(v.options?"Y    Guide":"Y    Options"):(v.options?"TAB    Guide":"TAB    Options"),150,448,15,color);
-    } else if (waiting||result) {
-        quad({0,0},{width,height},{.009,.036,.047,result?.46f:.25f});
-        msg(result?"T I D E   S T A T I O N":"H U N T E R S   W A K E",middle.y-55*s,13,color,1.8f);
-        if(result) {
-            msg(m.winner<0?"Time expired":m.winner==v.seat?"You won the hunt":"Your rival won",middle.y-10*s,36,white);
-            std::snprintf(buf,sizeof buf,"Round %u     /     %u   -   %u",m.round,unsigned(m.score[v.seat]),unsigned(m.score[1-v.seat]));
-            msg(buf,middle.y+33*s,16,white);
-            msg(me.ready?"Waiting for your rival":v.pad?"A    Swap roles and play again":"ENTER    Swap roles and play again",middle.y+77*s,16,color);
-        } else {
-            msg(v.status.empty()?"Connecting":v.status,middle.y-5*s,v.failed?19.f:24.f,white);
-            msg(v.failed?"ESC    Close":"Tide Station",middle.y+41*s,15,color);
+    } else if(result) {
+        // Keep the contact and reaction visible first. Ready input is
+        // accepted immediately, including during the transition.
+        const float alpha=me.ready?1.f:glm::smoothstep(.71f,.99f,v.finishAge);
+        if(alpha<=0)return verts;
+        const float u=std::min({width/522.f,height/323.f,base*std::min(1.25f,v.hudScale)});
+        const float left=std::min(80*u,width*.062f);
+        const float y=height-std::min(height*.125f,86*u)+8*u*(1-alpha);
+        auto ink=[&](vec4 tone){tone.a*=alpha;return tone;};
+        const auto begin=verts.size();
+        quad({0,y-344*u},{width,height},ink({.005f,.034f,.041f,v.contrast?.988f:.925f}));
+        for(int k:{0,1,3})verts[begin+k].color.a=0;
+        if(v.contrast)quad({0,y-201*u},{width,height},ink({.003f,.014f,.019f,.69f}));
+        line({left,y-163*u},{left+34*u,y-163*u},ink(color),2*u);
+        std::snprintf(buf,sizeof buf,"ROUND %02u    /    %s",m.round,synth?"KESTREL":"MANTLE");
+        text(buf,{left+47*u,y-163*u},14*u,ink(color),0,1.93f*u);
+        const bool win=m.winner==v.seat;
+        const auto headline=m.winner<0?"Time expired":win?"You won the hunt":"Your rival won";
+        text(headline,{left,y-114*u},45*u,ink(white),0);
+        const char* cause=m.winner<0?"No tag":m.players[m.winner].role==Role::Alien?"Contact":"Focus";
+        const auto us=m.score[v.seat],them=m.score[1-v.seat];
+        const char* state=us==them?"Tied":us>them?"You lead":"You trail";
+        const auto seconds=m.huntElapsed/tickRate;
+        std::snprintf(buf,sizeof buf,"%s     /     %um %02us     /     %s %u - %u",cause,seconds/60,
+                      seconds%60,state,unsigned(us),unsigned(them));
+        text(buf,{left,y-62*u},19*u,ink(white),0);
+        if(me.ready)text("Waiting for your rival",{left,y},18*u,ink(color),0);
+        else {
+            const float w=(v.pad?36.f:77.f)*u;
+            const auto tint=ink(color);
+            line({left,y-16*u},{left+w,y-16*u},tint,1.15f*u);
+            line({left,y+16*u},{left+w,y+16*u},tint,1.15f*u);
+            for(float x:{left,left+w})line({x,y-16*u},{x,y+16*u},tint,1.15f*u);
+            text(v.pad?"A":"ENTER",{left+w*.5f,y},15*u,tint,.5f,.57f*u);
+            text("Swap roles and play again",{left+w+16*u,y},18*u,tint,0);
         }
+    } else if(waiting) {
+        quad({0,0},{width,height},{.009,.036,.047,.25f});
+        msg("H U N T E R S   W A K E",middle.y-55*s,13,color,1.8f);
+        msg(v.status.empty()?"Connecting":v.status,middle.y-5*s,v.failed?19.f:24.f,white);
+        msg(v.failed?"ESC    Close":"Tide Station",middle.y+41*s,15,color);
     } else if(v.hud) {
         auto total=(m.remaining+tickRate-1)/tickRate;
         const bool prep=m.phase==Phase::Prepare;

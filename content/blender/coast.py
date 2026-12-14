@@ -141,7 +141,7 @@ def talus():
         if i%3==0:
             x,z=r.uniform(22.45,26.2),r.uniform(-32,28)
         else:
-            x,z=r.uniform(-23,26),r.choice((-1.,1.))*r.uniform(23.7,28.6)-2
+            x,z=r.uniform(-23,26),r.choice((-1.,1.))*r.uniform(25.14,29.11)-2
         scale=r.uniform(.25,2.67)
         basalt((x,-.56,z),(scale,scale*.85,scale*.93),i*73+25)
         for j in range(3):

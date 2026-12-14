@@ -88,7 +88,8 @@ void Renderer::Impl::initDevice() {
             if(!present || !(queues[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)) continue;
             int score=props.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU?3:
                 props.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU?2:1;
-            if(score>best) {best=score;physical=gpu;properties=props;family=i;}
+            if(score>best) {best=score;physical=gpu;properties=props;family=i;
+                timestampBits=queues[i].timestampValidBits;}
         }
     }
     if(!physical) throw std::runtime_error("No compatible Vulkan 1.3 graphics device found");
@@ -317,7 +318,10 @@ void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,cons
     initDevice();
     initDescriptors();
     vertices=upload(std::as_bytes(std::span(scene.vertices)),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-    indices=upload(std::as_bytes(std::span(scene.indices)),VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    {
+        const auto packed=visibility.partition(scene);
+        indices=upload(std::as_bytes(std::span(packed)),VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    }
     std::vector<std::uint32_t> random(256*256);
     std::mt19937 generator(9842);
     for(auto& x:random) x=generator();
@@ -325,6 +329,12 @@ void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,cons
     atlas=texture(std::as_bytes(std::span(ui.pixels())),{Overlay::side,Overlay::side},VK_FORMAT_R8_UNORM);
     loadSurfaces();
     initSlots();
+    if(report && timestampBits) {
+        VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        info.queryType=VK_QUERY_TYPE_TIMESTAMP;info.queryCount=6;
+        for(auto& slot:slots)
+            check(vkCreateQueryPool(device,&info,nullptr,&slot.timestamps),"GPU timing pool");
+    }
     rebuild();
 }
 } // namespace undertow

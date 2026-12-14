@@ -2,7 +2,7 @@
 from geometry import *
 from anatomy import strand
 
-NACRE=(29,'b6ad9d')
+NACRE=(29,'a49581')
 RIDGE=(29,'c8baa2')
 OLD=(29,'877766')
 ROOT=(31,'33262a')
@@ -31,8 +31,8 @@ def surface(t,s):
     h,z,w,drop,recede=path_sample(crown,t)
     u=abs(s)
     rise=sin(min(1.,t/3)*pi*.5)
-    undulate=.0016*sin(56*u+.4*sin(5*t))+.00074*sin(t*31+16*u)+.001*sin(u*112)
-    crest=.0115*math.exp(-u*16.)-.0032*math.exp(-((u-.12)*41)**2)
+    undulate=.00093*sin(34*u+1.56*sin(5*t))+.00076*sin(t*33+16*u)+.00072*sin(u*112+t*5+s*8)
+    crest=.0058*math.exp(-u*16.)-.0017*math.exp(-((u-.132)*33)**2)
     d=(undulate+crest)*rise
     slope=(t-2.3)*.31
     k=1.-sqrt(max(0.,1.-u**1.93))
@@ -48,72 +48,125 @@ def grid(mat,rows,flip=False):
             fs.append(tuple(reversed(f)) if flip else f)
     geom(mat,[p for row in rows for p in row],fs,True)
 
+def socket(s):
+    # A single, continuous orbit. A lenticular cap closes the elliptical
+    # aperture, joining both lids along their complete circumference.
+    o=V((s*.073,1.618,-.299))
+    out=V((s*.609,.04,-.794)).normalized()
+    right=V((s*.792,.25,.621)).normalized()
+    right=(right-out*right.dot(out)).normalized()
+    up=right.cross(out)*s
+    def orbital(a,r,depth):
+        x,y=cos(a),sin(a)
+        h=(.0178 if y>0 else .0159)
+        return o+right*(.0296*r*x)+up*(h*r*y*(1-.26*x*x)+.006*x)+out*(depth-.0031*x*x)
+    def loop(r,depth):
+        return [orbital(k*tau/60,r,depth) for k in range(61)]
+    grid(EYE,[loop(.001+.999*u/13,.002+.0133*(1-(u/13)**2)) for u in range(14)])
+    rows=[]
+    for j in range(21):
+        u=j/20;row=[]
+        for i in range(61):
+            a=tau*i/60;x,y=cos(a),sin(a)
+            p=orbital(a,1+u*.57,.0024+.0027*sin(6*pi*u+.57*cos(5*a)))
+            q=V((s*(.069+.063*x-.013*max(0,y)),1.609+.044*y+.034*x,
+                 -.286+.062*x+.032*x*x-.017*y))
+            p=p.lerp(q,u**1.38)
+            p+=out*(.0075*sin(u*pi)+.00081*sin(26*a-u*10))
+            row.append(p)
+        rows.append(row)
+    grid((31,'201e20'),rows[:5])
+    grid((31,'3f352f'),rows[4:9])
+    grid(OLD,rows[8:])
+    for j in (0,4,9):
+        strand(MOUTH if j!=9 else FLESH,rows[j],.0011 if j==0 else .0008,6)
+    for i in range(1,26,4):
+        strand((29,'6d6050'),[r[i] for r in rows[8:]],
+               [.00011+.00081*sin(pi*k/12) for k in range(13)],4)
+    # A dim bronze annulus behind a much darker pupil.
+    iris=[]
+    for j in range(12):
+        u=j/11
+        iris.append([o+out*(.01579-.0043*u*u)+right*(.0117*u*cos(k*tau/36)-.0017)
+                  +up*(.0129*u*sin(k*tau/36)-.0016) for k in range(37)])
+    grid((27,'09080a'),iris[:8])
+    grid((27,'59412b'),iris[7:10])
+    grid((27,'2b2118'),iris[9:])
+    ellipsoid((28,'b7c1b6'),o+out*.0151+right*(-.006)+up*.0036,(.0026,.00155,.0017),14,8)
+    ellipsoid((28,'807b76'),o+out*.0148+right*(-.0021)+up*.0036,(.0008,.00073,.00093),9,5)
+
+
+def mandible(s):
+    # Join the chin to the cheek and return beneath the jaw. Flutes flare
+    # from the hinge, with one compressed fold beneath the eye.
+    upper=[(.001,1.527,-.335),(.019,1.56,-.34),(.051,1.586,-.311),
+           (.079,1.607,-.278),(.116,1.630,-.218),(.113,1.625,-.118)]
+    edge=[(.003,1.516,-.336),(.028,1.536,-.326),(.056,1.550,-.302),
+          (.081,1.569,-.274),(.12,1.587,-.200),(.108,1.537,-.137)]
+    rows=[]
+    for i in range(51):
+        t=i/10
+        a,b=V(path_sample(upper,t)),V(path_sample(edge,t))
+        chin=V((.001,1.511,-.313)).lerp(V((.04,1.474,-.116)),i/50)
+        row=[]
+        for j in range(25):
+            v=j/16
+            p=a.lerp(b,v) if j<17 else b.lerp(chin,((j-16)/8)**1.7)
+            smooth=sin(i*pi/50)**.68
+            sag=.008*sin(pi*v)+.0026*sin(4*pi*v+.7*sin(3*t))+.001*sin(13*t+23*v)
+            p.x=s*(p.x+smooth*sag)
+            p.z-=sag*.7
+            row.append(p)
+        rows.append(row)
+    grid((29,'76695c'),[r[:18]for r in rows],s<0)
+    grid((31,'382423'),[r[17:]for r in rows],s<0)
+    for k in (11,15,17,18):
+        strand(MOUTH if k!=18 else ROOT,[r[k]for r in rows],
+               [.0008+.0021*sin(pi*i/50) for i in range(51)],6)
+    # Striated muscle extends into the throat under the gular pouch.
+    for i in range(6):
+        t=i/5
+        keys=[(.009+.087*t,1.553+.024*t,-.309+.121*t),
+              (.015+.066*t,1.509+.033*t,-.260+.057*t),
+              (.008+.068*t,1.425,-.227+.04*t),(.023+.058*t,1.339,-.202+.011*t)]
+        points=[V(path_sample(keys,i/6))for i in range(19)]
+        strand((31,'422b26' if i%2 else '392823'),[(s*p.x,p.y,p.z)for p in points],
+               [.004+.01*sin(pi*k/18)for k in range(19)],9)
+
+
 def casque():
-    rows=[[surface(i/8,j/40) for j in range(-40,41)] for i in range(89)]
+    rows=[[surface(i/9,j/46) for j in range(-46,47)] for i in range(100)]
     grid(NACRE,rows)
-    # Rolled dark underside and small translucent lip disappear under the gills.
     for s in (-1,1):
         border=[r[-1 if s>0 else 0] for r in rows]
         bottom=[]
         for p in border:
             d=V((-.026*s,-.019,.018))
             bottom.append([p,p+d*.24,p+d,p+d+V((-.009*s,-.016,.029))])
-        grid(OLD,bottom,s<0)
-        strand(RIDGE,border,.0025,6)
-        for j in range(8):
-            u=.059+.115*j
+        grid(ROOT,bottom[:27],s<0)
+        grid(OLD,bottom[26:],s<0)
+        strand((29,'87796b'),border,.00254,7)
+        # A few broken accretion lines follow the curve of the shell.
+        rand=Random(414+s)
+        for j in range(19):
+            u=rand.uniform(.13,.963);a=rand.uniform(3.+u,8.1)
+            long=rand.uniform(.43,2.09)
             path=[]
-            for i in range(42):
-                v=i/41
-                t=1.51+u*1.82+(8.35-u*1.2)*v
-                pt=surface(t,s*(u+.017*sin(4*v+j)))
-                path.append(pt+V((s*.00052*u,.0006,-.00066)))
-            strand(RIDGE if j%3 else OLD,path,[.00014+.00154*sin(pi*i/41)**.62 for i in range(42)],5)
-        # Recessed orbital bed. The upper ridge projects past the glassy eye.
-        outer=[(.019,1.587,-.328),(.039,1.616,-.323),(.064,1.645,-.305),
-               (.084,1.657,-.284),(.118,1.663,-.236),(.135,1.645,-.181)]
-        cheek=[(.011,1.532,-.33),(.042,1.550,-.314),(.070,1.569,-.285),
-               (.092,1.584,-.255),(.110,1.596,-.222),(.116,1.6,-.195)]
-        bed=[]
-        for j in range(29):
-            t=j/28
-            a,b=V(path_sample(outer,t*5)),V(path_sample(cheek,t*5))
-            row=[]
-            for i in range(17):
-                v=i/16
-                p=a.lerp(b,v)
-                p.z+=.015*sin(v*pi)*sin(t*pi)
-                row.append(V((s*p.x,p.y,p.z)))
-            bed.append(row)
-        grid(ROOT,bed)
-        for band in range(3):
-            line=[r[14-band*3]+V((s*.004*band,0,-.002)) for r in bed]
-            radii=[.0013+(.008-.0019*band)*sin(j*pi/28)**.6 for j in range(29)]
-            strand(OLD if band==0 else FLESH,line,radii,8)
-        strand(OLD,[r[1] for r in bed],[.0006+.012*sin(pi*i/28) for i in range(29)],9)
-        strand(MOUTH,[r[5] for r in bed],.0035,7)
-        # Cornea and limbus. The iris is recessed behind the outer eyelids.
-        eye=V((s*.065,1.623,-.301))
-        ellipsoid(EYE,eye,(.021,.013,.012),28,14)
-        ellipsoid((27,'80582b'),eye+V((s*.003,.001,-.011)),(.007,.006,.0028),20,10)
-        ellipsoid((27,'100c09'),eye+V((s*.003,.001,-.013)),(.0024,.0054,.0014),16,8)
-        ellipsoid((28,'dac6a1'),eye+V((s*.0003,.0036,-.0137)),(.0015,.0011,.0008),10,6)
-        for j in (-1,1):
-            lid=[]
-            for k in range(17):
-                t=k/16
-                lid.append(eye+V((s*(t-.5)*.044,.018*(t-.5)+j*.009*sin(pi*t),
-                                -.011*sin(t*pi)+.022*(t-.5))))
-            strand(FLESH if j<0 else OLD,lid,[.001+.0049*sin(pi*i/16) for i in range(17)],8)
-        for k in range(4):
-            # The lower mandible follows the same swept line into the hood.
-            path=[]
-            for j in range(15):
-                t=j/14
-                pt=V(path_sample(cheek,t*5))
-                path.append(V((s*pt.x*(1-.036*k),pt.y-.013*k+.019*k*t,pt.z+.006*k)))
-            strand(OLD if k==0 else LINING if k==1 else ROOT,path,
-                   [.0011+(.0084-.0008*k)*sin(i*pi/14) for i in range(15)],8)
+            for i in range(18):
+                v=i/17
+                t=a+long*v
+                pt=surface(t,s*(u+.012*sin(3*v+j)+.009*cos(7*v+j*3)))
+                path.append(pt+V((s*.00033*u,.00028,-.00022)))
+            strand(RIDGE if j%3 else OLD,path,[.00012+.00069*sin(pi*i/17)**.83 for i in range(18)],4)
+        nare=[]
+        for i in range(24):
+            u=i/23;p=surface(.91+1.24*u,s*(.49+.071*sin(pi*u)))
+            nare.append(p+V((s*.00021,0,-.00132)))
+        strand((29,'6a5341'),nare,[.0006+.0052*sin(k*pi/23)**.73 for k in range(24)],9)
+        strand((31,'140e0b'),[p+V((s*.00075,0,-.00231))for p in nare],
+               [.00028+.0039*sin(k*pi/23)**.74 for k in range(24)],8)
+        socket(s)
+        mandible(s)
 
 
 def lamellae(s):

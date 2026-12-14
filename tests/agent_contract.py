@@ -69,5 +69,39 @@ def check():
     print("Agent contract passed / input recovery, isolated pilots, replay, first result and failure location")
 
 
+def evidence():
+    # A recall is a completed tag, never an escape on that tick. A pilot
+    # plan may evolve, so assert relationships instead of pinning the victor.
+    with Session() as game:
+        bots = dict(p0={"bot": True}, p1={"bot": True})
+        game.reset(seed=28)
+        duel = game.request("step", ticks=18000, until="result", **bots)
+        tags = [e for e in duel["events"] if e.get("action") == "tag"]
+        assert tags
+        for event in tags:
+            assert event["reason"] in ("focus", "contact")
+            assert event["target"] == 1-event["seat"]
+            related = [e for e in duel["events"] if e["tick"] == event["tick"]]
+            assert not any(e.get("action") == "escaped" for e in related)
+            if event["outcome"] == "recall":
+                assert any(e.get("action") == "recall" and e["seat"] == event["target"] for e in related)
+            else:
+                assert event["outcome"] == "win" and event["seat"] == duel["state"]["winner"]
+                assert any(e.get("phase") == "result" and e["reason"] == event["reason"] for e in related)
+    output = subprocess.check_output([sys.executable, str(Path(__file__).resolve().parents[1]/"tools"/"uw.py"),
+                                      "sweep", "--jsonl", "--seed", "38", "--pairs", "1"], text=True)
+    header, *rows, summary = [json.loads(line) for line in output.splitlines()]
+    assert header["kind"] == "start" and header["rounds"] == 2
+    assert summary["ok"] and summary["kind"] == "summary" and summary["map_id"] == header["map_id"]
+    assert summary["rounds"] == summary["cyborg"] + summary["alien"] + summary["draws"] == 2
+    rounds = [row for row in rows if row["kind"] == "round"]
+    assert [r["swapped"] for r in rounds] == [False, True]
+    assert all(r["seed"] == 38 and len(r["positions"]) == len(r["tactics"]) == 2 for r in rounds)
+    for name in ("by_route", "by_tactic", "by_lane", "by_alien", "by_cyborg"):
+        assert sum(row["rounds"] for row in rows if row.get("group") == name) == 2
+    print("Evidence contract passed / tag causes, seat swaps, streamed totals")
+
+
 if __name__ == "__main__":
     check()
+    evidence()

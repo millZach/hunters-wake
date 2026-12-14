@@ -1,0 +1,69 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cstddef>
+
+namespace undertow::motion {
+// Normalised seconds for a one-shot or one cycle for a gait. Each row
+// controls three independent channels. Smooth, monotone cubic interpolation
+// preserves planted holds, peaks and abrupt changes in direction.
+struct Key { float t,a,b,c; };
+struct Channels { float a,b,c; };
+
+template<std::size_t N>
+Channels sample(const Key (&keys)[N],float t) {
+    static_assert(N>=2);
+    std::size_t i=0;
+    while(i+2<N && t>keys[i+1].t) ++i;
+    const auto& p=keys[i?i-1:0];
+    const auto& q=keys[i];
+    const auto& r=keys[i+1];
+    const auto& s=keys[std::min(N-1,i+2)];
+    const float h=r.t-q.t;
+    const float u=std::clamp((t-q.t)/h,0.f,1.f);
+    auto eval=[&](float Key::*k) {
+        const float d=(r.*k-q.*k)/h;
+        auto slope=[&](float v){return d*v>0.f?2.f*d*v/(d+v):0.f;};
+        const float m0=i?slope((q.*k-p.*k)/(q.t-p.t)):0.f;
+        const float m1=i+2<N?slope((s.*k-r.*k)/(s.t-r.t)):0.f;
+        return q.*k+u*(h*m0+u*(3*(r.*k-q.*k)-h*(2*m0+m1)+
+               u*(2*(q.*k-r.*k)+h*(m0+m1))));
+    };
+    return {eval(&Key::a),eval(&Key::b),eval(&Key::c)};
+}
+
+// Heel lift (metres), toe pitch (radians) and relative forward travel.
+// The stance segment itself is always constrained to the ground.
+inline constexpr Key walk[]={
+    {0,0,0,-1},{.14f,.044f,-.33f,-.943f},{.32f,.101f,-.51f,-.56f},
+    {.58f,.122f,-.18f,.239f},{.79f,.079f,.091f,.848f},
+    {.944f,.021f,.102f,.998f},{1,0,0,1}};
+inline constexpr Key sprint[]={
+    {0,0,0,-1},{.13f,.123f,-.68f,-1.041f},{.34f,.318f,-.93f,-.626f},
+    {.54f,.231f,-.44f,.274f},{.75f,.147f,-.08f,.91f},
+    {.91f,.061f,.076f,1.038f},{1,0,0,1}};
+// Body compression, pelvic yaw and shoulder counter-rotation.
+inline constexpr Key weight[]={
+    {0,.012f,-.108f,.136f},{.085f,.041f,-.066f,.096f},
+    {.26f,.003f,.021f,-.028f},{.39f,0,.097f,-.112f},
+    {.5f,.012f,.108f,-.136f},{.585f,.041f,.066f,-.096f},
+    {.76f,.003f,-.021f,.028f},{.89f,0,-.097f,.112f},{1,.012f,-.108f,.136f}};
+// Reach, crouch and turn. The shoulder leads the wrist when collecting.
+// Deployment starts against the body and unfurls away from it.
+inline constexpr Key pickup[]={
+    {0,0,0,0},{.14f,.114f,.21f,-.067f},{.38f,.941f,.97f,.149f},
+    {.5f,1,1,.18f},{.74f,.533f,.29f,.047f},{.91f,.165f,.043f,-.021f},{1,0,0,0}};
+inline constexpr Key unfold[]={
+    {0,0,0,0},{.123f,.057f,.129f,-.163f},{.298f,.276f,.173f,-.204f},
+    {.486f,1,.13f,.093f},{.695f,.837f,.051f,.123f},{.85f,.32f,0,.046f},{1,0,0,0}};
+// Reach hold, struck shoulder flex and weight shift. Keep the contact frame
+// legible while the opponent stabilises and the outstretched arm retracts.
+inline constexpr Key finish[]={
+    {0,1,0,0},{.083f,.99f,.64f,.35f},{.172f,.962f,1,1},
+    {.34f,.643f,.516f,.87f},{.573f,.127f,.157f,.33f},
+    {.822f,0,.229f,.116f},{1,0,.16f,.084f}};
+// Mantle clears both arms to cast its veil, then draws the elbows back.
+inline constexpr Key veil[]={
+    {0,0,0,0},{.075f,.22f,-.21f,.08f},{.18f,1,.57f,.82f},
+    {.33f,.79f,.32f,1},{.56f,.36f,.07f,.63f},{1,0,0,0}};
+} // namespace undertow::motion

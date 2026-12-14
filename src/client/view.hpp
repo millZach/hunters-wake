@@ -12,7 +12,15 @@ struct View {
     float hunt{}, frameMs{}, avgHz{}, correction{};
     float localStride{}, localLow{}, remoteLow{}, localAim{}, remoteAim{}, landing{};
     std::array<float,2> reach{};  // signed progress remaining, collect (+) or deploy (-)
-    float contactReach{};
+    // Presentation follows confirmed changes even when the displayed remote
+    // pose is interpolated. These never feed back into simulation state.
+    struct Recall { float age{1.f},yaw{}; glm::vec3 origin{}; };
+    std::array<Recall,2> recall{};
+    std::array<glm::vec3,2> handTarget{};
+    std::array<std::uint8_t,2> observed{};
+    glm::vec3 contactTarget{};
+    float contactReach{},contactSide{1},finishAge{2},focusLight{};
+    bool contactLatched{};
     bool body{}, temporal{true}, still{}, cameraCut{};
     float volume{.92f}, sensitivity{1.f}, fov{71.f}, hudScale{1.f};
     bool contrast{}, invert{}, options{}, pad{}, binding{}, settingsFailed{};

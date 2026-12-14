@@ -2,6 +2,7 @@ struct Frame {
     column_major float4x4 viewProj;
     column_major float4x4 mirrorProj;
     column_major float4x4 sunProj;
+    column_major float4x4 closeSun;
     column_major float4x4 invViewProj;
     column_major float4x4 previousViewProj;
     float4 temporal; // history weight, fixed camera, enabled, sample index
@@ -14,12 +15,13 @@ struct Frame {
     float4 coverB;
     float4 flow;
     float4 localFlow;
-    float4 interaction;
+    float4 interaction; // tracking progress, local veil, local and remote recall grace
+    float4 echoA,echoB; // recall origin and seconds since departure
     column_major float4x4 bones[42];
 };
 struct Instance {
     column_major float4x4 model;
-    float4 animation; // mirror, asset, travel speed, stride
+    float4 animation; // 0 normal, 1 reflection, 2 near shadow / asset, travel speed (2 for recall), stride or dissolve
 };
 [[vk::binding(0,0)]] ConstantBuffer<Frame> f;
 [[vk::push_constant]] ConstantBuffer<Instance> item;
@@ -73,20 +75,38 @@ float3 fogAt(float3 p,float3 color,float depth) {
     float3 fog=lerp(float3(.36,.458,.51),float3(.668,.72,.752),.5+.47*bank);
     return lerp(color,fog,saturate(mist+.28*ribbon+.19*high*bank+.187*spray));
 }
+// The left tile covers the station. The right tile follows the camera
+// in whole light-space texels. Gather four depth comparisons per tap so
+// bias, penumbra and the cascade seam are independent of camera jitter.
+float shadowTap(float2 pixel,float refZ,float tile) {
+    const float2 uv=(pixel+float2(tile,.0))/float2(4096.,2048.);
+    float4 z=shadowMap.GatherRed(pointSampler,uv);
+    float4 lit=step(refZ,z);
+    float2 w=frac(pixel-.5);
+    return lerp(lerp(lit.w,lit.z,w.x),lerp(lit.x,lit.y,w.x),w.y);
+}
+float filteredShadow(float3 pos,float slope,float texel,float tile) {
+    float2 pixel=(.5+.5*pos.xy)*2048.;
+    // The orthographic depth span is 146 m in both projections.
+    float refZ=pos.z-texel*(.31+1.41*slope)/146.;
+    const float2 spread=float2(.44,1.07);
+    return .25*(shadowTap(pixel+spread,refZ,tile)+shadowTap(pixel-spread,refZ,tile)
+                 +shadowTap(pixel+float2(spread.y,-spread.x),refZ,tile)
+                 +shadowTap(pixel+float2(-spread.y,spread.x),refZ,tile));
+}
 float visibility(float3 p,float3 n) {
-    float3 q=mul(f.sunProj,float4(p+n*.018,1)).xyz;
-    float2 uv=q.xy*.5+.5;
-    if (any(abs(q.xy)>.998) || q.z<0 || q.z>1) return 1;
-    float bias=.00048+.00094*(1-saturate(dot(n,f.sun.xyz)));
-    float2 pixel=uv*2048-.5;
-    float2 uv0=(floor(pixel)+.5)/2048;
-    float2 t=frac(pixel);
-    float4 taps=float4(shadowMap.SampleLevel(pointSampler,uv0,0),
-                       shadowMap.SampleLevel(pointSampler,uv0+float2(1./2048,0),0),
-                       shadowMap.SampleLevel(pointSampler,uv0+float2(0,1./2048),0),
-                       shadowMap.SampleLevel(pointSampler,uv0+1./2048,0));
-    float4 v=step(q.z-bias,taps);
-    return lerp(lerp(v.x,v.y,t.x),lerp(v.z,v.w,t.x),t.y);
+    float slope=1.-saturate(dot(n,f.sun.xyz));
+    float3 nearQ=mul(f.closeSun,float4(p+n*.0043,1)).xyz;
+    float edge=max(abs(nearQ.x),abs(nearQ.y));
+    float blend=smoothstep(.76,.987,edge);
+    float localLight=1.;
+    if(blend<1. && nearQ.z>0 && nearQ.z<1)
+        localLight=filteredShadow(nearQ,slope,14./2048.,2048.);
+    if(blend==0.)return localLight;
+    float3 q=mul(f.sunProj,float4(p+n*.0175,1)).xyz;
+    if(any(abs(q.xy)>.996) || q.z<0 || q.z>1) return lerp(localLight,1.,blend);
+    float farLight=filteredShadow(q,slope,64./2048.,0.);
+    return lerp(localLight,farLight,blend);
 }
 float indoor(float3 p) {
     float3 a=abs(p-float3(2.,1.,-2.));

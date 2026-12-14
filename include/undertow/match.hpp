@@ -34,7 +34,7 @@ struct Hunter {
 inline bool veiled(const Hunter& p) { return p.pulse > veilCycle-veilDuration; }
 inline bool recovering(const Hunter& p) { return p.pulse > veilCycle-veilDuration-veilRecovery; }
 struct Match {
-    std::uint32_t tick{}, round{1}, remaining{};
+    std::uint32_t tick{}, round{1}, remaining{}, huntElapsed{};
     Phase phase{Phase::Waiting};
     std::int8_t winner{-1};
     float water{-0.25f};
@@ -46,6 +46,7 @@ struct Match {
 Match newMatch(const World&);
 void step(const World&, Match&, const std::array<Input, 2>&);
 void predict(const World&, const Match&, int seat, Hunter& player, const Input&);
+bool contactEligible(const World&, const Match&, const Hunter& alien, const Hunter& cyborg);
 bool lineOfSight(const World&, const Match&, Vec3 from, Vec3 to);
 // Height of the nearest walkable surface for foot placement on ramps and slabs.
 float supportOffset(const World&,const Match&,Vec3 floorPoint);

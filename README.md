@@ -84,6 +84,7 @@ with Session() as match:
 .\uw.cmd build --offline
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
 .\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 2700 --seat 1 --output out/match
+.\uw.cmd pace --replay scenarios/first-hunt.jsonl --from-tick 2700 --frames 121 --output out/release.png
 .\uw.cmd listen --replay scenarios/first-hunt.jsonl --seat 0 --output out/round.wav
 ```
 
@@ -97,7 +98,7 @@ The first command builds the desktop targets. After dependencies have been insta
 | [Agent](src/agent) | Isolated sessions, state queries, assertions and replay |
 | [Cooker](src/cook) | Validate Blender markers, collision and geometry, then produce matching server and client data |
 
-The game uses GameNetworkingSockets for local transport and Jolt for ray queries. The client compiles HLSL to SPIR-V at build time. Its render passes cover shadows, planar reflections, weather, water, contact shading, temporal antialiasing and the optional overlay.
+The game uses GameNetworkingSockets for local transport and Jolt for ray queries. The client compiles HLSL to SPIR-V at build time. Its render passes cover two shadow cascades, planar reflections, rain, refractive water, contact shading, temporal antialiasing and the optional overlay. The `pace` command measures a repeatable camera sequence and reports frame intervals and available GPU pass times. Use `sweep --matrix --pairs 4 --jsonl` to compare practice tactics and starting routes without a GPU.
 
 ## Tide Station
 
@@ -109,7 +110,7 @@ The game uses GameNetworkingSockets for local transport and Jolt for ray queries
 | --- | --- |
 | ![Kestrel in the station yard](docs/kestrel.png) | ![Mantle in the station yard](docs/mantle.png) |
 
-All screenshots above come from the game. The [Blender sources](content/blender) generate [the level export](content/tide-station.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`.
+All screenshots above come from the game. The [Blender sources](content/blender) generate [the level](content/tide-station.glb), [both rigged hunters](content/hunters.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`. For faster character iteration, `./uw.cmd build --offline --hunters` exports only the hunters and saves `out/art/Hunters.blend`.
 
 
-Source and license notes cover the [surface maps and sky](content/scans/SOURCES.txt), [character geometry and skin](content/blender/parts/SOURCES.txt) and [field recordings and footsteps](content/audio/CREDITS.txt). Keep the audio credits with distributed builds.
+Source and license notes cover the [surface maps and sky](content/scans/SOURCES.txt), [character geometry, skin and coast meshes](content/blender/parts/SOURCES.txt) and [field recordings and footsteps](content/audio/CREDITS.txt). Keep the audio credits with distributed builds.

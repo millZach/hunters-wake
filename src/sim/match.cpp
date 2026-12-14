@@ -145,6 +145,13 @@ void reset(const World& w, Match& m, bool rematch) {
 }
 } // namespace
 
+bool contactEligible(const World& w,const Match& m,const Hunter& a,const Hunter& c) {
+    return m.phase==Phase::Hunt && !a.escape && !c.escape && !recovering(a) &&
+           flatDistance(c.feet,a.feet)<=1.05f && a.feet.y<c.feet.y+height(c) &&
+           c.feet.y<a.feet.y+height(a) &&
+           lineOfSight(w,m,above(c.feet,.5f*height(c)),above(a.feet,.5f*height(a)));
+}
+
 void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
     ++m.tick;
     for (int i = 0; i < 2; ++i) {
@@ -188,13 +195,11 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
         }
         return;
     }
+    m.huntElapsed=huntTicks-m.remaining+1;
     const int cyborg = m.players[0].role == Role::Cyborg ? 0 : 1;
     auto& c = m.players[cyborg];
     const auto& a = m.players[1-cyborg];
-    const bool live=!a.escape && !c.escape;
-    if (live && !recovering(a) && flatDistance(c.feet,a.feet) <= 1.05f &&
-        a.feet.y < c.feet.y+height(c) && c.feet.y < a.feet.y+height(a) &&
-        lineOfSight(w,m,above(c.feet,.5f*height(c)),above(a.feet,.5f*height(a)))) {
+    if (contactEligible(w,m,a,c)) {
         tag(m,1-cyborg);
         if(m.phase==Phase::Result)return;
     }

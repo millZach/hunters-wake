@@ -121,7 +121,8 @@ def build(offline=False):
         subprocess.run(command, cwd=QUICK, env=env, check=True, stdout=sys.stderr)
         return exe
     cook = compile_program("undertow_cook", [ROOT / "src/cook/main.cpp"])
-    subprocess.run([cook, ROOT / "content/tide-station.glb", QUICK / "data/station.utw"],
+    subprocess.run([cook, ROOT / "content/tide-station.glb", QUICK / "data/station.utw",
+                    ROOT / "content/hunters.glb"],
                    check=True, stdout=sys.stderr)
     return compile_program("undertow_agent",
                            [*sorted((ROOT / "src/sim").glob("*.cpp")),

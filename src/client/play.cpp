@@ -18,6 +18,36 @@ void Play::turn(float dx,float dy) {
     yaw=wrapped(yaw+.00204f*dx);
     pitch=std::clamp(pitch-.00204f*dy,-1.51f,1.51f);
 }
+// Only the local motor is speculative. Forecast the other body's occupancy
+// for the short unacknowledged interval. The projected copy can never move
+// a rendered opponent, trigger a recall, award a point or consume a shelter.
+void Play::advance(const Input& input) {
+    constexpr unsigned horizon=tickRate/5;
+    if(lookahead>=horizon) {
+        if(stats)++stats->boundedSteps;
+        return;
+    }
+    ++lookahead;
+    auto& rival=projected.players[1-seat];
+    predict(world,projected,seat,predicted,input);
+    if(projected.phase!=Phase::Hunt||!rival.active)return;
+    const auto delta=xyz(rival.feet)-xyz(predicted.feet);
+    if(glm::dot(delta,delta)>27.f)return;
+    // Decay extrapolation near the end of the forecast. Retain blocking
+    // walls, including when the target is on the other side of a stair.
+    const auto offset=xyz(rival.velocity)*(dt*(1.f-glm::smoothstep(7.f,13.f,float(lookahead))));
+    const auto feet=xyz(rival.feet);
+    const glm::vec3 mid(0,rival.crouched?.59f:.9f,0);
+    if(lineOfSight(world,projected,pose(feet+mid),pose(feet+mid+offset))) {
+        auto next=pose(feet+offset);
+        if(rival.grounded)next.y+=supportOffset(world,projected,next);
+        rival.feet=next;
+    }
+    if(rival.pulse)--rival.pulse;
+    if(rival.escape)--rival.escape;
+    if(predicted.role==Role::Alien && rival.deployed &&
+       contactEligible(world,projected,predicted,rival))rival.active=false;
+}
 void Play::confirm(const Snapshot& snap) {
     const auto& m=snap.match;
     const bool reset=!joined || seat!=snap.seat || state.round!=m.round ||
@@ -45,6 +75,7 @@ void Play::confirm(const Snapshot& snap) {
         clockOffset=time-m.tick*dt;
     }
     if(stats) {
+        if(reset)stats->ackPause=0;
         stats->seat=seat;
         if(!stats->snapshots)stats->firstTick=m.tick;
         if(joined) {
@@ -64,14 +95,19 @@ void Play::confirm(const Snapshot& snap) {
         if(state.phase!=m.phase && m.phase==Phase::Hunt)++stats->releaseCount;
         if(state.phase!=m.phase && m.phase==Phase::Result)++stats->resultCount;
     }
+    const auto previousTick=state.tick;
+    const bool rivalRecalled=m.players[1-seat].recalled&&!state.players[1-seat].recalled;
+    const auto previousAck=before.ack;
     state=m;joined=true;
     while(!pending.empty()&&static_cast<std::int32_t>(pending.front().seq-me.ack)<=0) pending.pop_front();
     predicted=me;
-    for(const auto& input:pending) predict(world,state,seat,predicted,input);
+    projected=m;lookahead=0;
+    for(const auto& input:pending)advance(input);
     auto position=xyz(predicted.feet);
     const float difference=glm::distance(old,position);
     if(stats && !reset && !returned) {
         stats->correction.push_back(difference);
+        if(rivalRecalled)stats->rivalReturn.push_back(difference);
         // The server freezes the round before news of the result reaches
         // either player. Retain that delta both in total and separately.
         if(m.phase==Phase::Result)stats->finishCorrection.push_back(difference);
@@ -80,9 +116,24 @@ void Play::confirm(const Snapshot& snap) {
             stats->peakCorrection=difference;
             stats->worstTick=m.tick;
         }
-        if(difference>.95f)++stats->hardCorrections;
+        auto& t=*stats;
+        const auto depth=static_cast<std::uint32_t>(pending.size());
+        t.largestQueue=std::max(t.largestQueue,depth);
+        t.ackPause=me.ack==previousAck?t.ackPause+(m.tick-previousTick):0;
+        t.longestAckPause=std::max(t.longestAckPause,t.ackPause);
+        t.maxAdvance=std::max(t.maxAdvance,me.ack-previousAck);
+        const Telemetry::Reconciliation sample{m.tick,previousTick,seq,me.ack,previousAck,depth,
+            m.round,m.phase,pose(old),me.feet,predicted.feet,me.velocity,difference};
+        auto& peak=m.phase==Phase::Result?t.worstFreeze:t.worstLive;
+        if(sample.metres>peak.metres)peak=sample;
+        if(difference>.95f) {
+            ++t.hardCorrections;
+            if(t.discontinuities.size()<16)t.discontinuities.push_back(sample);
+        }
     }
-    if(reset||returned||difference>.95f){
+    // A final authority update can arrive after several locally predicted
+    // steps. Ease that last offset away without dropping it from telemetry.
+    if(reset||returned||(difference>.95f && m.phase!=Phase::Result)){
         error={};lastPosition=position;
     } else {
         const auto delta=old-position;
@@ -91,6 +142,11 @@ void Play::confirm(const Snapshot& snap) {
     }
     const float stamp=m.tick*dt;
     clockOffset=std::lerp(clockOffset,time-stamp,.075f);
+    // A recall, or the instant of a tag, starts a new pose history.
+    // Interpolating across either transition would draw the wrong body
+    // at the old location while the confirmed afterimage plays.
+    if(!remote.empty()&&(remote.back().pose.recalled!=state.players[1-seat].recalled||
+                         state.phase==Phase::Result))remote.clear();
     remote.push_back({state.players[1-seat],stamp});
     while(remote.size()>12) remote.pop_front();
 }
@@ -124,14 +180,14 @@ void Play::update(float realSeconds,Input input,View& v) {
             input.buttons=std::uint16_t((input.buttons&~edge)|queued);
             queued=0;
             lastPosition=xyz(predicted.feet);
-            predict(world,state,seat,predicted,input);
+            advance(input);
             peer.send(input);
             pending.push_back(input);if(pending.size()>128)pending.pop_front();
         }
     }
     v.correction=glm::length(error);
     if(stats && joined)stats->offset.push_back(v.correction);
-    error*=std::exp(-delta*19.f);
+    error*=std::exp(-delta*(state.phase==Phase::Result?11.f:19.f));
     if(v.connected && state.round==v.match.round && predicted.grounded) {
         const auto& prev=v.match.players[seat];
         if(!prev.grounded && prev.velocity.y<-2.f && prev.recalled==predicted.recalled)
@@ -143,7 +199,7 @@ void Play::update(float realSeconds,Input input,View& v) {
     auto feet=glm::mix(lastPosition,xyz(predicted.feet),accumulator/dt);
     v.eye=feet+error+glm::vec3(0,eyeHeight-.012f*std::sin(v.landing*3.14159f),0);
     v.yaw=yaw;v.pitch=pitch;
-    updateGestures(v,state,delta);
+    updateGestures(v,state,delta,world);
     v.match=state;v.seat=seat;
     v.match.players[seat]=predicted;
     auto other=interpolate();

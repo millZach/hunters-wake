@@ -36,7 +36,7 @@ struct Options {
     int fromTick{},pad{-2};
     std::wstring shot,side;
     int width=1440,height=810,fps=120,frames{},seat{};
-    bool probe{},metrics{},temporal=true,vsync=true,hidden{},join{},hud{},silent{},pilot{},stats{},help{};
+    bool motion{},probe{},metrics{},temporal=true,vsync=true,hidden{},join{},hud{},silent{},pilot{},stats{},help{};
     Options(int argc,wchar_t** argv) {
         for(int i=1;i<argc;++i) {
             std::wstring_view a(argv[i]);
@@ -85,6 +85,7 @@ struct Options {
             else if(a==L"--side")side=value();
             else if(a==L"--hud")hud=true;
             else if(a==L"--stats")stats=true;
+            else if(a==L"--motion")motion=true;
             else if(a==L"--probe")probe=true;
             else if(a==L"--metrics")metrics=true;
             else if(a==L"--no-vsync")vsync=false;
@@ -96,7 +97,13 @@ struct Options {
             else if(a==L"--help"||a==L"-h")help=true;
             else throw std::runtime_error("Unknown option. Run HuntersWake --help.");
         }
-        if(!ticks.empty()) {
+        if(motion) {
+            if(!frames||frames>36000||!fromTick||replay.empty()||!listen.empty()||
+               !ticks.empty()||!gallery.empty()||!shot.empty()||probe||join)
+                throw std::runtime_error("Use --motion --replay FILE --from-tick N --frames N");
+            const int count=((frames-1)*tickRate+fps-1)/fps+1;
+            for(int i=0;i<count;++i)ticks.push_back(fromTick+i);
+        } else if(!ticks.empty()) {
             if(gallery.empty()||replay.empty()||!studies.empty()||!listen.empty()||
                !std::is_sorted(ticks.begin(),ticks.end()) ||
                std::adjacent_find(ticks.begin(),ticks.end())!=ticks.end())
@@ -179,6 +186,19 @@ View stationStudy(const World& w,std::wstring_view name) {
         v.eye={-2.91f,1.602f,v.seat?8.273f:8.63f};v.yaw=0.f;v.pitch=-.056f;
         if(name==L"pack") {v.eye.z=7.10f;v.yaw=3.14159265f;v.pitch=-.36f;}
         if(name==L"claws") {v.eye={-3.14f,.65f,8.72f};v.pitch=-.34f;}
+    } else if(name==L"temple" || name==L"nape" || name==L"crest" || name==L"gills" ||
+              name==L"profile" || name==L"profile-alien" || name==L"back" || name==L"back-alien") {
+        const bool alien=name==L"gills" || name==L"crest" || name.ends_with(L"-alien");
+        const bool full=name.starts_with(L"profile") || name.starts_with(L"back");
+        v.seat=alien?0:1;
+        v.showRemote=true;
+        auto& subject=m.players[1-v.seat];
+        subject.feet={-4.64f,0,8.38f};
+        subject.yaw=name.starts_with(L"back")?-1.57f:name.starts_with(L"profile")?0.f:
+                    name==L"temple"?.81f:name==L"nape"?-.63f:name==L"crest"?1.13f:.39f;
+        subject.pitch=full?0.f:-.08f;
+        v.eye=xyz(subject.feet)+glm::vec3(full?3.01f:alien?1.46f:1.14f,full?.962f:1.606f,full?0.f:alien?-.19f:-.092f);
+        v.fov=full?39.f:alien?29.f:25.f;v.yaw=-1.57079633f;v.pitch=full?-.021f:-.057f;
     } else if(name==L"shelter") {
         m.players[0].deployed=true;m.players[0].shelter={-3.34f,0,8.37f};
         v.eye={-4.73f,1.238f,10.82f};v.yaw=.51f;v.pitch=-.12f;
@@ -227,7 +247,7 @@ std::vector<View> replayViews(const World& w,const Options& opt) {
         v.placeable=canPlace(w,m,v.seat,position);
         v.nearby=nearbyPickup(w,m,v.seat)>=0;
         views.push_back(v);
-        std::cout<<"Replay / seat "<<v.seat<<" / tick "<<m.tick<<" / round "<<m.round<<std::endl;
+        if(!opt.motion)std::cout<<"Replay / seat "<<v.seat<<" / tick "<<m.tick<<" / round "<<m.round<<std::endl;
     };
     session.onTick=[&](const Match& m) {
         if(v.match.round!=m.round || v.match.tick>=m.tick) {
@@ -245,7 +265,7 @@ std::vector<View> replayViews(const World& w,const Options& opt) {
         v.remoteLow=std::lerp(v.remoteLow,float(other.crouched),1-std::exp(-17.f*dt));
         v.localAim=std::lerp(v.localAim,float(me.aiming),1-std::exp(-15.f*dt));
         v.remoteAim=std::lerp(v.remoteAim,float(other.aiming),1-std::exp(-15.f*dt));
-        updateGestures(v,m,dt);
+        updateGestures(v,m,dt,w);
         v.match=m;
         if(views.size()<opt.ticks.size()&&m.tick==opt.ticks[views.size()])capture(m);
     };
@@ -254,6 +274,48 @@ std::vector<View> replayViews(const World& w,const Options& opt) {
     if(views.size()<opt.ticks.size())throw std::runtime_error("Replay never reaches requested tick "+
         std::to_string(opt.ticks[views.size()]));
     return views;
+}
+// Playback is indexed by the requested frame, independent of machine speed.
+// Sample between tick poses only across continuous movement. Cuts, recalls
+// and state transitions always begin on their actual recorded tick.
+View playback(const std::vector<View>& timeline,int frame,int hz) {
+    const int time=frame*tickRate;
+    const auto index=std::size_t(time/hz);
+    const auto& a=timeline.at(index);
+    if(index+1>=timeline.size()||!(time%hz))return a;
+    const auto& b=timeline[index+1];
+    if(a.match.phase!=b.match.phase||a.match.round!=b.match.round||
+       a.match.players[0].recalled!=b.match.players[0].recalled||
+       a.match.players[1].recalled!=b.match.players[1].recalled)return a;
+    View v=a;
+    float t=float(time%hz)/hz;
+    auto vec=[&](Vec3 u,Vec3 w){
+        const auto p=glm::mix(xyz(u),xyz(w),t);
+        return Vec3{p.x,p.y,p.z};
+    };
+    auto angle=[&](float u,float w){return u+t*std::remainder(w-u,6.28318531f);};
+    for(int i=0;i<2;++i) {
+        auto& p=v.match.players[i];
+        const auto& q=b.match.players[i];
+        p.feet=vec(p.feet,q.feet);p.velocity=vec(p.velocity,q.velocity);
+        p.yaw=angle(p.yaw,q.yaw);p.pitch=std::lerp(p.pitch,q.pitch,t);
+        p.focus=std::lerp(p.focus,q.focus,t);
+        v.recall[i].age=std::lerp(a.recall[i].age,b.recall[i].age,t);
+        if(std::abs(a.reach[i]-b.reach[i])<.1f)v.reach[i]=std::lerp(a.reach[i],b.reach[i],t);
+    }
+    v.seconds=std::lerp(a.seconds,b.seconds,t);
+    v.eye=glm::mix(a.eye,b.eye,t);
+    v.yaw=angle(a.yaw,b.yaw);v.pitch=std::lerp(a.pitch,b.pitch,t);
+    v.stride=angle(a.stride,b.stride);v.localStride=angle(a.localStride,b.localStride);
+    v.match.water=std::lerp(a.match.water,b.match.water,t);
+    v.contactReach=std::lerp(a.contactReach,b.contactReach,t);
+    v.focusLight=std::lerp(a.focusLight,b.focusLight,t);
+    v.finishAge=std::lerp(a.finishAge,b.finishAge,t);
+    v.remoteAim=std::lerp(a.remoteAim,b.remoteAim,t);
+    v.localAim=std::lerp(a.localAim,b.localAim,t);
+    v.remoteLow=std::lerp(a.remoteLow,b.remoteLow,t);
+    v.localLow=std::lerp(a.localLow,b.localLow,t);
+    return v;
 }
 struct Sdl {
     SDL_Window* window{};
@@ -295,10 +357,12 @@ int run(const Options& opt) {
         std::cout<<"Hunters Wake  /  Undertow\n"
             "  --practice (default) [--record match.jsonl] | --join [--port N] [--impaired]\n"
             "  --view low|high|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay\n"
+            "         temple|nape|crest|gills|profile|profile-alien|back|back-alien\n"
             "  --role kestrel|mantle --difficulty relaxed|standard|veteran --seed N  Practice settings\n"
             "  --gallery folder --view A --view B  Batch live Vulkan views in one session\n"
             "  --replay input.jsonl [--seat 0|1]  Show the last tick from either seat\n"
             "  --gallery folder --replay input.jsonl --tick N [--tick M ...]  Ordered poses\n"
+            "  --motion --replay FILE --from-tick N --frames N  Play a timed segment\n"
             "  --metrics  Print a local timing report. --probe --join --frames N runs without a GPU.\n"
             "  --width W --height H --fps N --no-vsync --no-taa --silent --hud --stats\n"
             "  --listen file.wav --replay input.jsonl [--seat 0|1] [--from-tick N]  Offline stereo mix\n"
@@ -345,12 +409,12 @@ int run(const Options& opt) {
         area.x+(opt.side==L"left"?7:area.w/2+7),area.y+std::max(36,(area.h-height)/2));
     SDL_SetWindowMinimumSize(win,480,320);
     if(!opt.hidden) SDL_ShowWindow(win);
-    Renderer renderer(win,opt.map.parent_path(),scene,world,opt.vsync);
+    Telemetry metrics;
+    Renderer renderer(win,opt.map.parent_path(),scene,world,opt.vsync,opt.metrics?&metrics:nullptr);
     scene={};
     Sound audio(world,opt.map.parent_path(),!opt.silent&&!inspect&&!opt.hidden);
     PracticeServer server;
     PracticePilot pilot;
-    Telemetry metrics;
     std::unique_ptr<Play> game;
     if(!inspect) {
         if(!opt.join)server.start(opt);
@@ -378,6 +442,10 @@ int run(const Options& opt) {
         const float delta=std::chrono::duration<float>(now-last).count();last=now;
         if(frame>5 && delta>.0001 && intervals.size()<100000)intervals.push_back(delta*1000.f);
         smooth=std::lerp(smooth,std::min(.25f,delta),.08f);
+        if(opt.motion) {
+            view=playback(timeline,frame,opt.fps);
+            view.hud=opt.hud;view.debug=opt.stats;
+        }
         view.frameMs=smooth*1000;view.avgHz=1.f/std::max(smooth,.0001f);
         Input input{};
         SDL_Event event;
@@ -468,7 +536,7 @@ int run(const Options& opt) {
         }
         if(opt.frames && frame+1==opt.frames && !opt.capture.empty())screenshot=opt.capture;
         view.temporal=opt.temporal;
-        view.still=inspect;
+        view.still=inspect&&!opt.motion;
         view.cameraCut=frame==0 || (!opt.gallery.empty() && frame%4==0);
         if(renderer.present(view,screenshot)) {
             ++frame;screenshot.clear();
@@ -479,18 +547,24 @@ int run(const Options& opt) {
         const int cap=(!focused&&!opt.hidden&&!inspect&&!view.pad)?std::min(30,opt.fps):opt.fps;
         next+=std::chrono::nanoseconds(1000000000ll/cap);
         now=Clock::now();
-        if(next>now+1ms) SDL_DelayPrecise(std::chrono::duration_cast<std::chrono::nanoseconds>(next-now).count());
+        if(next>now) SDL_DelayPrecise(std::chrono::duration_cast<std::chrono::nanoseconds>(next-now).count());
         else if(next+60ms<now)next=now;
     }
     renderer.finishCaptures();
-    if(opt.metrics && game) {
+    if(opt.metrics && (game || opt.motion)) {
+        if(opt.motion) {
+            metrics.seat=opt.seat;metrics.replay=true;
+            metrics.firstTick=opt.fromTick;metrics.lastTick=view.match.tick;
+            metrics.round=view.match.round;
+            metrics.water=view.match.water;
+        }
         metrics.interval.assign(intervals.begin(),intervals.end());
         metrics.print(true,opt.fps);
     }
     if(!intervals.empty()){
         std::sort(intervals.begin(),intervals.end());
         std::cout<<"Frame intervals (ms) / n "<<intervals.size()<<" / median "<<intervals[intervals.size()/2]
-                 <<" / p99 "<<intervals[std::size_t((intervals.size()-1)*.99)]<<" / max "<<intervals.back()<<std::endl;
+                 <<" / p99 "<<intervals[std::size_t(std::ceil(.99*intervals.size()))-1]<<" / max "<<intervals.back()<<std::endl;
     }
     if(game&&opt.hidden&&!view.connected)throw std::runtime_error("No authoritative snapshot received");
     return view.failed?2:0;

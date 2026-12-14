@@ -67,7 +67,7 @@ with Session() as match:
 - Forward and strafe range from −1 to 1. Omitted movement axes stop input. Omitted angles preserve view. Sprint, crouch and focus are held. Interact, shelter, jump and ready pulse on the first tick.
 - Read `state.players[i].nearby`, `can_place`, `placement` and `sees_other_eye` before deciding what to do. The latter tests one sightline. A tag can also succeed on visible body regions.
 - `expect` takes a JSON pointer relative to `state`. Give numeric comparisons an absolute `tolerance` when appropriate. The [stairs fixture](scenarios/stairs.jsonl) covers a crouched reversal, crossing the upper deck and splashing on descent.
-- `events` reports interactions and phase transitions, including tracking, escape, pulse, recall and the result. `"until":"result"` stops a step on the first result even if the bots would immediately start another round.
+- `events` reports interactions and phase transitions. A `tag` names its attacker, `target`, `reason` (`focus` or `contact`) and `outcome` (`recall` or `win`). An `escaped` event explains an interrupted track. A recall and a tracking escape never describe the same tag. `"until":"result"` stops a step on the first result even if the bots would immediately start another round.
 - A digest identifies the observable state and map for regression checks on the same build. Floats may vary across compilers. For long-lived scenarios, assert the mechanics that matter.
 
 **MCP** is optional. Install `mcp==1.30.0` in your Python environment. Run `python tools/uw.py mcp --config` to print a configuration for this checkout. It does not edit client settings. The stdio server owns one private match, with `describe`, `level`, `observe`, `step`, `expect` and `reset`. After the Windows desktop build, add `--render` to the configuration command to enable `screenshot`. The server exposes no shell, path input or live player controls.
@@ -86,17 +86,22 @@ For a bad transition, shorten a replay to the last good command, reduce the next
 ## Gather evidence
 
 ```powershell
-.\uw.cmd sweep --pairs 4 --matrix --seed 251 --details
+.\uw.cmd doctor --desktop
+.\uw.cmd sweep --pairs 4 --matrix --seed 251 --jsonl
 .\uw.cmd bench --duel --impaired --seconds 6 --record out/network.jsonl
 .\uw.cmd check --file out/network.jsonl
 .\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 2700 --seat 1 --output out/views
+.\uw.cmd pace --replay scenarios/first-hunt.jsonl --from-tick 2700 --seat 0 --frames 121 --fps 120 --output out/end.png
 .\uw.cmd listen --replay scenarios/first-hunt.jsonl --from-tick 2490 --seat 0 --output out/hunt.wav
 ```
 
-- `sweep` is portable. Each seed runs once per starting seat for Kestrel. The matrix repeats the pair for all 16 tactic matchups. Read the per-role, per-seat and per-tactic results together. This measures automated opponents only.
-- `bench` uses a dedicated server and actual Windows client processes. It runs without graphics by default. `--impaired` adds 32–48 ms each way and simulates 1% packet loss. `--render` enables Vulkan. Frame intervals in a capped run describe pacing at that cap. They do not measure uncapped throughput.
+- `sweep` is portable. Each seed runs once per starting seat for Kestrel. The matrix repeats the pair for all 16 tactic matchups. Read the per-role, per-seat and per-tactic results together. This measures automated opponents only. Use `--details` for one JSON object or `--jsonl` to consume a header, one row per round, group rows and a final summary. Positions and tactics list cyborg then alien. The interval across seed means treats swapped rounds and tactic combinations with the same seed as related.
+- `bench` uses a dedicated server and actual Windows client processes. It runs without graphics by default. `--impaired` adds 32–48 ms each way and simulates 1% packet loss. `--render` enables Vulkan. Frame intervals in a capped run describe pacing at that cap. They do not measure uncapped throughput. Inspect `playing_correction_m`, `rival_recall_correction_m`, `final_freeze_m` and `worst_playing` separately. Local recalls are intentional and excluded from these corrections. `input_queue` measures outstanding commands and pauses before acknowledgement.
 - `--record` on the bench writes the commands the server accepted. Each `frames` block has a starting tick and map ID followed by a digest checkpoint. The bench replays the recording before reporting success. Use a fresh path for each take.
 - `gallery` accepts up to 24 increasing replay ticks or a list of named views, such as `low high tunnel bridge roost portrait mantle`. Use the same ticks from the opposite seat to inspect a sightline. `listen` uses the client mixer to save stereo audio at 48 kHz.
+- `pace` samples the same segment by frame number with the hidden client. The last frame is at `from_tick + floor((frames - 1) * 60 / fps)`. Supply one extra simulation tick for interpolation if the last frame falls between ticks. The timing report omits six startup frames. GPU durations use Vulkan timestamps where supported. The frame interval includes the requested cap. Both measurements stop short of physical display latency.
+- Compare the image's 8 × 5 luminance grid, percentiles and mean neighbor contrast to a known good view before inspecting the PNG. In audio, inspect the RMS, peak, clipping count and stereo correlation before listening. A metric can flag a change without judging how it looks or sounds.
+- `doctor` reports the checkout revision, local modifications and the selected agent's SHA-256. Use `doctor --desktop` to compare content across builds. A checkout revision alone cannot identify stale binaries.
 - The top-level `map_id` identifies the playable layout. `content_id` additionally covers the exported model data. The desktop client and server verify the complete world fingerprint at connection. A recording can survive an art-only change if the playable map and simulated outcomes still match.
 
 ## Where changes belong
@@ -130,4 +135,4 @@ Omit `--offline` for the first desktop build. Use `capture --help` for the view 
 .\out\bin\undertow_local_pair.exe --map out/bin/data/station.utw --impaired
 ```
 
-For art changes, edit the Blender sources and run `./uw.cmd build --offline --reexport`. Keep the exported GLB together with its source changes. Use the generated Blender scene under `out/art` for inspection. Rebuild other active agent targets after a gameplay change. When both portable and desktop agents exist, the Python wrapper selects the most recently built executable for the current OS. Keep generated binaries, caches, captures and private references out of Git.
+For art changes, edit the Blender sources and run `./uw.cmd build --offline --reexport`. Use `./uw.cmd build --offline --hunters` for character-only Blender work. Commit the relevant GLB with its source changes. Use the generated Blender scene under `out/art` for inspection. Rebuild other active agent targets after a gameplay change. When both portable and desktop agents exist, the Python wrapper selects the most recently built executable for the current OS. Keep generated binaries, caches, captures and private references out of Git.

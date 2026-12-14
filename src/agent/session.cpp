@@ -120,6 +120,8 @@ Json snapshot(const World& w, const Match& m) {
     std::uint64_t h=w.mapId;
     for(unsigned char c:result.dump()) {h^=c;h*=1099511628211ull;}
     result["digest"]=hexId(h);
+    // Derived event clock, intentionally outside the replay hash.
+    result["hunt_elapsed"]=m.huntElapsed;
     return result;
 }
 Json level(const World& w) {
@@ -231,10 +233,25 @@ std::string Session::execute(std::string_view line) {
                 Json event={{"tick",m.tick},{"phase",phase(m.phase)},{"round",m.round}};
                 if(m.phase==Phase::Result) {
                     event["winner"]=int(m.winner);
+                    event["hunt_ticks"]=m.huntElapsed;
                     event["score"]=m.score;
                     event["reason"]=m.winner<0?"timeout":m.players[m.winner].role==Role::Alien?"contact":"focus";
                 }
                 events.push_back(event);
+            }
+            // A successful tag clears both focus meters on recall. Report
+            // its cause once, before the return, never as a broken track.
+            int tagged=-1;
+            if(old.phase==Phase::Hunt) {
+                for(int i=0;i<2;++i)
+                    if(!old.players[i].recalled&&m.players[i].recalled)tagged=i;
+                if(m.phase==Phase::Result&&m.winner>=0)tagged=1-m.winner;
+                if(tagged>=0) {
+                    const int attacker=1-tagged;
+                    events.push_back({{"tick",m.tick},{"seat",attacker},{"action","tag"},{"target",tagged},
+                        {"reason",m.players[attacker].role==Role::Cyborg?"focus":"contact"},
+                        {"outcome",m.phase==Phase::Result?"win":"recall"}});
+                }
             }
             for(int i=0;i<2;i++){
                 if(!old.players[i].ready && m.players[i].ready)
@@ -245,8 +262,17 @@ std::string Session::execute(std::string_view line) {
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","pulse"}});
                 if(old.players[i].focus==0 && m.players[i].focus>0)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","tracking"}});
-                if(old.players[i].focus>0 && m.players[i].focus==0 && m.phase==Phase::Hunt)
-                    events.push_back({{"tick",m.tick},{"seat",i},{"action","escaped"}});
+                if(old.players[i].focus>0 && m.players[i].focus==0 && m.phase==Phase::Hunt && tagged<0) {
+                    const auto& rival=m.players[1-i];
+                    const auto& player=m.players[i];
+                    auto eye=player.feet;eye.y+=player.crouched?eyeLow:eyeStanding;
+                    auto chest=rival.feet;chest.y+=.68f*(rival.crouched?1.18f:1.8f);
+                    const auto dx=player.feet.x-rival.feet.x,dz=player.feet.z-rival.feet.z;
+                    const char* why=veiled(rival)?"pulse":!(commands[i].buttons&Focus)?"released":
+                        std::hypot(dx,dz)>focusRange?"range":!lineOfSight(world,m,eye,chest)?"cover":"aim";
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","escaped"},
+                                      {"target",1-i},{"reason",why}});
+                }
                 if(!old.players[i].carrying&&m.players[i].carrying)events.push_back({{"tick",m.tick},{"seat",i},{"action","pickup"}});
                 if(!old.players[i].deployed&&m.players[i].deployed)events.push_back({{"tick",m.tick},{"seat",i},{"action","shelter"}});
             }

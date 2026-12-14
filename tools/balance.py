@@ -1,4 +1,4 @@
-"""Paired, seed-replayable practice trials. No graphics, sockets or real time."""
+"""Role-swapped practice trials. Each JSON Lines row stands on its own."""
 from collections import Counter, defaultdict
 import itertools
 import math
@@ -9,22 +9,46 @@ from undertow import Session
 
 def outcome(records):
     counts = Counter(r["role"] for r in records)
-    return dict(rounds=len(records), cyborg=counts["cyborg"], alien=counts["alien"],
-                draws=counts["draw"], seat_wins=[sum(r["winner"] == i for r in records) for i in (0, 1)])
+    n = len(records)
+    return dict(rounds=n, cyborg=counts["cyborg"], alien=counts["alien"], draws=counts["draw"],
+                cyborg_share=round(counts["cyborg"] / n, 5),
+                seat_wins=[sum(r["winner"] == i for r in records) for i in (0, 1)])
 
 
-def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien="standard"):
+def percentiles(samples, multiplier=1):
+    if not samples:
+        return None
+    ordered = sorted(samples)
+    def at(p):
+        return round(ordered[math.ceil(p*len(ordered))-1] * multiplier, 3)
+    return dict(p10=at(.10), median=round(statistics.median(ordered) * multiplier, 3), p90=at(.90), max=at(1))
+
+
+def seed_stats(records):
+    # The two seats, and the sixteen matchups in matrix mode, share a seed.
+    # Treating them as independent trials would overstate precision.
+    groups = defaultdict(list)
+    for result in records:
+        groups[result["seed"]].append(result["role"] == "cyborg")
+    means = [statistics.mean(sample) for sample in groups.values()]
+    if len(means) < 20:
+        return None
+    center = statistics.mean(means)
+    half = statistics.stdev(means) * 1.96 / math.sqrt(len(means))
+    return [round(max(0., center-half), 5), round(min(1., center+half), 5)]
+
+
+def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien="standard", stream=None):
     if not 1 <= pairs <= 10000 or not 0 <= start <= 2**32 - pairs:
         raise ValueError("Use 1..10000 pairs with seeds that fit unsigned 32-bit integers")
     if matrix and pairs > 625:
         raise ValueError("At most 625 seeds across a 16-matchup matrix")
-    actions = Counter()
+    actions, causes = Counter(), Counter()
     starts = set()
-    by_policy = defaultdict(list)
-    by_lane = defaultdict(list)
-    durations = []
-    records = []
+    groups = {name: defaultdict(list) for name in ("by_tactic", "by_lane", "by_route", "by_cyborg", "by_alien")}
+    durations, records, built, idle, gaps = [], [], [], [], []
     full_water = quick = flood = ready = 0
+    levels = (cyborg, alien)
     both = {"p0": {"bot": True}, "p1": {"bot": True}}
     with Session() as sim:
         description = sim.request("describe")
@@ -33,18 +57,31 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
         hz = caps["ticks_per_second"]
         tactics = [name for name in caps["practice"]["tactics"] if name != "auto"]
         policies = list(itertools.product(tactics, repeat=2)) if matrix else [("auto", "auto")]
+        if stream:
+            stream(kind="start", map_id=description["map_id"], content_id=description["content_id"],
+                   first_seed=start, seed_count=pairs, rounds=2*len(policies)*pairs, levels=levels,
+                   role_order=["cyborg", "alien"], hz=hz, matrix=matrix)
         for seed, policy in itertools.product(range(start, start+pairs), policies):
             for swapped in (False, True):
-                levels = (cyborg, alien)
                 sim.reset(seed, swapped=swapped, tactics=policy[::-1] if swapped else policy,
                           levels=levels[::-1] if swapped else levels)
                 opening = sim.request("step", ticks=prep, **both)
                 if opening["state"]["phase"] != "hunt":
-                    raise RuntimeError("Unexpected preparation duration")
+                    raise RuntimeError("Expected a hunt after preparation")
                 players = opening["state"]["players"]
-                ready += all(p["shelter"] for p in players)
+                role_players = players[::-1] if swapped else players
+                setup = [e["tick"] for e in opening["events"] if e.get("action") == "shelter"]
+                if all(p["shelter"] for p in players):
+                    ready += 1
+                    if setup:
+                        built.append(max(setup)/hz)
+                        idle.append(max(0, prep-max(setup))/hz)
                 signature = tuple(round(p["feet"][0]) for p in players)
                 starts.add(signature)
+                route = tuple(tuple(round(x, 2) for x in p["feet"]) for p in role_players)
+                coarse = tuple(tuple(round(x/2)*2 for x in point) for point in route)
+                distance = math.dist(*route)
+                gaps.append(distance)
                 policies_used = tuple(p["policy"] for p in opening["pilots"])
                 if swapped:
                     policies_used = policies_used[::-1]
@@ -54,7 +91,7 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
                 state = reply["state"]
                 if state["phase"] != "result":
                     raise RuntimeError("Round failed to finish")
-                elapsed = (state["tick"] - prep) / hz
+                elapsed = state.get("hunt_elapsed", state["tick"]-prep) / hz
                 durations.append(elapsed)
                 quick += elapsed < 5
                 flood += state["water"] > 0
@@ -62,29 +99,40 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
                 winner = state["winner"]
                 role = "draw" if winner < 0 else state["players"][winner]["role"]
                 counts = Counter(e["action"] for e in reply["events"] if "action" in e)
+                cause = next(e["reason"] for e in reply["events"] if e.get("phase") == "result")
+                causes[cause] += 1
                 actions.update(counts)
                 r = dict(seed=seed, swapped=swapped, winner=winner, role=role, tactics=policies_used,
-                         ticks=state["tick"], starts=signature, actions=counts, digest=state["digest"])
+                         ticks=state["tick"], starts=signature, actions=counts, digest=state["digest"],
+                         positions=route, reason=cause, hunt_s=round(elapsed, 3), distance_m=round(distance, 2),
+                         shelters=[p["shelter"] for p in role_players],
+                         setup_s=[round(t/hz, 3) for t in setup], high_tide=state["water"] >= .75)
                 records.append(r)
-                by_policy["/".join(policies_used)].append(r)
-                by_lane[str(signature[::-1] if swapped else signature)].append(r)
-    durations.sort()
+                groups["by_tactic"]["/".join(policies_used)].append(r)
+                groups["by_lane"][str(signature[::-1] if swapped else signature)].append(r)
+                groups["by_route"][str(coarse)].append(r)
+                groups["by_cyborg"][policies_used[0]].append(r)
+                groups["by_alien"][policies_used[1]].append(r)
+                if stream:
+                    stream(kind="round", **r)
     n = len(records)
-    def percentile(p):
-        return round(durations[math.ceil(p*n)-1], 3)
-    def grouped(buckets):
-        return {key: outcome(bucket) for key, bucket in sorted(buckets.items())}
-    summary = dict(map_id=description["map_id"], first_seed=start, seed_count=pairs,
-                   pairs=n//2, **outcome(records), distinct_start_pairs=len(starts),
-                   levels=[cyborg, alien], matrix=matrix, both_built=ready, under_five_seconds=quick,
-                   wet_floor=flood, high_tide=full_water, actions=actions,
-                   seconds=dict(p10=percentile(.10), median=round(statistics.median(durations), 3),
-                                p90=percentile(.90), max=round(durations[-1], 3)),
-                   scope="Seeded practice pilots with roles exchanged. No human skill estimate.",
-                   order="Tactics, levels and grouped starting X coordinates are cyborg then alien. Seat wins use seat order.")
-    if matrix or details:
-        summary["by_tactic"] = grouped(by_policy)
-        summary["by_lane"] = grouped(by_lane)
+    summary = dict(map_id=description["map_id"], content_id=description["content_id"],
+                   first_seed=start, seed_count=pairs, pairs=n//2, **outcome(records),
+                   distinct_start_pairs=len(starts), levels=levels, matrix=matrix, both_built=ready,
+                   under_five_seconds=quick, wet_floor=flood, high_tide=full_water, actions=actions,
+                   reasons=causes, seconds=percentiles(durations), both_built_s=percentiles(built),
+                   after_build_s=percentiles(idle), distance_m=percentiles(gaps),
+                   cyborg_seed_interval_95=seed_stats(records),
+                   scope="Seeded practice pilots. Approximate interval across seed means for >=20 seeds. No human estimate.",
+                   order="Tactics, levels, positions, shelters and lane groups list cyborg then alien. Starts and wins use seat order. Routes use 2 m bins.")
+    if matrix or details or stream:
+        for name, buckets in groups.items():
+            rows = {key: outcome(bucket) for key, bucket in sorted(buckets.items())}
+            if stream:
+                for key, row in rows.items():
+                    stream(kind="group", group=name, key=key, **row)
+            else:
+                summary[name] = rows
     if details:
         summary["results"] = records
     return summary

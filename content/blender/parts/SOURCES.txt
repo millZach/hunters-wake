@@ -12,11 +12,30 @@ https://raw.githubusercontent.com/makehumancommunity/mpfb2/0bf1118c5918b60c6f86c
 https://raw.githubusercontent.com/makehumancommunity/mpfb2/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data/targets/macrodetails/african-female-young.target.gz
 https://raw.githubusercontent.com/makehumancommunity/mpfb2/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data/targets/macrodetails/african-female-old.target.gz
 
-The face color values were sampled onto vertices in Blender from the CC0
-middleage_african_female skin in the MakeHuman system pack. No full skin
-image is required by the game or the Blender rebuild.
+The face UV coordinates, vertex pigment and the isolated 1024 x 1024
+facial texture tile (content/scans/kestrel.skin) use the CC0
+middleage_african_female skin in the MakeHuman system pack. Only the
+head island and a seven-texel border are retained. UWS1 contains RGB8
+samples in top-down UV order. The cooker derives fine relief from the
+local pigment gradients. The original asset pack is not required.
 https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
 
 The adult head is a blend of the two face shapes (86/14). The glove is
 reoriented from the wrist to the middle finger, curled towards the hip,
 and mirrored by the Blender builder for the opposite hand.
+
+Shoreline and plants
+
+tidelands.glb contains ten simplified UV meshes from these Poly Haven
+models under CC0 1.0. The four fern and four shrub variants use their
+original atlas layouts. Blender decimation preserves the original scale
+and reduces the cliff to 21,499 triangles, the boulder cluster to about
+4,200 and the plants to about 320 or 460 triangles per variant. Texture
+sources are listed in ../../scans/SOURCES.txt.
+
+https://polyhaven.com/a/coast_rocks_01
+https://polyhaven.com/a/coast_rocks_05
+https://polyhaven.com/a/fern_02
+https://polyhaven.com/a/shrub_03
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/

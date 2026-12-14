@@ -99,6 +99,25 @@ def energy_cell():
         tube((22,"343533"),(-.114+.014*i,.521,0),(-.108+.014*i,.521,0),.024,10,caps=False)
 
 
+def inspection_plate(x,y,z,s,width,number):
+    """Etched vents, service code, data columns and four domed fasteners."""
+    def tag(mat,u,h,w,d,depth=0):
+        box(mat,(x+u*width*s,y+h*width,z+s*width*depth),(w*width,d*width,.0021))
+    tag((33,'766a4d'),0,0,1,.564)
+    tag((33,'c0b989'),0,0,.948,.506,.006)
+    tag(INK,0,.156,.943,.166,.012)
+    registration(FILM,(x-s*.291*width,y+.159*width,z+s*.0182*width),s,.119*width,number)
+    for k in range(3):
+        tag(FILM,.132,.185-.04*k,.48-.127*k,.016,.019)
+        tag(INK,-.289,-.019-k*.083,.209,.027,.013)
+        tag(INK,-.083,-.019-k*.083,.145-.023*k,.023,.013)
+    for k in range(24):
+        tag(INK,.092+k*.013,-.077,.004+.0021*((k*number)%3),.21-.022*(k%3),.013)
+    for sign in (-1,1):
+        for dy in (-.197,.189):
+            bolt((x+sign*.443*width,y+dy*width,z+s*.018*width),s,.019*width)
+
+
 def anchor():
     set_group("COVER")
     casing(FLOOR,(0,.814,0),(2.30,1.56,.606),.074)
@@ -110,6 +129,7 @@ def anchor():
     casing(MOUNT,(0,1.599,0),(2.363,.081,.713),.034)
     casing(GASKET,(0,1.64,0),(2.28,.018,.67),.028)
     for s in (-1,1):
+        inspection_plate(-.77*s,1.306,s*.332,s,.276,71)
         for x in (-.779,.779):
             for y in (.214,.762,1.308):
                 casing((33,"586962"),(x,y,0),(.548,.284,.656),.024)
@@ -129,6 +149,11 @@ def anchor():
         box(METAL,(0,1.451,s*.341),(.696,.105,.036))
         for k in (-1,0,1):
             box(MINT,(k*.178,1.451,s*.361),(.142,.038,.008))
+        for side in (-1,1):
+            p=V((side*.276,1.34,s*.326))
+            box(METAL,p,(.061,.108,.055))
+            bolt(p+V((0,.017,s*.028)),s,.015)
+            tube(STEEL,p+V((0,-.023,.039*s)),p+V((0,-.31,.039*s)),.009,8)
         for i in range(3):
             box(INK,(0,.662+.034*i,s*.35),(.257,.013,.003))
 
@@ -168,3 +193,11 @@ def cargo(x,z,y,w,h,d):
         x0=x+s*w*.168
         box(INK,(x0,y+h*.426,front+s*.041),(.285,.22,.024))
         registration(FILM,(x0,y+h*.425,front+s*.054),s,.142,int((abs(z*8+x*5))%89)+8)
+        inspection_plate(x-s*.16*w,y+h*.48,front+s*.047,s,.184,int(abs(z)*59+x*7)%84+10)
+        if (int(abs(z*13))%3)!=1:
+            for off in (-.22,.21):
+                u=x+off*w
+                box((17,'685640'),(u,y+h*.53,front+s*.043),(.045,h*.946,.018))
+                box(METAL,(u,y+h*.54,front+s*.061),(.069,.127,.024))
+                box(TRIM,(u,y+h*.54,front+s*.076),(.047,.072,.016))
+                if s==1:box((17,'685640'),(u,y+h+.029,z),(.045,.019,d+.025))

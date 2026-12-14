@@ -1,5 +1,6 @@
 Tide Station surface scans and environment lighting
-Source files from Poly Haven, supplied under CC0 1.0.
+Surface layers 0 through 9, 11 through 15 and panorama from Poly Haven under CC0 1.0.
+Layer 10 is the Kestrel head tile. See ../blender/parts/SOURCES.txt.
 https://polyhaven.com/license
 https://creativecommons.org/publicdomain/zero/1.0/
 
@@ -23,5 +24,16 @@ https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/cannon_2k.hdr
 9  Pine Tree 01, twig diffuse, alpha, OpenGL normal and AO/roughness/metalness.
    Rico Cilliers and Rob Tuytel, https://polyhaven.com/a/pine_tree_01
    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_twig_{diff|alpha|nor_gl|arm}_1k.jpg
+
+11 https://polyhaven.com/a/mossy_rock
+12 https://polyhaven.com/a/coast_rocks_01
+13 https://polyhaven.com/a/coast_rocks_05
+14 https://polyhaven.com/a/fern_02
+15 https://polyhaven.com/a/shrub_03
+
+Layer 11 uses the texture layout above. Layers 12 through 15 are 1K model
+textures, including alpha for the last two.
+https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/{asset}/{asset}_{diff|nor_gl|arm|alpha}_1k.jpg
+See ../blender/parts/SOURCES.txt for the corresponding geometry.
 
 The CC0 dedication covers these source assets only.

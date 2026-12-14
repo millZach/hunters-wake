@@ -37,6 +37,18 @@ float3 wake(float2 q,float2 origin,float4 flow) {
     float fade=flow.w*step(flow.z+.013,f.screen.z)*saturate(speed*.28);
     return float3(d/max(.07,dist)*(.066*crest+.24*tail),tail+.31*max(0.,crest))*fade;
 }
+// A recall leaves the previous body position shortly before the waves
+// relax. A low or dry origin cannot stamp a ripple into a different pool.
+float3 departure(float2 q,float4 trace) {
+    float age=trace.w;
+    float gap=f.screen.z-trace.y;
+    if(age>=1. || gap<.024 || gap>1.4)return 0;
+    float2 delta=q-trace.xz;
+    float radius=length(delta);
+    float d=radius-(.29+1.58*age);
+    float envelope=exp(-abs(d)*8.4)*(1.-age)*(1.-age);
+    return float3(.15*delta/max(.001,radius)*cos(32*d),.36)*envelope;
+}
 float4 waterPS(Water i):SV_Target {
     float3 p=i.p, V=normalize(f.eyeTime.xyz-p);
     float dist=length(f.eyeTime.xyz-p);
@@ -52,10 +64,17 @@ float4 waterPS(Water i):SV_Target {
     float sheltered=indoor(p);
     offset*=1-.62*sheltered;
     float3 disturbance=wake(q,f.eyeTime.xz,f.localFlow)+wake(q,f.contact.xz,f.flow)*f.contact.w;
+    disturbance+=departure(q,f.echoA)+departure(q,f.echoB);
     offset+=disturbance.xy;
+    // A broken cross sea beyond the dock becomes short capillary waves
+    // under the span. Include the slope of the displaced water mesh.
+    float2 gradient=.62*cos(dot(q,float2(.53,.83))+.95*time)*float2(.53,.83)
+                    +.38*cos(dot(q,float2(-1.4,.41))-1.58*time)*float2(-1.4,.41);
+    offset-=gradient*lerp(.017,.15,smoothstep(13.,47.,max(abs(q.x-2),abs(q.y+2))));
+    offset+=(small.zy-.5)*.047*rippled*(1.-.61*sheltered);
     float3 N=normalize(float3(offset.x,1,offset.y));
     float angle=saturate(dot(V,N));
-    float fres=.09+.84*pow(1.-angle,3.04);
+    float fres=.039+.91*pow(1.-angle,3.7);
     float2 delta=offset*float2(.38,.62)*(.47+.53*rippled);
     float3 refl=reflectionMap.SampleLevel(clampSampler,uv+delta,0).rgb;
     float3 b=reflectionMap.SampleLevel(clampSampler,uv+delta*.81,0).rgb;
@@ -63,32 +82,42 @@ float4 waterPS(Water i):SV_Target {
     float shade=visibility(p,N);
     float crest=smoothstep(.59,.91,.43*waves.y+.57*swell.w);
     float3 deep=float3(.049,.17,.194);
-    float3 shallows=float3(.088,.405,.403);
+    float3 shallows=float3(.094,.344,.351);
     float nearQuay=smoothstep(-22,-12,p.x)*(1-smoothstep(21,32,abs(p.z)));
     float3 water=lerp(deep,shallows,saturate(.3*waves.w+nearQuay*.53+.13*crest));
     water*=.58+.51*shade-.36*sheltered;
     water+=.45*lamps(p);
-    float2 warped=uv+offset*(.035+.042*rippled);
+    // Use the *unwarped* water/bed separation for contacts. A screen-space
+    // refraction crossing a leg or rail must not create a bright foam patch.
+    float unwarpedZ=bedDepth.Load(int3(i.h.xy,0));
+    float gap=max(0.,.045/(1.-unwarpedZ*(1.-.045/392.))-rcp(i.h.w));
+    float2 warped=uv+offset*(.038+.036*rippled)*saturate(gap*8.);
     float d=bedDepth.SampleLevel(pointSampler,warped,0);
-    if(d<i.h.z) {warped=uv;d=bedDepth.SampleLevel(pointSampler,uv,0);}
+    if(d<i.h.z) {warped=uv;d=unwarpedZ;}
     float floorDistance=.045/(1.-d*(1.-.045/392.));
     float thickness=max(0.,floorDistance-rcp(i.h.w));
-    float3 tint=exp(-float3(3.81,1.69,1.43)*thickness);
+    float3 tint=exp(-float3(3.71,1.63,1.32)*thickness);
     float3 below=toDisplay(bedColor.SampleLevel(clampSampler,warped,0).rgb);
     water=lerp(water,below,tint);
-    float3 color=lerp(water,refl,saturate(fres+.075));
-    float shine=pow(saturate(dot(normalize(f.sun.xyz+V),N)),120);
-    color+=light*shine*shade*.72+(.019+crest*.04)*small.r;
-    float wetEdge=exp(-abs(p.x+15.)*2.41);
-    float stairs=length(float2(max(0,abs(p.x-1.8)-1.87),abs(abs(p.z+2)-12+2.22*f.screen.z)));
-    wetEdge+=exp(-5*stairs);
-    float foam=smoothstep(.31,.76,.53*waves.b+.47*small.g);
-    wetEdge+=.53*exp(-5.2*thickness);
-    color=lerp(color,float3(.77,.838,.811),saturate((wetEdge*.72+disturbance.z*1.04)*foam));
+    float contact=saturate(1.-gap*4.7);
+    float3 color=lerp(water,refl,saturate(fres+.086-.084*contact));
+    float shine=pow(saturate(dot(normalize(f.sun.xyz+V),N)),134);
+    color+=light*shine*shade*.63+(.008+crest*.023)*small.r;
+    // Break foam against real walls, grazing steps and swimmers. Coarse
+    // masses turn into individual bubbles near the camera, with dark gaps.
+    float2 wash=.26*swell.rg+float2(.63,-.24)*time;
+    float4 cells=grain4(q*float2(31.,35.)+wash*2.8+waves.rg*.7);
+    float eddy=.35*waves.b+.28*small.g+.18*small.b+.19*cells.r;
+    float bubbles=smoothstep(.43,.69,eddy)*(.25+.75*smoothstep(.29,.83,cells.b));
+    float surge=exp(-13.*gap)*(.32+.62*crest)+.32*contact*waves.y;
+    float caps=pow(saturate(crest*1.22-.23),4)*smoothstep(21,43,dist);
+    float trail=disturbance.z*smoothstep(.008,.215,gap);
+    float foam=saturate(surge*.72+trail*.83+caps*.81)*bubbles;
+    color*=1.-.16*exp(-gap*13.);
+    color=lerp(color,lerp(float3(.35,.44,.405),float3(.732,.812,.75),shade),foam);
     if(f.contact.w>.5 && abs(p.y-f.contact.y)<1) {
-        float d=length(p.xz-f.contact.xz);
-        color*=1-.54*exp(-4*d);
-        color+=.067*smoothstep(.76,1,sin((d-time)*26))*exp(-.95*d);
+        float r=length(p.xz-f.contact.xz);
+        color*=1-.37*exp(-3.5*r);
     }
     return float4(toLinear(sceneTint(fogAt(p,color,dist),uv)),1);
 }

@@ -5,9 +5,10 @@
 
 struct SDL_Window;
 namespace undertow {
+struct Telemetry;
 class Renderer {
 public:
-    Renderer(SDL_Window*, const std::filesystem::path& data, const Scene&,const World&,bool vsync);
+    Renderer(SDL_Window*, const std::filesystem::path& data, const Scene&,const World&,bool vsync,Telemetry* report=nullptr);
     ~Renderer();
     Renderer(const Renderer&)=delete;
     Renderer& operator=(const Renderer&)=delete;

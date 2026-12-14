@@ -21,11 +21,12 @@ find_path(CGLTF_INCLUDE_DIR cgltf.h REQUIRED)
 target_include_directories(undertow_cook SYSTEM PRIVATE "${CGLTF_INCLUDE_DIR}")
 target_link_libraries(undertow_cook PRIVATE undertow_world)
 set(STATION "${PROJECT_SOURCE_DIR}/content/tide-station.glb")
+set(HUNTERS "${PROJECT_SOURCE_DIR}/content/hunters.glb")
 set(MAP_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/data")
 add_custom_command(
   OUTPUT "${MAP_DIR}/station.utw" "${MAP_DIR}/station.utm" "${MAP_DIR}/station.json"
-  COMMAND undertow_cook "${STATION}" "${MAP_DIR}/station.utw"
-  DEPENDS undertow_cook "${STATION}" VERBATIM)
+  COMMAND undertow_cook "${STATION}" "${MAP_DIR}/station.utw" "${HUNTERS}"
+  DEPENDS undertow_cook "${STATION}" "${HUNTERS}" VERBATIM)
 add_custom_target(undertow_map DEPENDS "${MAP_DIR}/station.utw" "${MAP_DIR}/station.utm" "${MAP_DIR}/station.json")
 if(UNDERTOW_COOK_ONLY)
   return()
@@ -52,7 +53,7 @@ add_executable(undertow_surfaces src/cook/surfaces.cpp)
 target_include_directories(undertow_surfaces SYSTEM PRIVATE "${STB_INCLUDE_DIR}")
 target_include_directories(undertow_surfaces PRIVATE include)
 target_link_libraries(undertow_surfaces PRIVATE glm::glm)
-file(GLOB SCANS CONFIGURE_DEPENDS "content/scans/*.jpg" "content/scans/*.hdr")
+file(GLOB SCANS CONFIGURE_DEPENDS "content/scans/*.jpg" "content/scans/*.hdr" "content/scans/*.skin")
 add_custom_command(OUTPUT "${MAP_DIR}/station.usf"
   COMMAND undertow_surfaces "${PROJECT_SOURCE_DIR}/content/scans" "${MAP_DIR}/station.usf"
   DEPENDS undertow_surfaces ${SCANS} VERBATIM)
@@ -85,7 +86,7 @@ compile_shader(overlay overlayVS vs)
 compile_shader(overlay overlayPS ps)
 add_custom_target(undertow_shaders DEPENDS ${COMPILED_SPV})
 add_executable(undertow_client src/client/main.cpp src/client/renderer.cpp
-  src/client/device.cpp src/client/swapchain.cpp src/client/pipelines.cpp
+  src/client/device.cpp src/client/swapchain.cpp src/client/pipelines.cpp src/client/visibility.cpp
   src/client/overlay.cpp src/client/audio.cpp src/client/play.cpp src/client/telemetry.cpp src/client/motion.cpp src/client/controls.cpp)
 file(GLOB FOLEY CONFIGURE_DEPENDS "content/audio/*.wav" "content/audio/CREDITS.txt")
 add_custom_command(OUTPUT "${MAP_DIR}/audio/ready"
