@@ -196,7 +196,7 @@ void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& 
         if(previous.active && next.active) {
             // Preserve upper body momentum on an abrupt stop, turn or
             // first vault tick, without delaying the player's view.
-            next.drive.easeFrom(previous.drive,1-std::exp(-13.2f*delta));
+            next.drive.easeFrom(previous.drive,1-std::exp(-10.9f*delta));
             next.guard=std::max(next.guard,previous.guard-4.65f*delta);
         }
         // Redirecting a stride can select another tread during a single

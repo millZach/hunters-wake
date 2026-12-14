@@ -43,7 +43,7 @@ struct PoseFrame {
         float protectedFor{},veilFor{}; // seconds of protection and pulse cooldown remaining
     };
     std::array<Handling,2> hands{};
-    glm::vec3 contactTarget{};
+    glm::vec3 contactTarget{}; // last reachable shoulder in Mantle's local frame
     float contactReach{},contactSide{1},finishAge{2};
     float focusLight{},tracing{};
     float glance{}; // Head turn relative to the shoulders in a posed study.

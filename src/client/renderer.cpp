@@ -225,6 +225,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     animate(frame.bones,bind,v,footing);
     frame.kestrel=hunterExpression(v,footing,frame,kestrel);
     frame.mantle=hunterExpression(v,footing,frame,1-kestrel);
+    frame.touch=vec4(0);
     // Anchor soft ground shadows to the same skinned toes as the visible
     // models. A lifted foot loses its contact independently of its partner.
     for(int local=0;local<2;++local) {
@@ -235,6 +236,14 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             v.eye-vec3(0,std::lerp(eyeStanding,eyeLow,v.localLow),0):xyz(bodyOrigin(p));
         const auto model=glm::rotate(moveTo(base),-yaw,vec3(0,1,0));
         const bool alien=p.role==Role::Alien;
+        // Show the same brief discharge on both ends of a confirmed
+        // touch. Reaching, being almost in range and recalling are distinct.
+        if(alien && shown && v.match.outcome==Outcome::Contact && v.finishAge<.245f) {
+            const auto joint=local*jointCount+(v.contactSide>0?12:8);
+            auto tip=frame.bones[joint]*vec4(.344f*v.contactSide,.370f,-.130f,1);
+            if(local && !v.observer)tip.z+=bodyShift(p,v.localLow);
+            frame.touch=vec4(vec3(model*tip),.245f-v.finishAge);
+        }
         frame.footAxis[2*local]=std::cos(yaw);
         frame.footAxis[2*local+1]=std::sin(yaw);
         for(int s=0;s<2;++s) {

@@ -122,7 +122,10 @@ float4 eyeRim(float x) {
 float eyeClosure() {
     float phase=fmod(f.eyeTime.w+1.751,9.44);
     float span=min(abs(phase-1.91),abs(phase-6.17));
-    return max(1.-smoothstep(.016,.102,span),saturate(f.kestrel.w));
+    // Hold the gaze through the end of a trace. A confirmed flinch
+    // still closes the lids even if the player is holding focus.
+    float lock=smoothstep(.23,.72,max(f.interaction.x,-f.kestrel.w));
+    return max((1.-smoothstep(.016,.102,span))*(1.-lock),saturate(f.kestrel.w));
 }
 float2 fixation(float3 p) {
     float focus=max(saturate(-f.kestrel.w),smoothstep(.04,.86,f.interaction.x));
@@ -1920,10 +1923,44 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             surf+=corona*(.38*lightBand+traced*(.11+.23*edge))*strength;
             if(local)surf+=corona*(.22+.21*edge)*progress*progress;
         } else if(item.animation.y==1 && progress>.002) {
-            float sensor=saturate((i.rest.y-.739)*21.)*(1.-smoothstep(.929,1.06,i.rest.y));
-            float nearby=exp(-length(float2(abs(i.rest.x)-.067,i.rest.y-1.632))*41.);
-            float signal=progress*(.63+.37*sin(progress*24.));
-            surf+=float3(.266,.787,.859)*signal*(nearby+sensor*(.33+.63*edge));
+            // Emit at the copper contacts and the cuffs. A broad halo over
+            // the entire face washed out both irises at the decisive moment.
+            float3 q=float3(abs(i.rest.x),i.rest.yz);
+            float2 offset=q.xy-float2(.065,1.633);
+            float temple=exp(-length(offset)*139.)*(1.-smoothstep(-.092,-.062,q.z));
+            float sensor=1.-smoothstep(.035,.092,length(q-float3(.337,.91,-.051)));
+            float signal=progress*(.73+.27*sin(progress*24.));
+            float emitter=i.kind==6?1.8:i.kind==24?.483:.09;
+            surf+=float3(.214,.779,.826)*signal*(temple*emitter+sensor*(.33+.63*edge));
+        }
+        if(f.touch.w>0. && item.animation.z<=1.5) {
+            // Only the actual fingertip and the cloth or shell it meets
+            // pick up the amber flash. No cue through intervening cover.
+            float age=.245-f.touch.w;
+            float distance=length(i.pos-f.touch.xyz);
+            float front=age*1.59+.046;
+            float band=exp(-pow((distance-front)*36.,2.));
+            float core=exp(-distance*8.83);
+            float decay=1.-smoothstep(.033,.245,age);
+            float film=.65+.31*fine.y+.22*edge;
+            surf+=float3(1.,.474,.128)*decay*film*(.79*core+.37*band);
+            // The receiving player's shoulder lies below their field of
+            // view. Light travels back through the gill rays and reflects
+            // across the lower cornea so the other view reads the touch.
+            if(item.animation.y==2) {
+                float answer=0.;
+                if(i.kind==30 && i.uv.x>.024) {
+                    float ray=14.*(i.uv.x-.04)/.94;
+                    float strand=1.-smoothstep(.025,.16,abs(frac(ray+.5)-.5));
+                    float flow=exp(-pow((i.uv.y-.62+4.87*age)*4.36,2.));
+                    answer=(.126+.67*strand)*flow*(.584+.48*fine.b);
+                } else if(i.kind==27) {
+                    float2 iris=2.*i.uv-1.;
+                    float crescent=exp(-pow((length(iris*float2(1.28,1.))-.57)*8.,2.));
+                    answer=.66*crescent*(1.-smoothstep(-.46,.17,iris.y));
+                }
+                surf+=float3(.891,.423,.105)*answer*decay;
+            }
         }
         float veil=local?f.interaction.y:f.state.w;
         if(item.animation.y==2 && veil!=0. && item.animation.z<=1.5) {

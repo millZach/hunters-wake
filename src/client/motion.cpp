@@ -402,8 +402,10 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         // Arms move past the hips in counterphase. At a sprint, anticipate
         // the opposite heel strike without copying the foot's abrupt landing.
         const float wave=side*std::cos(stride+1.016f)*moving;
-        const float momentum=std::lerp(-phase,wave,.86f*run);
-        const float swing=(.221f+(alien?.426f:.602f)*run)*momentum*lead;
+        const float momentum=std::lerp(-phase,wave,.51f+.392f*run);
+        // Mantle has a much longer forearm. Keep the forward arc short
+        // at a sprint so the fingertips describe a continuous swing.
+        const float swing=(.217f+(alien?.21f:.602f)*run)*momentum*lead;
         const float hang=idle*(-.059f+side*.043f+.018f*breathe+.021f*side*settle);
         const float reach=pulse.a*(s?.59f:.83f);
         const float operate=s?task.a:place.a;
@@ -413,11 +415,11 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const float windup=side*lateral*(.143f+.072f*momentum);
         const float raised=balance+windup+(own&&!v.observer?.134f:.017f)*run+(alien?.229f:.654f+.096f*side)*low+.08f*jump+.41f*flinch;
         const float elbow=(alien?.067f:-.055f)+(.16f+.11f*momentum*lead)*moving+balance+
-                          idle*(s?(alien?.318f:.266f):.116f)+(.023f*settle)*idle;
+                          idle*(alien?(s?.318f:.116f):(s?.36f:.72f))+(.052f*settle)*idle;
         // Mantle's knuckles pass beside the knee even on a shallow diagonal.
         const float room=alien?.178f*glm::smoothstep(.0f,.492f,strafe):.042f*strafe;
         const float abduction=(alien?.044f:.113f)+(alien?.096f:.072f)*run+(alien?.277f:.272f)*low+
-                              .283f*pulse.c+idle*(alien?.038f:.013f)+room+(alien?.163f:.082f)*retreat*low;
+                              .283f*pulse.c+idle*(alien?.038f:(s?-.028f:-.036f))+room+(alien?.163f:.082f)*retreat*low;
         const bool leading=side==(alien?v.contactSide:-v.contactSide);
         const float protract=leading?(alien?pursuit.b:protect.b):0.f;
         skin[arm]=skin[2]*spin(pivot(arm),{.03f,.052f*phase+side*.164f*protract,
@@ -427,15 +429,15 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             side*(.19f*extend-(alien?.09f:.264f)*low),side*abduction*(1.f-extend)});
         skin[arm+2]=skin[arm+1]*spin(pivot(arm+2),{
             (elbow+(alien?.448f:.795f)*run+(alien?.545f:1.102f-.193f*run)*low+reach*.24f)*(1.f-extend)+.18f*extend,
-            side*(.087f+.42f*pulse.b+.106f*idle),-side*((alien?.044f:.061f)+.074f*run-.011f*idle)});
+            side*(.087f+.42f*pulse.b+idle*(alien?.106f:(s?.143f:.223f))),-side*((alien?.044f:.061f)+.074f*run-.011f*idle)});
         skin[arm+3]=skin[arm+2]*spin(pivot(arm+3),{
-            -.11f+.113f*run+.032f*breathe+.12f*extend,side*(.13f+.91f*extend+.183f*idle),side*.09f*run});
+            -.11f+.113f*run+.032f*breathe+.12f*extend,side*(.13f+.91f*extend+(alien?.183f:s?.15f:.294f)*idle),side*.09f*run});
         if(!alien && aim>.0001f)scanPose(skin,bind,arm+1,side,glm::smoothstep(.0f,1.f,aim)*(1-task.a));
         // The free hand turns towards a confirmed trace. Keep the other
         // hand free for Kestrel's sensor, or a separate return gesture when
         // the anchor has fired. A vault, transfer or contact takes priority
         // through its existing blend with this pose.
-        const float display=s?reform.a:glm::smoothstep(.0f,1.f,v.tracing);
+        const float display=s?reform.a:v.tracing;
         if(display>.001f) {
             const float slope=std::clamp(p.pitch,-.63f,.42f);
             const float twist=s?reform.b:v.focusLight;
@@ -542,8 +544,11 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             }
         } else if(alien && tag>.001f) {
             if(leading) {
-                const vec3 target=chest?shoulderPoint(*chest,root,side):v.contactTarget;
-                auto goal=bodyPoint(p,target,own&&!v.observer?v.yaw:p.yaw,shift);
+                // A cancelled reach retracts in shoulder space. Following a
+                // world point during a sharp turn whips the arm behind us.
+                auto goal=v.contactTarget-vec3(0,0,shift);
+                if(chest && (p.reachAge || v.match.outcome==Outcome::Contact))
+                    goal=bodyPoint(p,shoulderPoint(*chest,root,side),own&&!v.observer?v.yaw:p.yaw,shift);
                 goal.z=std::clamp(goal.z,-1.12f,-.228f);
                 goal.x=std::clamp(goal.x,-.891f,.891f);
                 const float span=distance(pivot(arm+3),vec3(.344f*side,.370f,-.130f));
@@ -674,29 +679,41 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         // The server and the local forecast use this same reach clock.
         // A sustained approach outside contact range keeps the elbow bent.
         const float distance=std::hypot(d.x,d.z);
-        const float progress=glm::smoothstep(0.f,1.f,float(a.reachAge)/reachTicks);
-        contact=progress*(1-.5f*glm::smoothstep(contactRange,reachStart,distance));
+        const float age=float(a.reachAge)/reachTicks;
+        const float progress=std::lerp(age,glm::smoothstep(0.f,1.f,age),.264f);
+        // Near the boundary the hand must stay short of the jacket. A
+        // successful touch (or a recall) alone gets the last extension.
+        const float shortfall=distance-contactRange;
+        const float load=.301f*glm::smoothstep(-.022f,.228f,shortfall)
+                         +.238f*glm::smoothstep(.193f,reachStart-contactRange,shortfall);
+        contact=progress*(1.f-load);
+        if(shortfall>0 || recovering(a))contact=std::min(contact,.873f);
         if(contact>.025f || won) {
             // Commit to the leading arm for this reach so a small change of
             // target direction does not swap arms midway through a gesture.
             if(!v.contactLatched) v.contactSide=side<-.04f?-1.f:1.f;
             v.contactLatched=true;
-            // Preserve the world point if recall moves the opponent away
-            // before the reaching hand has finished its follow-through.
+            // Preserve the last shoulder offset through cancellation or recall.
             const auto k=1-alien;
             const float low=v.gait[k].ready?v.gait[k].low:(v.seat==k?v.localLow:v.remoteLow);
             const auto torso=rotate(move(xyz(bodyOrigin(c))-vec3(0,.482f*low,0)),-bodyYaw(c),vec3(0,1,0));
-            v.contactTarget=shoulderPoint(torso,xyz(bodyOrigin(a)),v.contactSide);
+            v.contactTarget=bodyPoint(a,shoulderPoint(torso,xyz(bodyOrigin(a)),v.contactSide),a.yaw,0);
         }
         if(won)contact=release;
     }
     if(won) v.contactReach=contact;
     else if(recalled==1-alien) v.contactReach=1.f;
-    else v.contactReach=std::lerp(v.contactReach,contact,1-std::exp(-delta*(contact>0?65.f:12.f)));
+    else {
+        // An interrupted reach folds at the elbow before the hand drops.
+        // Preserve the same release rate on a throttled display.
+        const float speed=contact>v.contactReach?65.f:11.5f;
+        const float step=(contact-v.contactReach)*(1-std::exp(-delta*speed));
+        v.contactReach+=std::max(-4.67f*delta,step);
+    }
     if(contact<.01f&&v.contactReach<.067f)v.contactLatched=false;
     const float track=m.outcome==Outcome::Focus?1-glm::smoothstep(.026f,.196f,v.finishAge):recalled==alien?1.f:
                       (won||a.escape||c.escape)?0.f:c.focus;
-    v.tracing=std::clamp(v.tracing+delta*(track>0&&!veiled(a)?3.57f:-3.84f),0.f,1.f);
+    v.tracing=std::clamp(v.tracing+delta*(track>0&&!veiled(a)?3.26f:-3.24f),0.f,1.f);
     v.focusLight=veiled(a)?0.f:std::lerp(v.focusLight,track,1-std::exp(-delta*(track>0?36.f:13.f)));
 }
 

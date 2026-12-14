@@ -344,6 +344,44 @@ void checkSensor(const Scene& scene,const World& w) {
     if(miss>.004f || motion>.05f || wrist>1.82f)throw std::runtime_error("Glove missed sensor or twisted");
 }
 
+void checkInterruptedReach(const Scene& scene,const World& world) {
+    // In the reach replay a player turns 124 degrees away and back in
+    // two ticks. The eyes follow input immediately. The hand should only
+    // be releasing the previous reach during those two ticks.
+    for(int seat:{0,1}) {
+        View v{};
+        v.seat=seat;
+        v.match.phase=Phase::Hunt;
+        auto& c=v.match.players[0];
+        auto& a=v.match.players[1];
+        a.role=Role::Alien;
+        c.role=Role::Cyborg;
+        c.active=a.active=c.grounded=a.grounded=true;
+        c.feet={2.277f,3.6f,-1.68f};c.yaw=-.97738f;
+        a.feet={1.331f,3.6f,-2.32f};
+        vec3 previous{};
+        for(int tick=0;tick<=23;++tick) {
+            auto now=v.match;
+            ++now.tick;
+            auto& player=now.players[1];
+            player.yaw=tick==10?0.f:2.16421f;
+            player.reachAge=tick<10?tick:tick-10;
+            updateGestures(v,now,dt,world);
+            v.match=now;
+            v.yaw=v.match.players[seat].yaw;
+            v.seconds=dt*now.tick;
+            advanceStride(v,scene.bind,world,dt);
+            Matrices pose{};
+            animate(pose,scene.bind,v,world);
+            const auto& hand=pose[(seat?jointCount:0)+(v.contactSide>0?12:8)];
+            const auto tip=vec3(hand*glm::vec4(.344f*v.contactSide,.37f,-.13f,1));
+            if(tick && !(distance(previous,tip)<.21f))
+                throw std::runtime_error("A cancelled reach whipped the wrist around");
+            previous=tip;
+        }
+        if(v.contactReach>.88f)throw std::runtime_error("Full extension outside contact range");
+    }
+}
 void checkContact(const Scene& scene,const World& w) {
     float miss=0,jump=0;
     for(int side:{-1,1})for(int seat:{0,1})for(bool low:{false,true}) {
@@ -639,6 +677,7 @@ int main(int argc,char** argv) try {
     const auto scene=readScene(path,w.fingerprint);
     checkFace(scene);
     checkContact(scene,w);
+    checkInterruptedReach(scene,w);
     checkPlant(w,scene);
     checkKneel(w,scene);
     checkSensor(scene,w);
