@@ -70,7 +70,7 @@ void Play::confirm(const Snapshot& snap) {
     }
     if(reset){
         yaw=me.yaw;pitch=me.pitch;
-        queued=0;error={};blend=0;stride=0;
+        buttons={};error={};blend=0;stride=0;
         remote.clear();pending.clear();feedback=0;
         eyeHeight=me.crouched?eyeLow:eyeStanding;
         clockOffset=time-m.tick*dt;
@@ -168,16 +168,17 @@ Hunter Play::interpolate() const {
     }
     return remote.back().pose;
 }
-void Play::update(float realSeconds,Input input,View& v) {
+void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
     float delta=std::clamp(realSeconds,0.f,.125f);time+=delta;
     if(auto snap=peer.poll())confirm(*snap);
-    constexpr unsigned edge=Interact|Shelter|Ready|Jump;
-    queued|=input.buttons&edge;
+    if(v.help)buttons={};
+    else buttons.sample(input.buttons,pulsePressed,state.players[seat].role==Role::Alien);
     if(joined&&!peer.failed()) {
         accumulator+=delta;
         while(accumulator>=dt){
             accumulator-=dt;
             input.seq=++seq;input.yaw=yaw;input.pitch=pitch;
+            input.buttons=buttons.take();
             if(!input.viewTick && !remote.empty() && (input.buttons&Focus)) {
                 // Date the pose on the previous frame, not a newly polled
                 // snapshot which the player has not yet seen.
@@ -185,8 +186,6 @@ void Play::update(float realSeconds,Input input,View& v) {
                                           remote.front().seconds,remote.back().seconds);
                 input.viewTick=std::uint32_t(std::lround(at*tickRate));
             }
-            input.buttons=std::uint16_t((input.buttons&~edge)|queued);
-            queued=0;
             lastPosition=xyz(bodyOrigin(predicted));
             advance(input);
             peer.send(input);

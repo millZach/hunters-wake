@@ -181,16 +181,23 @@ int run(const Options& opt) {
         inspection.begin(view,frame);
         view.frameMs=smooth*1000;view.avgHz=1.f/std::max(smooth,.0001f);
         Input input{};
+        bool click=false,trigger=false;
         SDL_Event event;
         while(SDL_PollEvent(&event)) {
             switch(event.type) {
             case SDL_EVENT_QUIT:case SDL_EVENT_WINDOW_CLOSE_REQUESTED: running=false;break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:case SDL_EVENT_WINDOW_RESTORED:renderer.resize();break;
-            case SDL_EVENT_WINDOW_FOCUS_LOST: focused=false;lock(false);break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST: focused=false;click=false;lock(false);break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused=true;if(first&&opt.side.empty())lock(true);first=false;break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 padPreferred=false;
-                if(!captureMouse&&event.button.button==SDL_BUTTON_LEFT)lock(true);
+                if(event.button.button==SDL_BUTTON_LEFT) {
+                    if(!captureMouse)lock(true);
+                    else if(!view.help)click=true;
+                }
+                break;
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                if(controller.triggerPress(event.gaxis)&&!view.help)trigger=true;
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 if(captureMouse && (event.motion.xrel || event.motion.yrel))padPreferred=false;
@@ -248,7 +255,8 @@ int run(const Options& opt) {
             }
             if(view.help)input={};
             if(opt.pilot)pilotInput(*game,pilot,world,view,input);
-            game->update(delta,input,view);
+            const bool pulsePressed=!opt.pilot&&((click&&captureMouse)||(trigger&&available));
+            game->update(delta,input,view,pulsePressed);
             advanceStride(view,rigs,world,std::clamp(delta,.0f,.125f));
             const int title=int(view.match.players[view.seat].role)+2*int(view.pad);
             if(view.connected && (lastRole!=title || lastSenses!=view.keys[9])){

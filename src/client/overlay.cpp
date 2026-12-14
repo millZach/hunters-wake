@@ -240,9 +240,14 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
                           m.winner<0?"Level at the bell":m.players[m.winner].role==Role::Alien?"Contact":"Focus";
         const auto us=m.score[v.seat],them=m.score[1-v.seat];
         const char* state=us==them?"Tied":us>them?"You lead":"You trail";
+        char elapsed[24];
         const auto seconds=m.huntElapsed/tickRate;
-        std::snprintf(buf,sizeof buf,"%s     /     %um %02us     /     %s %u - %u",cause,seconds/60,
-                      seconds%60,state,unsigned(us),unsigned(them));
+        if(seconds<60)
+            std::snprintf(elapsed,sizeof elapsed,"%.2f s",double(m.huntElapsed)/tickRate);
+        else
+            std::snprintf(elapsed,sizeof elapsed,"%um %02us",seconds/60,seconds%60);
+        std::snprintf(buf,sizeof buf,"%s     /     %s     /     %s %u - %u",cause,elapsed,state,
+                      unsigned(us),unsigned(them));
         text(buf,{left,y-62*u},19*u,ink(white),0);
         if(me.ready)text("Waiting for your rival",{left,y},18*u,ink(color),0);
         else {

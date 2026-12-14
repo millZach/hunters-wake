@@ -28,7 +28,7 @@ struct Client {
     Command latest{};
     std::deque<Command> queued;
     Time firstQueued{};
-    std::array<std::uint32_t,4> processed{};
+    Presses processed{};
     std::deque<Delayed<CommandBatch>> incoming;
     std::deque<Delayed<Writer>> outgoing;
 
@@ -64,9 +64,7 @@ struct Client {
             in.forward = in.strafe = 0;
             in.buttons = 0;
         }
-        for (std::size_t i=0; i<pulse.size(); ++i) {
-            if (processed[i] != latest.presses[i]) in.buttons |= pulse[i];
-        }
+        in.buttons|=latest.missed(processed,p.role);
         processed = latest.presses;
         return in;
     }

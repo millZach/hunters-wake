@@ -20,11 +20,13 @@ class Controller {
     SDL_Gamepad* pad{};
     std::uint32_t previous{};
     std::uint64_t reconnect{};
+    bool triggerDown{};
 public:
     explicit Controller(int controller);
     ~Controller();
     Controller(const Controller&)=delete;
     bool connected() const {return pad && SDL_GamepadConnected(pad);}
+    bool triggerPress(const SDL_GamepadAxisEvent&);
     PadInput read(float seconds,bool menu);
 };
 class Settings {

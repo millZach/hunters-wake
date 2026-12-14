@@ -1,4 +1,5 @@
 #include "controls.hpp"
+#include "tick_buttons.hpp"
 #include <array>
 #include <filesystem>
 #include <iostream>
@@ -8,6 +9,20 @@ namespace {
 void require(bool ok,const char* reason) { if(!ok)throw std::runtime_error(reason); }
 }
 int main() try {
+    TickButtons ticks;
+    ticks.sample(0,true,true);
+    ticks.sample(Sprint|Jump,false,true);
+    ticks.sample(Sprint,false,true);
+    require(ticks.take()==(Sprint|Jump|Focus) && ticks.take()==Sprint,"Short pulse lost or repeated");
+    ticks.sample(Focus,false,true);
+    ticks.sample(0,false,true);
+    require(ticks.take()==Focus && !ticks.take(),"Trigger released before a tick");
+    ticks.sample(0,true,false);
+    require(!ticks.take(),"Click latched into cyborg focus");
+    ticks.sample(Focus,false,false);
+    require(ticks.take()==Focus && ticks.take()==Focus,"Held focus lost on a catch-up tick");
+    ticks.sample(0,false,false);
+    require(!ticks.take(),"Held focus stuck after release");
     require(SDL_Init(SDL_INIT_GAMEPAD|SDL_INIT_EVENTS),SDL_GetError());
     int count=0;
     SDL_free(SDL_GetGamepads(&count));
@@ -31,6 +46,12 @@ int main() try {
         auto pad=right.read(1.f/120,false);
         require(!pad.active(),"Idle pad claimed input");
         require(right.connected()&&!left.connected(),"Controller ownership");
+        SDL_GamepadAxisEvent axis{};
+        axis.which=id;axis.axis=SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;axis.value=12000;
+        require(!left.triggerPress(axis) && right.triggerPress(axis) && !right.triggerPress(axis),
+                "Trigger edge must belong to the assigned window and fire once");
+        axis.value=0;
+        require(!right.triggerPress(axis),"Release counts as another pulse");
         SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFTY,-32767);
         SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHTX,19000);
         SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,30000);

@@ -8,6 +8,7 @@
 
 namespace undertow {
 namespace {
+constexpr int triggerThreshold=7300;
 constexpr std::array defaults{SDL_SCANCODE_W,SDL_SCANCODE_S,SDL_SCANCODE_A,SDL_SCANCODE_D,
     SDL_SCANCODE_LSHIFT,SDL_SCANCODE_LCTRL,SDL_SCANCODE_SPACE,SDL_SCANCODE_E,SDL_SCANCODE_Q,SDL_SCANCODE_H};
 bool allowed(SDL_Scancode k) {
@@ -27,12 +28,19 @@ Controller::Controller(int controller):index(controller) {
     if(index>=0 && !SDL_InitSubSystem(SDL_INIT_GAMEPAD))index=-1;
 }
 Controller::~Controller() { if(pad) SDL_CloseGamepad(pad); }
+bool Controller::triggerPress(const SDL_GamepadAxisEvent& axis) {
+    if(!pad || axis.axis!=SDL_GAMEPAD_AXIS_RIGHT_TRIGGER || axis.which!=SDL_GetGamepadID(pad))return false;
+    const bool down=axis.value>triggerThreshold;
+    const bool rise=down&&!triggerDown;
+    triggerDown=down;
+    return rise;
+}
 PadInput Controller::read(float seconds,bool menu) {
     PadInput input{};
     if(index<0)return input;
     const auto now=SDL_GetTicks();
     if(!connected()){
-        if(pad){SDL_CloseGamepad(pad);pad=nullptr;previous=0;}
+        if(pad){SDL_CloseGamepad(pad);pad=nullptr;previous=0;triggerDown=false;}
         if(now<reconnect)return input;
         reconnect=now+800;
         int count=0;
@@ -48,6 +56,7 @@ PadInput Controller::read(float seconds,bool menu) {
     auto down=[&](int n){return buttons&(1u<<n);};
     input.guide=pressed(SDL_GAMEPAD_BUTTON_START);
     input.senses=pressed(SDL_GAMEPAD_BUTTON_BACK);
+    triggerDown=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>triggerThreshold;
     if(menu) {
         input.accept=pressed(SDL_GAMEPAD_BUTTON_SOUTH);
         input.tab=pressed(SDL_GAMEPAD_BUTTON_NORTH);
@@ -63,7 +72,7 @@ PadInput Controller::read(float seconds,bool menu) {
         input.lookY=look.y*velocity*1190.f;
         if(down(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)||down(SDL_GAMEPAD_BUTTON_LEFT_STICK))input.cmd.buttons|=Sprint;
         if(down(SDL_GAMEPAD_BUTTON_EAST))input.cmd.buttons|=Crouch;
-        if(SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>7300)input.cmd.buttons|=Focus;
+        if(triggerDown)input.cmd.buttons|=Focus;
         if(pressed(SDL_GAMEPAD_BUTTON_WEST))input.cmd.buttons|=Interact;
         if(pressed(SDL_GAMEPAD_BUTTON_NORTH))input.cmd.buttons|=Shelter;
         if(pressed(SDL_GAMEPAD_BUTTON_SOUTH))input.cmd.buttons|=Jump;

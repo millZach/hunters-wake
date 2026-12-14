@@ -1,6 +1,7 @@
 #pragma once
 #include "view.hpp"
 #include "telemetry.hpp"
+#include "tick_buttons.hpp"
 #include "undertow/network.hpp"
 #include <deque>
 
@@ -9,7 +10,7 @@ class Play {
 public:
     Play(const World&,NetworkOptions,Telemetry* = nullptr);
     void turn(float dx,float dy);
-    void update(float realSeconds, Input input, View&);
+    void update(float realSeconds, Input input, View&,bool pulsePressed=false);
     bool connected() const {return joined;}
     const Match& confirmed() const {return state;}
     const Hunter& localMotion() const {return predicted;}
@@ -28,7 +29,7 @@ private:
     float finishSpan{};
     float time{},accumulator{},yaw{},pitch{},eyeHeight{eyeStanding},blend{},feedback{},clockOffset{},stride{};
     unsigned seq{};
-    std::uint16_t queued{};
+    TickButtons buttons;
     int seat{};
     bool joined{};
     void confirm(const Snapshot&);
