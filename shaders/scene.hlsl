@@ -301,7 +301,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
         stone.metal=0.;
         return stone;
     }
-    if((k>=24 && k<=28)||k==54) {
+    if((k>=24 && k<=28)||(k>=50 && k<=54)) {
         Finish tissue;
         tissue.normal=n;tissue.color=i.color;tissue.metal=0;
         tissue.occlusion=1.;tissue.roughness=.4;
@@ -324,7 +324,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
     bool horizontal=a.y>=max(a.x,a.z);
     bool floor=k==0 && horizontal && (i.pos.y<.25 || abs(i.pos.y-3.60)<.03);
     bool wall=k==0 && !floor;
-    bool dockSteel=k==48||k==49||k==53;
+    bool dockSteel=k==48||k==49;
     float slice=dockSteel?4:floor?1:wall?8:rock?2:plate?3:k==1?4:cloth?5:leather?6:k==5?7:0;
     float scale=floor?.337:wall?.384:rock?.193:plate?1.23:k==1?1.17:cloth?3.3:leather?2.55:k==5?.61:.405;
     if(dockSteel)scale=1.878;
@@ -509,7 +509,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     if(i.kind==0) {
         saltConcrete(i,n,plane,fine,flake,patch,large,depth,soaked,mat);
         c=mat.color;rough=mat.roughness;
-    } else if(i.kind==54||i.kind==48||i.kind==49||i.kind==53) {
+    } else if(i.kind==54||i.kind==48||i.kind==49) {
         marineCoating(i,n,plane,patch,large,fine,flake,soaked,mat);
         c=mat.color;rough=mat.roughness;
     } else if(i.kind==50) {
@@ -521,19 +521,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         rough=.27+.42*grit.g;
         mat.occlusion=.73+.22*rim;
         mat.normal=normalize(n+.46*(grit.rgb-.5));
-    } else if(i.kind==51) {
-        // Wet fronds fold back on themselves and hold a glossy water film.
-        float4 vein=grain4((p.xz+p.y*.37)*float2(97.,143.));
-        c=i.color*(.64+.45*flake.r+.26*vein.g);
-        c=lerp(c,float3(.17,.151,.047),.27*patch);
-        mat.normal=normalize(n+.058*(vein.rgb-.5)+.136*(flake.gbr-.5));
-        mat.occlusion=.67+.27*smoothstep(.007,.073,p.y);
-        rough=.106+.077*fine.b;
-    } else if(i.kind==52) {
-        float4 yarn=grainAt(i.rest*291.);
-        c=i.color*(.73+.36*flake.b+.29*yarn.g);
-        mat.normal=normalize(n+.42*(yarn.rgb-.5));
-        rough=.36+.26*fine.b;
+    } else if(i.kind>=51 && i.kind<=53) {
+        shoreFinish(i,n,soaked,mat);
+        c=mat.color;rough=mat.roughness;
     } else if(i.kind==47) {
         c=bulkheadGlow(p,n,view,fine);
         rough=.169;emissive=.92;
@@ -1219,8 +1209,12 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         if(i.kind==36)linearLight+=base*float3(.25,.28,.189)*saturate(-dot(N,L));
     }
     if(i.kind==51) {
-        float3 reflection=skyColor*(.069+.416*fr)*smoothstep(.173,.59,R.y);
-        linearLight+=reflection*occluded*(.46+.54*up);
+        float ridge=pow(saturate(1.-abs(R.y-.32)),27.);
+        float3 reflection=skyColor*(.029+.372*fr)*smoothstep(.127,.64,R.y);
+        float rim=pow(saturate(dot(N,normalize(view+float3(.16,.872,-.481)))),57.);
+        float drop=pow(saturate(dot(N,normalize(view+float3(-.283,.513,.767)))),191.);
+        float3 gleam=float3(.784,.867,.946)*(.286*ridge+.126*rim+.317*drop);
+        linearLight=linearLight*.75+(reflection+gleam)*(.34+.66*occluded)*(.26+.74*up);
     }
     if(i.kind==0||i.kind==48||i.kind==49||i.kind==53||i.kind==54) {
         // The top of wet steel picks up a strip of pale sky. The flatter
@@ -1228,7 +1222,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float gleam=pow(saturate(1.-abs(R.y-.34)),8.4);
         float damp=saturate(.54+soaked-.76*rough);
         float exposed=smoothstep(.02,.42,R.y)*(.29+.71*gleam);
-        float coat=i.kind==0?.067:i.kind==54?.087:.172;
+        float coat=i.kind==0?.067:i.kind==54?.087:i.kind==53?.104:.172;
         linearLight+=occluded*(damp*(exposed+fr*.6)*coat+rainSpec)*float3(.693,.818,.95);
     }
     if(hunter) {

@@ -29,7 +29,7 @@ void deckMetal(Surface i,float3 n,float3 oxide,float3 relief,float4 flake,
     float3 rust=lerp(float3(.162,.088,.055),float3(.547,.258,.102),
                      saturate(.87*peel.g+.51*grit.g-.17));
     float3 steel=float3(.51,.525,.506)*(.63+.45*peel.b+.41*grit.r);
-    bool enamel=i.kind==48||i.kind==53;
+    bool enamel=i.kind==48;
     if(!enamel) {
         rust*=.74;
         salt*=.84;
@@ -109,7 +109,7 @@ void marineCoating(Surface i,float3 n,float2 plane,float patch,float large,
         mat.metal=.089+.72*baseMetal;
         mat.roughness=clamp(.293+.243*patch-.19*wetLine-.162*baseMetal+.132*lift,.115,.665);
     } else {
-        // Break up the edges of the measured oxide on the buoy, collars
+        // Break up the edges of the measured oxide on the collars
         // and repaired paint strips instead of magnifying the original grain.
         float flaking=detail*smoothstep(.516,.706,.31*grit.g+.29*sand.g+.18*chip.r+
                         .202*saturate(2.*length(i.color-mat.color))+.14*flake.b);
@@ -126,6 +126,81 @@ void marineCoating(Surface i,float3 n,float2 plane,float patch,float large,
     mat.color=lerp(mat.color,float3(.72,.695,.618),score);
     mat.metal=lerp(mat.metal,.8,score);
     mat.roughness=clamp(mat.roughness+.161*burr.y-.073*soak-.21*score,.112,.754);
+}
+
+// Curved pieces carry their own chart. Follow the thread or the midrib
+// without a projection seam as the surface rolls over.
+float3 acrossChart(Surface i,float3 n) {
+    float3 side=ddx(i.pos)*ddy(i.uv.y)-ddy(i.pos)*ddx(i.uv.y);
+    float winding=ddx(i.uv.x)*ddy(i.uv.y)-ddy(i.uv.x)*ddx(i.uv.y);
+    return unitOr((side-dot(side,n)*n)*(winding<0.?-1.:1.),float3(0,0,0));
+}
+
+void shoreFinish(Surface i,float3 n,float wet,inout Finish mat) {
+    float3 p=i.rest;
+    float pixel=max(length(ddx(p)),length(ddy(p)));
+    float close=1.-smoothstep(.0014,.0069,pixel);
+    float4 salt=grainAt(p*47.12);
+    float4 grain=lerp(.5,grainAt(p*284.37+salt.rag*.714),close);
+    if(i.kind==51) {
+        float2 uv=i.uv;
+        float edge=abs(uv.x*2.-1.);
+        float3 side=acrossChart(i,n);
+        float4 fiber=grain4(float2(uv.x*44.,uv.y*12.)+.23*salt.rb);
+        float crossGrain=sin((uv.y+.065*edge)*159.+.46*salt.g)*close;
+        float center=1.-smoothstep(.02,.112,edge);
+        float lip=smoothstep(.81,.986,edge)*step(.001,uv.y);
+        float strand=1.-smoothstep(.008,.022,max(fwidth(uv.x),fwidth(uv.y)));
+        float highlights=.74+.37*salt.r+.174*grain.g+strand*(.37*(fiber.g-.5)+.045*crossGrain);
+        float growth=smoothstep(.31,.763,salt.g*.71+grain.b*.29);
+        mat.color=i.color*highlights*lerp(float3(.85,.94,.526),float3(1.16,.92,.63),growth);
+        mat.color=lerp(mat.color*float3(.839,.791,.537),float3(.462,.318,.078),.29*center+.21*lip);
+        mat.normal=normalize(n+.108*(grain.rgb-.5)+.179*(salt.brg-.5)+
+                             side*(.314*(fiber.r-.5)*strand+.081*crossGrain*lip));
+        mat.occlusion=.67+.31*smoothstep(.004,.068,p.y);
+        mat.roughness=.099+.096*salt.b;
+    } else if(i.kind==52) {
+        // Twine has a second, finer twist in the opposite direction. Filter
+        // closely spaced filaments as the projected pitch approaches a pixel.
+        float t=i.uv.x+i.uv.y*62.;
+        float3 side=acrossChart(i,n);
+        float wrap=6.2831853*t;
+        float strands=1.-smoothstep(.027,.093,fwidth(t));
+        float fibers=1.-smoothstep(.008,.032,fwidth(t));
+        float4 flax=grain4(float2(t*77.,i.uv.y*397.)+.13*grain.rg);
+        float ridges=sin(wrap*8.+.45*flax.g)*strands;
+        float threads=sin(wrap*21.+.74*salt.r)*fibers;
+        float lay=lerp(.5,flax.g,strands);
+        float tide=1.-smoothstep(.01,.129,p.y+.061*(salt.g-.5));
+        mat.color=i.color*(.54+.39*lay+.31*grain.g+.237*salt.b+.109*ridges+.077*threads);
+        mat.color*=lerp(float3(1,1,1),float3(.67,.722,.636),tide);
+        mat.normal=normalize(n+side*(.214*ridges+.166*threads+.352*(lay-.5))+.42*(grain.rgb-.5));
+        mat.roughness=.322+.22*grain.g-.086*wet;
+        mat.occlusion=.72+.26*smoothstep(.006,.037,p.y);
+    } else {
+        // Chipped ochre over slate primer. Wear concentrates on the raised
+        // mould seams. The damp skirt is stained by wrack and tube worms.
+        float4 stain=grainAt(p*15.1+salt.gbr*.094);
+        float4 oxide=grainAt(p*97.+.73*stain.gba);
+        float edge=1.-step(.01,i.uv.y);
+        float band=1.-smoothstep(.116,.243,p.y+.167*(stain.b-.5)+.083*(salt.r-.5)+.061*(grain.g-.5));
+        float tide=1.-smoothstep(.218,.37,p.y+.126*(stain.r-.5)+.042*(salt.r-.5));
+        float wear=.394*salt.r+.31*oxide.g+.281*grain.b+.158*stain.g+.086*edge+.073*band;
+        float chip=smoothstep(.714,.783,wear+.045*tide);
+        float polish=smoothstep(.815,.917,wear);
+        float stainLine=1.-smoothstep(.004,.024,abs(i.uv.y-.493)+.008*salt.r);
+        float grime=smoothstep(.477,.724,.358*stain.g+.49*salt.b+.262*grain.a);
+        float3 paint=i.color*float3(1.,.919,.832)*(.841+.253*stain.r+.21*grain.r-.22*stainLine);
+        paint*=1.-grime*(.186+.21*tide)-.059*tide;
+        float3 primer=lerp(float3(.161,.104,.072),float3(.41,.411,.391),polish);
+        float3 crust=lerp(float3(.116,.119,.057),float3(.428,.41,.198),salt.g);
+        mat.color=lerp(paint,primer,chip);
+        mat.color=lerp(mat.color,crust,saturate(band*(.951+.78*(oxide.r-.5))));
+        mat.normal=normalize(n+(.14+.43*chip+.36*band)*(grain.rgb-.5)+.178*(salt.gba-.5));
+        mat.metal=.052+.62*polish;
+        mat.roughness=.24+.117*salt.g+.138*chip+.13*band-.126*wet;
+        mat.occlusion=.63+.37*smoothstep(.011,.138,p.y);
+    }
 }
 
 void saltConcrete(Surface i,float3 n,float2 plane,float4 fine,float4 flake,
@@ -161,6 +236,15 @@ void saltConcrete(Surface i,float3 n,float2 plane,float4 fine,float4 flake,
     c*=1.-.42*joint*nearField;
     c*=1.-.4*runoff*vertical;
     float3 patina=lerp(float3(.072,.078,.059),float3(.292,.31,.1),saturate(patch+.68*grain.g-.25));
+    if(p.y<.91 && vertical>.54) {
+        float4 pores=grainAt(p*211.);
+        float4 kelp=grain4(uv*float2(69.,23.)+.27*stream.ab);
+        float pool=smoothstep(.39,.694,.532*stream.r+.263*kelp.g+.321*pores.b+.077*mossTop);
+        float growth=pool*(1.-smoothstep(.694,.826,p.y+.08*(kelp.r-.5)));
+        algae=max(algae,.943*growth);
+        patina=lerp(patina,float3(.247,.289,.083)*(.467+.85*kelp.r+.609*pores.a),growth);
+        mat.normal=normalize(mat.normal+.274*growth*(pores.rgb-.5));
+    }
     c=lerp(c,patina,.87*algae*vertical);
     c*=1.-.36*sunken*vertical;
     c=lerp(c,float3(.72,.65,.51),tide*vertical*.31*grain.b);

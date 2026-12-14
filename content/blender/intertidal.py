@@ -14,21 +14,21 @@ def shell(p,normal,r,draw):
     v=axis.cross(u).normalized()
     rows=[[],[],[]]
     angle=draw[0]*tau
-    h=r*(.46+.84*draw[1])
+    h=r*(.389+.684*draw[1])
     tip=p+axis*h+u*r*(draw[2]-.5)*.5
-    n=10 if r>.031 else 7
+    n=12 if r>.033 else 9 if r>.019 else 7
     for i in range(n):
         a=(i+draw[4+i%7]*.291)*tau/n+angle
         ray=cos(a)*u+sin(a)*v
-        l=r*(.76+.36*draw[3+i%7])
+        l=r*(.861+.251*draw[3+i%7])*(1.-(i%2)*.134)
         rim=tip+axis*(.48*(draw[10+i%7]-.5)*r)
         rows[0].append(p+ray*l*1.17-axis*r*.22)
         rows[1].append(rim+ray*l*(.46+.22*draw[8+i%9]))
         rows[2].append(rim+(ray+.27*u)*l*(.146+.21*draw[i])-
-                       axis*(.13+.12*draw[7+i])*r)
+                       axis*(.13+.12*draw[7+i%11])*r)
     mat=(50,('9b8971','938974','79755f','bca480')[int(draw[17]*4)])
     lateral=[(k,(k+1)%n,n+(k+1)%n,k+n) for k in range(n)]
-    geom(mat,rows[0]+rows[1],lateral,True)
+    geom(mat,rows[0]+rows[1],lateral,r<.017)
     geom((50,'d7cdaf'),rows[1]+rows[2],lateral,True)
     geom((50,'2c2a1f'),rows[2]+[tip-axis*.49*r],[(i,(i+1)%n,n) for i in range(n)])
 
@@ -50,7 +50,7 @@ def colony(x,z,s,width,rand):
             outward=V((1 if u>0 else -1,0,0))
             tangent=-normal
             face=V((x+outward.x*width*.5,face.y,z))+tangent*r(.041,.46)
-        size=r(.018,.047)
+        size=r(.013,.039)
         # One set of eighteen site samples per primary shell, keeping the
         # surrounding headland and forest seed sequence stable.
         shell(face,outward,size,[rng.random() for _ in range(18)])
@@ -60,125 +60,263 @@ def colony(x,z,s,width,rand):
             if abs((q-V((x,q.y,z))).dot(tangent))>width*.5-.012 or not .01<q.y<.757:
                 continue
             shell(q,outward,size*r(.31,.752),[rand.random() for _ in range(18)])
-    # Weed hangs from the damp seam where the plinth meets the column.
+    # Growth follows damp pockets rather than the entire top seam. A shared
+    # root branches into short paired blades terminating in little air sacs.
     for j in range(11):
-        cx=x+r(-.439,.439)*width
-        y=r(.67,.772)
-        length=r(.094,.59)
-        w=r(.011,.047)
-        sway=r(.01,.033)
-        verts=[];faces=[]
-        for i in range(9):
-            t=i/8
-            angle=j*1.793+7*t
-            a=cx+sway*sin(angle)*t+.012*cos(2.71*angle)
-            d=.006+.051*abs(sin(angle*1.7))*t
-            b=w*(1.-t*.81)*(.75+.23*cos(2.7*angle))
-            for k in (-1,0,1):
-                verts.append((a+k*b,y-length*t,z+s*(d+.008*(1-abs(k))+.008*k*sin(3.61*angle))))
-            if i:
-                k=len(verts)-6
-                faces.extend(((k,k+1,k+4,k+3),(k+1,k+2,k+5,k+4)))
-        geom((51,rand.choice(['474925','62511e','474625','2b3013'])),verts,faces,True)
+        root=x+r(-.426,.426)*width
+        y=r(.286,.764)
+        length=r(.118,.419)
+        spread=r(.028,.092)
+        phase=r(0,tau)
+        tips=rand.randint(2,5)
+        for k in range(tips):
+            scale=r(.48,1.24)
+            width_leaf=r(.0045,.013)
+            bend=r(.018,.063)
+            color=rand.choice(['343516','423e11','313410','2d3011','454715','655115'])
+            angle=r(0,tau)
+            verts=[];faces=[]
+            for q in range(12):
+                t=q/11
+                f=5.61*t+angle
+                f2=phase+t*4.714
+                a=root+t*(spread*(k/(tips-1)-.5)*1.89+.021*sin(f2)+.013*sin(f*1.96))
+                b=width_leaf*(.15+.85*sin(.01+t*3.12)**.72)*(.73+.27*cos(2.31*f))
+                d=-.003+sin(t*2.44)*bend+.0072*t*sin(f*2.08)
+                h=max(.003,y-length*scale*t)
+                twist=.77*cos(phase+f*1.32)
+                for side in (-1,0,1):
+                    verts.append((a+side*b*cos(twist),h,z+s*(d+.005*(1-abs(side))+side*b*sin(twist))))
+                if q:
+                    g=len(verts)-6
+                    faces.extend(((g,g+1,g+4,g+3),(g+1,g+2,g+5,g+4)))
+            geom((51,color),verts,faces,True)
+            if k==0 and verts[25][1]>.021:
+                ellipsoid((51,'5c5418'),verts[25],(.009,.016,.009),6,4)
 
 
-def kelp(p,rand,amount=1.):
-    """A ruffled blade with a raised centre vein and a twisting thin edge."""
+def kelp(p,rand,amount=1.,orientation=None):
+    """Sugar kelp folds into a scalloped, corrugated sheet as it drains."""
     r=rand.uniform
-    a=r(-pi,pi)
+    a=r(-pi,pi) if orientation is None else orientation
     d=V((cos(a),0,sin(a)))
     side=V((-sin(a),0,cos(a)))
-    length=r(.27,.89)*amount
-    width=r(.022,.071)*amount
+    length=r(.283,.833)*amount
+    width=r(.027,.083)*amount
     phase=r(0,tau)
-    fold=r(6.2,11.4)
-    high=r(.022,.109)*amount
-    verts=[];faces=[]
-    for j in range(15):
-        t=j/14
+    fold=r(5.31,10.43)
+    high=r(.018,.099)*amount
+    curl=r(-1.78,1.78)
+    tilt=r(-.49,.49)
+    verts=[];faces=[];uv=[]
+    steps=round(18+16*length)
+    cross=(-1.,-.64,-.18,0.,.18,.64,1.)
+    n=len(cross)
+    center=p.copy()
+    for j in range(steps+1):
+        t=j/steps
         f=phase+fold*t
-        turn=.42*sin(f)+.21*sin(2.31*f)
-        radius=width*(sin(.159+t*2.94)**.77)*(.924+.071*sin(2.5*f))
-        rise=(.44+.42*sin(f*1.46))*sin(.074+t*2.926)*high
-        center=p+d*(length*t)+side*(.09*sin(f)*t)+UP*rise
-        for k in (-1.,-.23,.23,1.):
-            offset=sin(k*1.87+f*3.52)*.172*radius*abs(k)
-            lift=k*radius*sin(turn)+offset+.012*(1.-abs(k))+.007
-            q=center+side*(k*radius*cos(turn))+UP*lift
-            q.y=max(.004,q.y)
-            verts.append(q)
+        turn=.39*sin(f)+curl*t*t*t
+        normal=side*cos(turn)-d*sin(turn)
         if j:
-            for k in range(3):
-                v=(j-1)*4+k
-                faces.append((v,v+1,v+5,v+4))
-    geom((51,rand.choice(['6b4815','976323','674317','635022','594210','584418'])),verts,faces,True)
-    if phase<2.8:
-        a=verts[1].lerp(verts[2],.5)
-        b=verts[9].lerp(verts[10],.5)
-        strand((51,'8b6427'),[a,b],.005,5)
-        ellipsoid((51,'91672a'),b+UP*.011,(.016,.022,.017),7,4)
+            center+=(d*cos(turn)+side*sin(turn))*length/steps
+        rise=high*(.55+.47*sin(f*1.45))*sin(.021+t*3.03)
+        twist=tilt+.61*sin(f*.91)+.26*sin(2.41*f)
+        radius=width*(sin(.042+t*3.081)**.64)*(.918+.088*sin(f*1.74))
+        for k in cross:
+            edge=abs(k)
+            pleat=3.23*f+1.7*k+.52*cos(f*1.62+k*2.42)
+            lace=.84+.14*sin(pleat)+.077*sin(1.77*pleat)
+            w=k*radius*(1.-edge**3*(1.-lace))
+            ridge=.139*radius*max(0.,1.-edge*6)
+            ripple=.23*radius*sin(pleat-1.5)*edge**2
+            h=rise+ridge+w*sin(twist)+ripple+radius*.18*k*k
+            q=center+normal*(w*cos(twist))+UP*h
+            # A compliant edge folds back instead of intersecting the deck.
+            if q.y<.003:
+                q+=UP*((.003-q.y)*1.23)
+            verts.append(q)
+            uv.append((.5+.5*k,t))
+        if j:
+            for k in range(n-1):
+                v=(j-1)*n+k
+                faces.append((v,v+1,v+n+1,v+n))
+    geom((51,rand.choice(['6c4914','8d5e17','534315','52441a','564316','4b4216'])),
+         verts,faces,True,uv)
+    if phase<2.82:
+        # Wiry, forked holdfast with a cluster of small, polished air sacs.
+        base=verts[n//2]
+        for k in (-1,1):
+            line=[base+side*k*width*(t+.17*sin(5*t))-d*length*t*.134+
+                  UP*(.014*sin(t*pi)+.004*t) for t in (0,.17,.33,.51,.68,.85,1.)]
+            strand((51,'69431a'),line,[.0046,.004,.004,.0038,.003,.002,.0009],5)
+            if k==1 or phase<.76:
+                ellipsoid((51,'795422'),line[3]+UP*.008,(.012,.014,.011),8,5)
 
 
-def rope(path,width):
-    """Three helically laid yarns. Samples are spaced along the curve."""
-    up=UP
+def sample_line(path,step,seat):
+    """Centripetal Catmull–Rom, resampled in metres so bends keep the lay."""
+    controls=[path[0]*2-path[1],*path,path[-1]*2-path[-2]]
+    curve=[path[0]]
+    dist=[0.]
+    for a,b,c,d in zip(controls,controls[1:],controls[2:],controls[3:]):
+        x,y,z=[sqrt((q-p).length) for p,q in ((a,b),(b,c),(c,d))]
+        v=y*((b-a)/x-(c-a)/(x+y)+(c-b)/y)
+        w=y*((c-b)/y-(d-b)/(y+z)+(d-c)/z)
+        k=max(6,math.ceil(y*y*2./step))
+        for j in range(1,k+1):
+            t=j/k
+            p=b.lerp(c,t*t*(3-2*t))+(v*(1-t)-w*t)*t*(1-t)
+            p.y=max(p.y,seat)
+            dist.append(dist[-1]+(p-curve[-1]).length)
+            curve.append(p)
+    count=math.ceil(dist[-1]/step)
+    points=[]
+    j=1
+    for k in range(count+1):
+        s=dist[-1]*(k/count)
+        while dist[j]<s:j+=1
+        points.append(curve[j-1].lerp(curve[j],(s-dist[j-1])/(dist[j]-dist[j-1])))
+    return points,dist[-1]/count
+
+
+def rope(path,width,loose=False):
+    """Three counter-twisted yarns seated in the grooves of the adjacent ply."""
+    path,step=sample_line(path,width*.402,width*.933)
     lines=[[],[],[]]
-    distance=0.
-    for j,(a,b) in enumerate(zip(path,path[1:])):
-        tangent=(b-a).normalized()
-        if abs(tangent.dot(up))>.98:up=tangent.orthogonal().normalized()
-        up=(up-tangent.dot(up)*tangent).normalized()
-        normal=tangent.cross(up)
-        count=max(1,round((b-a).length/(width*.82)))
-        for k in range(0 if j==0 else 1,count+1):
-            p=a.lerp(b,k/count)
-            phase=(distance+(p-a).length)*.493/width
-            for i,line in enumerate(lines):
-                v=phase+tau*i/3
-                line.append(p+(up*cos(v)+normal*sin(v))*width*.46)
-        distance+=(b-a).length
-    for j,line in enumerate(lines):
-        strand((52,('725739','81643d','936f43')[j]),line,width*.595,5)
+    up=(path[1]-path[0]).orthogonal().normalized()
+    for j,p in enumerate(path):
+        t=(path[min(j+1,len(path)-1)]-path[max(0,j-1)]).normalized()
+        up=(up-t.dot(up)*t).normalized()
+        right=t.cross(up)
+        phase=j*step*.661/width
+        for i,line in enumerate(lines):
+            v=phase+tau*i/3
+            line.append(p+(up*cos(v)+right*sin(v))*width*.507)
+    n=8
+    rand=Random(42+len(path))
+    for i,line in enumerate(lines):
+        verts=[];faces=[];uv=[]
+        up=(line[0]-path[0]).normalized()
+        for j,p in enumerate(line):
+            t=(line[min(j+1,len(line)-1)]-line[max(0,j-1)]).normalized()
+            up=(up-t.dot(up)*t).normalized()
+            right=t.cross(up)
+            radius=width*(.566+.021*sin(j*.429+i))
+            for k in range(n):
+                angle=tau*k/n
+                q=p+(up*cos(angle)+right*sin(angle))*radius
+                q.y=max(.0014,q.y)
+                verts.append(q)
+                uv.append((k/n,j*step/(width*512)))
+                if j:
+                    a=(j-1)*n+k;b=(j-1)*n+(k+1)%n
+                    faces.append((a,b,b+n,a+n))
+            if 8<j<len(line)-5 and rand.random()<.05:
+                # Occasional pulled fibres. Both ends tuck into the cord.
+                tip=(p-path[j]).normalized()
+                thread=[line[j+k]+tip*radius*(.51+.97*sin(pi*k/4)) for k in range(5)]
+                strand(CORD,thread,[.00036,.00061,.00055,.00055,.00036],3)
+        cord=(52,('827058','957955','8c7351')[i])
+        geom(cord,verts,faces,True,uv,True)
+        if loose:
+            p=line[-1]
+            for k in range(5):
+                ray=up*cos(tau*k/5)+right*sin(tau*k/5)
+                start=p+ray*width*.27-t*.009
+                reach=width*rand.uniform(.6,1.7)
+                end=start+t*reach+ray*width*.338
+                end.y=max(.003,end.y-.006)
+                strand(CORD,[start,p+ray*width*.32,end],
+                       [width*.236,width*.18,width*.049],5)
+            geom(CORD,verts[-n:],[tuple(range(n))])
+
+
+def thimble(eye,normal,width):
+    """The pendant doubles through the iron eye, then binds to itself."""
+    side=UP.cross(normal).normalized()
+    # The first leg passes through the eye and over its upper bow.
+    tip=eye+UP*.07
+    bight=[eye+normal*.028-UP*.122,eye+normal*.024-UP*.054,
+           eye-normal*.022+UP*.006,tip-normal*.059,tip+UP*.045-normal*.029,
+           tip+UP*.045+normal*.031,tip+normal*.067,eye+normal*.086,
+           eye+normal*.084-UP*.087]
+    for j,q in enumerate(bight):
+        q.x+=.012*sin(j*.89)
+    for i in range(5):
+        a=eye+normal*.056-UP*(.066+.011*i)
+        strand((49,'796147') if i in (0,4) else (52,'644734'),
+               [a+(.03*cos(tau*k/16))*side+normal*(.03+width)*sin(tau*k/16)
+                for k in range(17)],.006,6)
+    return bight
 
 
 def float_and_pennant(p,s,rand):
-    # Rotated meridians, two raised rubber seams and a forged lifting eye.
-    axis=V((-.47,.73,-s*.42)).normalized()
-    u=axis.cross(UP).normalized()
+    """Moulded float with an iron swage, heavy cap seam and a deep growth band."""
+    axis=V((-.48,.86,-s*.193)).normalized()
+    normal=V((.16,0,s))
+    normal=(normal-axis.dot(normal)*axis).normalized()
+    u=normal.cross(axis)
     v=axis.cross(u)
     def at(h,a,r):
         return p+axis*h+r*(u*cos(a)+v*sin(a))
-    heights=[(-.284,.037),(-.268,.106),(-.21,.192),(-.142,.24),(-.03,.274),
-             (.084,.259),(.162,.22),(.222,.156),(.26,.076),(.294,.067)]
-    n=27
-    verts=[];faces=[]
-    for i,(height,r) in enumerate(heights):
+    profile=[(-.295,.004),(-.291,.055),(-.281,.093),(-.263,.132),(-.24,.165),
+             (-.211,.195),(-.18,.221),(-.14,.242),(-.102,.256),(-.069,.263),
+             (-.041,.267),(.001,.268),(.044,.264),(.082,.257),(.118,.246),
+             (.152,.23),(.18,.211),(.205,.192),(.231,.166),(.254,.138),
+             (.274,.106),(.284,.084),(.294,.078),(.305,.074)]
+    # Seat the lowest point of the rotated surface on the slab.
+    p.y=-min(axis.y*h-r*sqrt(1-axis.y**2) for h,r in profile)-.001
+    n=48
+    verts=[];faces=[];uv=[]
+    for i,(h,r) in enumerate(profile):
         for k in range(n):
-            verts.append(at(height,tau*k/n,r))
+            angle=tau*k/n
+            q=at(h,angle,r*(1+.004*sin(5*angle+h*22)+.003*cos(8*angle-h*37)))
+            verts.append(q)
+            uv.append((k/n,(h+.3)/.61))
             if i:
                 a=(i-1)*n+k;b=(i-1)*n+(k+1)%n
                 faces.append((a,b,b+n,a+n))
-    geom(FLOAT,verts,faces,True)
-    for j in (2,4,6):
-        h,r=heights[j]
-        strand((53,'e69912') if j!=4 else (53,'816535'),
-               [at(h,k*tau/n,r+.001) for k in range(n+1)],.008,5)
-    for k in range(7):
-        path=[at(h,tau*k/7,r) for h,r in heights]
-        strand((53,'f8b525'),path,.0054,5)
-    tube(IRON,p+axis*.282,p+axis*.31,.068,15,.053)
-    eye=p+axis*.37
-    strand(BRACKET,[eye+.062*(u*cos(tau*k/19)+axis*sin(tau*k/19)) for k in range(20)],.021,9)
-    for j in range(43):
+    geom(FLOAT,verts,faces,True,uv,True)
+    for h,r in [profile[j] for j in (6,11,17)]:
+        strong=abs(h)<.05
+        strand((53,'a98238') if strong else (53,'e8a82b'),
+               [at(h,k*tau/n,r+.001) for k in range(n+1)],.0078 if strong else .0047,8)
+        if strong:
+            for side in (-1,1):
+                strand((53,'d99a27'),[at(h+.011*side,k*tau/n,r-.0003) for k in range(n+1)],.0031,6)
+    for k in range(6):
+        path=[at(h,tau*k/6,r-.001) for h,r in profile[2:-1]]
+        strand((53,'dc982b'),path,.0036,6)
+    for h,r,wide,end,mat in ((.286,.089,.014,.089,IRON),(.3,.083,.014,.071,BRACKET),
+                              (.314,.061,.017,.049,IRON)):
+        tube(mat,p+axis*h,p+axis*(h+wide),r,28,end)
+    eye=p+axis*.392
+    # Keep the eye upright so that the throat is clear of the crimp.
+    across=V((s,0,-.16)).normalized()
+    strand(BRACKET,[eye+.059*across*cos(tau*k/32)+.074*UP*sin(tau*k/32)
+                    for k in range(33)],.0195,11)
+    tube(IRON,p+axis*.317,eye-UP*.067,.037,16,.029)
+    for k in range(8):
+        tube(OIL,at(.293,tau*k/8,.071),at(.308,tau*k/8,.071),.007,6)
+    for j in range(158):
         angle=rand.uniform(-pi,pi)
-        h=rand.uniform(-.186,.201)
-        k=next(i for i,(y,r) in enumerate(heights) if y>h)
-        low,r1=heights[k-1]
-        high,r2=heights[k]
+        h=rand.uniform(-.269,.021)
+        k=next(i for i,(y,r) in enumerate(profile) if y>h)
+        low,r1=profile[k-1]
+        high,r2=profile[k]
         q=at(h,angle,r1+(r2-r1)*(h-low)/(high-low)-.002)
-        if q.y<p.y+.021:
-            shell(q,(q-p).normalized(),rand.uniform(.009,.03),[rand.random() for _ in range(18)])
-    return eye
+        if .011<q.y<.189+rand.uniform(-.041,.052):
+            axis_out=(q-p).normalized()
+            tangent=axis_out.orthogonal().normalized()
+            size=rand.uniform(.01,.029)
+            shell(q,axis_out,size,[rand.random() for _ in range(18)])
+            for _ in range(rand.randint(1,3)):
+                a=rand.uniform(0,tau)
+                edge=q+size*(cos(a)*tangent+sin(a)*tangent.cross(axis_out))
+                shell(edge,axis_out,size*rand.uniform(.31,.72),[rand.random() for _ in range(18)])
+    return eye,V((.16,0,s)).normalized()
 
 
 def mooring(x,z,s,rand):
@@ -196,23 +334,30 @@ def mooring(x,z,s,rand):
         t=i/90
         a=4.56*t*tau
         coil.append(V((x+cos(a)*(.252-.041*t),.132+.318*t+.009*cos(a),z+sin(a)*(.242-.04*t))))
-    strand(CORD,coil,.036,8)
-    eye=float_and_pennant(V((x+.12,.288,z-s*1.78)),s,rand)
-    rope([eye+V((0,.026,0)),eye,eye+V((-.048,-.043,.096*s)),V((x-.156,.221,z-s*1.34)),
-          V((x-.246,.119,z-s*.681)),V((x-.218,.141,z-s*.401)),V((x-.209,.385,z))],.032)
+    rope(coil,.036)
+    eye,normal=float_and_pennant(V((x+.12,.29,z-s*1.78)),s,rand)
+    line=thimble(eye,normal,.031)
+    line.extend([V((x-.176,.286,z-s*1.357)),V((x-.278,.114,z-s*.787)),
+                 V((x-.319,.156,z-s*.473)),V((x-.268,.344,z-s*.159)),V((x-.209,.385,z))])
+    rope(line,.031)
 
 
 def stranded_marker(x,z,s,rand):
-    p=V((x-.241,.286,z+s*.257))
-    eye=float_and_pennant(p,s,rand)
-    line=[eye+UP*.034,eye+V((.025,-.014,.044*s)),
-          eye+V((.023,-.058,.049*s)),V((x-.551,.266,z+.224*s)),
-          V((x-.581,.084,z+.29*s)),V((x-.557,.028,z+.405*s))]
-    for i in range(28):
-        a=.024+1.874*tau*i/27
-        line.append(V((x-.343-.208*cos(a),.036+.022*i/27,z+s*(.53-.143*sin(a)))))
-    line.extend([V((x-.474,.063,z+.771*s)),V((x-.554,.029,z+.823*s))])
-    rope(line,.024)
+    p=V((x-.241,.286,z+s*.269))
+    eye,normal=float_and_pennant(p,s,rand)
+    line=thimble(eye,normal,.023)
+    def on_deck(dx,y,dz):
+        return V((x+dx,y,z+dz*s))
+    line.extend([on_deck(-.55,.3,.219),on_deck(-.603,.119,.283),
+                 on_deck(-.589,.043,.431)])
+    for i in range(32):
+        t=i/31
+        a=-.421+2.065*tau*t
+        line.append(on_deck(-.333-(.265-.094*t)*cos(a),.023+.006*sin(3*a)+.021*t**4,
+                            .611+(.175-.064*t)*sin(a)+.014*sin(a*2+.78)))
+    line.extend([on_deck(-.47,.068,.712),on_deck(-.394,.068,.789),
+                 on_deck(-.292,.031,.854),on_deck(-.108,.024,.879)])
+    rope(line,.023,True)
 
 
 def waterline():
@@ -229,10 +374,16 @@ def waterline():
         for x,w in ((-10.61,1.),(-5.19,.8),(-.185,.95),(4.215,1.55),(10.55,1.),(14.56,1.1)):
             front=-2+s*4.11
             colony(x,front,s,w,rand)
-            if x in (-5.19,10.55):
+            marker=x in (-5.19,10.55)
+            if marker:
                 stranded_marker(x,front,s,rand)
-            for k in range(11):
-                kelp(V((x+r(-.5,.5),.006,front+s*r(.035,.274))),rand,r(.71,1.14))
+            # The receding tide leaves little interleaved heaps of wrack.
+            for k in range(2 if marker else 1):
+                root=V((x+r(.061,.273),.005,front+s*r(.16,.35)))
+                for _ in range(10):
+                    offset=V((r(-.099,.099),r(-.003,.016),r(-.077,.064)))
+                    angle=s*r(-.27,1.75) if marker else s*r(-.13,3.24)
+                    kelp(root+offset,rand,r(.65,1.21),angle)
         for k in range(27):
             kelp(V((rand.choice([r(-.24,.3),r(3.19,3.86)]),.006,-2+s*r(11.98,12.59))),rand)
     for i in range(61):

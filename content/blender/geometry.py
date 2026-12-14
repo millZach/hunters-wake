@@ -14,6 +14,7 @@ rng = Random(41609)
 rnd = rng.uniform
 materials = {}
 groups = defaultdict(lambda: [[], [], []])
+texcoords = defaultdict(list)
 prefix = "SITE"
 # Surface numbers are shared with the procedural wet-material shader.
 CON = (0, '848578')
@@ -55,9 +56,22 @@ def set_group(name):
     prefix = name
 
 
-def geom(code, pts, faces, smooth=False):
+def geom(code, pts, faces, smooth=False, uv=None, wrap=False):
     coords, indices, flags = groups[prefix, code]
     n = len(coords)
+    if uv is not None:
+        # glTF has a top-left origin. Keep the seam on the last face of a
+        # closed ring without duplicating the vertex or splitting its normal.
+        layer=texcoords[prefix,code]
+        if len(uv)!=len(pts) or (n and not layer):
+            raise ValueError(f"Inconsistent parameterization {prefix} {code}")
+        for face in faces:
+            seam=wrap and any(uv[i][0]>.5 for i in face)
+            for i in face:
+                u,v=uv[i]
+                layer.extend((1. if seam and u==0. else u,1.-v))
+    elif (prefix,code) in texcoords:
+        raise ValueError(f"Missing parameterization {prefix} {code}")
     coords.extend(blender(v) for v in pts)
     indices.extend(tuple(n+i for i in f) for f in faces)
     flags.extend([smooth]*len(faces))
@@ -78,7 +92,10 @@ def mesh(name, vs, fs, mat, flags=None):
 def flush():
     for (pre, mat), (vs, fs, smooth) in groups.items():
         if vs:
-            mesh(f"{pre}_{mat[0]:02}_{mat[1]}", vs, fs, mat, smooth)
+            ob=mesh(f"{pre}_{mat[0]:02}_{mat[1]}", vs, fs, mat, smooth)
+            if (pre,mat) in texcoords:
+                layer=ob.data.uv_layers.new(name="Surface")
+                layer.data.foreach_set("uv",texcoords[pre,mat])
 
 
 def marker(name, loc):
