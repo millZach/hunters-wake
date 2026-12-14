@@ -62,8 +62,8 @@ def eyes(side, skin_point, strand, skin, head):
     def lid(t,upper):
         curve=sin(pi*t)**.82
         px=.01746+.02894*t
-        py=1.63259+.00167*t+(.00562 if upper else -.00388)*curve
-        py+=(.00083 if upper else .00047)*sin(t*tau)
+        py=1.6317+.00315*t+(.00536 if upper else -.00404)*curve
+        py+=(.00066 if upper else .00028)*sin(t*tau)
         py+=.00037*side*t
         pz=-.14156+.00875*t-.00585*curve
         return V((side*px,py,pz))
@@ -98,7 +98,7 @@ def eyes(side, skin_point, strand, skin, head):
                 q=p.lerp(border,u)
                 # Roll the lid into a recessed crease under the brow bone.
                 fold=.00116*math.exp(-((u-.695)/.149)**2) if upper else .00041*math.exp(-((u-.753)/.206)**2)
-                q.z-=(.00198 if upper else .00074)*sin(pi*u)*width-fold*width
+                q.z-=(.00175 if upper else .00105)*sin(pi*u)*width-fold*width
                 grid.append(q)
                 if j and k:
                     a=j*m+k
@@ -108,28 +108,37 @@ def eyes(side, skin_point, strand, skin, head):
             return [.00008+width*sin(pi*i/40)**.59 for i in range(41)]
         if upper:
             strand(brown,rim,taper(.000406),7)
-            for j in range(71):
-                t=.093+.868*(j+hairs.uniform(-.4,.4))/71
+            for j in range(67):
+                t=.109+.836*(j+hairs.uniform(-.435,.435))/67
                 a=lid(t,True)
                 length=hairs.uniform(.69,1.22)*sin(pi*t)**.31
                 # The rain pulls neighbouring lashes into small fans. A
                 # curved tip cuts a readable edge against the upper lid.
-                sweep=.00071+.00251*t+.00062*sin(j*1.36)
+                sweep=.00038+.00223*t+.00071*sin(j*1.36)
                 flick=V((side*sweep,.00021,-.00343-.00284*t))*length
                 path=[a,a+.43*flick-V((0,.00044,0)),
                       a+.79*flick+V((0,.00061*length,0)),
                       a+flick+V((side*.00052,.00294*length,-.00012))]
-                width=.000139 if j%3 else .000179
+                width=hairs.uniform(.000068,.000122) if j%3 else .000154
                 strand(brown,path,[width,width*.85,width*.56,.000013],4)
         else:
-            strand((24,'b77560'),[p+V((0,.00012,-.00016)) for p in rim],taper(.000187),5)
-            for j in range(37):
-                t=.177+.764*(j+hairs.uniform(-.39,.39))/37
-                a=lid(t,False)
-                d=V((side*.00117*t,-.00116,-.00154))*hairs.uniform(.5,1.12)
-                strand((25,'482e24'),[a,a+d*.49,a+d+V((0,-.00024,0))],
-                       [.000092,.000057,.000009],3)
-    ellipsoid((24,'9a5143'),(side*.0186,1.63272,-.1422),(.00134,.00055,.00042),14,9)
+            strand((24,'af6954'),[p+V((0,.00009,-.00009)) for p in rim],taper(.000128),5)
+            # Plant sparse clusters in the rolled skin below the tear line.
+            # Interpolate on the actual wedge so the roots stay attached.
+            for j in range(16):
+                t=.205+.699*(j+hairs.uniform(-.41,.41))/16
+                for _ in range(1+(hairs.random()<.42)):
+                    u=40*(t+hairs.uniform(-.012,.012))
+                    k=int(u)*m
+                    r=hairs.uniform(.64,1.29)
+                    h=int(r)
+                    a=grid[k+h].lerp(grid[k+h+1],r-h)
+                    b=grid[k+h+m].lerp(grid[k+h+m+1],r-h)
+                    root=a.lerp(b,u-int(u))
+                    d=V((side*(.00021+.00126*t),-.00154,-.00137))*hairs.uniform(.61,1.21)
+                    strand((25,'593429'),[root,root+d*.56+V((0,.00031,0)),root+d],
+                           [.000064,.000046,.000008],3)
+    ellipsoid((24,'9a5143'),(side*.0186,1.63198,-.1422),(.00134,.00055,.00042),14,9)
 
 
 def auricle(side, skin, strand):
@@ -152,9 +161,9 @@ def auricle(side, skin, strand):
         (1.632,-.047),(1.635,-.039),(1.634,-.032),(1.631,-.025),
         (1.627,-.021),(1.619,-.017),(1.609,-.015),(1.602,-.014)]]
     strand((6,'887663'),hook,[.001,.0021,.0025,.0031,.0033,.00367,.0047,.0052],10)
-    layers=[(1.622,-.014,.002),(1.614,-.013,.006),(1.604,-.011,.009),
-            (1.594,-.013,.015),(1.586,-.015,.019),(1.577,-.016,.022),
-            (1.566,-.017,.025),(1.557,-.018,.027),(1.542,-.018,.032),
+    layers=[(1.622,-.014,.002),(1.614,-.013,.006),(1.604,-.010,.013),
+            (1.594,-.011,.018),(1.586,-.014,.023),(1.577,-.016,.027),
+            (1.566,-.017,.029),(1.557,-.018,.031),(1.542,-.018,.034),
             (1.527,-.019,.033),(1.513,-.021,.035),(1.498,-.023,.030),
             (1.481,-.026,.016),(1.46,-.027,.011)]
     points=[];faces=[]
@@ -166,7 +175,9 @@ def auricle(side, skin, strand):
             if i and j:
                 a=j*13+i
                 faces.append((a-14,a-1,a,a-13))
-    geom((41,'bdad96'),points,faces,True)
+    # Rows descend from the ear to the neck. Mirror the shell winding
+    # so the visibility bake samples the outside of both inserts.
+    geom((41,'bdad96'),points,faces if side<0 else [f[::-1] for f in faces],True)
     for i in (0,12):
         strand((22,'393836'),points[i::13],.00112,7)
     strand((6,'85755d'),[p+V((side*.00044,0,0))for p in points[5::13]],.00082,7)

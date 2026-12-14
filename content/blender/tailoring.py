@@ -91,21 +91,22 @@ def bodice(a,y,lift=0):
     x=sx*w
     front=max(0.,cz);back=max(0.,-cz)
     # Tension runs between the offset fastening, armholes and the belt.
-    fold=.0023*sin(9*a+14*y)+.0017*sin(17*a+7*y)
-    fold+=.0031*sin(6*a-22*y)*bell((y-1.18)*7.)
-    for h,k,r,u,wide in [(1.111,-.19,.012,.0073,.188),(1.135,.62,.011,.0083,.128),
-                         (1.188,.53,.021,.0092,.204),(1.224,.42,.012,.0058,.142),
-                         (1.255,.247,.016,.008,.163),(1.321,.112,.02,.0059,.196),
-                         (1.37,-.364,.013,.006,.086),(1.408,-.63,.018,.004,.117)]:
-        line=y-h-x*k-.009*sin(a*2.9+h*36)
-        fold+=u*pleat(line,r)*bell((x+.044)/wide)*front
-    fold+=.012*pleat(y-1.154+abs(x)*.29+.013*cos(4*a),.013)*(.5+.5*back)
-    fold+=.0077*pleat(y-1.222+.011*sin(8*a)+x*.31,.016)*back
-    fold+=.0074*pleat(y-1.333+.055*abs(sx)+.026*sin(6*a),.019)*sx*sx
-    fold+=.004*sin(13*a-6*y)*bell((y-1.381)*11)
-    fold+=.0016*cos(19*a+38*y)*sin(14*a-31*y)
-    fold+=.0023*pleat(y-1.253-x*.75+.015*sin(6*a),.009)*front
-    fold+=.00137*sin(11*a-43*y)*sin(9*a+62*y)
+    # Broad panels stay taut at the ribs. Compress the lower folds
+    # in a fan from the fastener, then ease the gathering into the belt.
+    fold=.0012*sin(9*a+14*y)+.00093*sin(17*a+7*y)
+    fold+=.00156*sin(6*a-22*y)*bell((y-1.18)*7.)
+    for h,k,r,u,wide in [(1.109,-.12,.009,.0057,.188),(1.137,.69,.012,.0064,.115),
+                         (1.193,-.37,.015,.0042,.144),(1.248,-.46,.011,.0064,.145),
+                         (1.314,-.118,.021,.0037,.16),(1.365,.34,.013,.0024,.073)]:
+        line=y-h-x*k-.006*sin(a*2.9+h*36)
+        fold+=u*pleat(line,r)*bell((x+.042)/wide)*front
+    fold+=.0096*pleat(y-1.136+abs(x)*.28+.009*cos(4*a),.013)*(.5+.5*back)
+    fold+=.0063*pleat(y-1.214+.006*sin(8*a)+x*.31,.015)*back
+    fold+=.0062*pleat(y-1.333+.055*abs(sx)+.026*sin(6*a),.019)*sx*sx
+    fold+=.0027*sin(13*a-6*y)*bell((y-1.381)*11)
+    fold+=.00112*cos(19*a+38*y)*sin(14*a-31*y)
+    fold+=.0027*pleat(y-1.253+x*.59+.015*sin(6*a),.0074)*front
+    fold+=.00087*sin(11*a-43*y)*sin(9*a+62*y)
     fold+=lift
     # Flat-cut back and small gather under each arm.
     zz=z-(d+fold)*cz-.013*front*bell((y-1.319)/.048)*bell((abs(sx)-.50)/.38)
@@ -116,69 +117,103 @@ def bodice(a,y,lift=0):
 
 
 def storm_flap():
-    # An overlapping, double-stitched storm flap. Its edge curves back from
-    # the shoulder towards the opposite hip. Storm hardware is concealed.
-    def bind_angle(t):
-        return path_sample([(.058,),(-.179,),(-.458,),(-.72,),(-.684,),(-.168,),(.44,)],t*6)[0]
+    # The outer front runs from the lower stud, around the right
+    # armhole and back to the neck. Turn only the free edge outwards.
+    def edge(t):
+        if t<.656:
+            return .014-1.49*t+.034*sin(pi*t/.656)
+        u=(t-.656)/.344
+        return -.964+.136*u+1.263*u**1.14
     rows=[]
-    for i in range(87):
-        t=i/86
-        y=1.079+.37*t
-        a=bind_angle(t)
+    for i in range(95):
+        t=i/94
+        a=edge(t)
         row=[]
-        for j in range(20):
-            k=j/19
-            angle=a+.482*k
-            lift=.0043+.0059*(1.-k)+.0018*sin(pi*k)
-            ripple=.0029*sin(9*t+5*k)*sin(pi*k)
-            row.append(bodice(angle,y,lift+ripple))
+        for j in range(63):
+            k=j/62
+            theta=a+(1.305-a)*k
+            hem=-.015*(1-k)**3*bell(t*16)
+            y=1.091+.363*t+hem
+            depth=.0097*(1-k)**1.35+.00086+.0016*bell(k/.053)
+            depth+=.0011*sin(61*t+3*k)*bell(k/.25)
+            depth+=.0009*sin(163*t+17*k)*bell(k/.117)
+            # The diagonal edge hangs free across the waist. The
+            # attached side vanishes into the side seam under the arm.
+            depth+=.0031*bell((t-.345)/.22)*sin(3*pi*k)*bell(k/.58)
+            row.append(bodice(theta,y,depth))
         rows.append(row)
-    panel(CLOTH,rows)
-    edge=[r[0] for r in rows]
-    panel(LINING,[edge,[p+V((.001,0,.0071))for p in edge]])
-    for i in (0,2,16,19):
-        path=[row[i] for row in rows]
-        if i in (0,19):mark(BIND,path,.00182)
-        else:stitches(path,.0059,(0,0,-.00125),.00054)
-    for t in (.067,.574,.875):
-        j=int(t*86)
-        p=rows[j][4]
-        normal=(rows[j+1][4]-rows[j-1][4]).cross(rows[j][5]-rows[j][3]).normalized()
-        tube((6,'77583e'),p,p+normal*.0018,.0055,17)
-        tube(TRIM,p+normal*.0018,p+normal*.0026,.0041,17)
-        tube((6,'664835'),p+normal*.0026,p+normal*.0031,.0028,16)
-    mark(WORN,rows[0],.00131)
+    panel((40,'995d42'),rows)
+    lip=[r[0]for r in rows]
+    inner=[p+V((-.055*p.x,0,.0066))for p in lip]
+    panel(LINING,[lip,inner])
+    panel(BIND,[rows[0],[p+V((0,.0006,.0061)) for p in rows[0]]])
+    mark(BIND,lip,.00138)
+    for i in (1,2):
+        stitches([r[i]for r in rows],.0047,(0,0,-.00117),.0004)
+    mark(BIND,rows[0],.00173)
+    mark(WORN,rows[1],.00079,(0,0,-.00101))
+    for i in (3,74):
+        j=3
+        p=rows[i][j]
+        normal=(rows[i+1][j]-rows[i-1][j]).cross(rows[i][j+1]-rows[i][j-1]).normalized()
+        for mat,l,h,r in [((17,'4d3427'),0,.0016,.0056),((6,'77583e'),.0016,.0034,.0043),
+                          (TRIM,.0034,.0041,.0034),((6,'40352d'),.0041,.0042,.00138)]:
+            tube(mat,p+normal*l,p+normal*h,r,16)
 
 
-def collar():
+def collar(shell):
     # A separate stand with an open throat and two turned-back edges.
     # Back is longer than the front so the neck and implant remain exposed.
     n=109
+    # The join is a curve on the assembled coat. A radial cast in each
+    # sagittal slice follows the storm flap, the yoke and the two shoulders.
+    # Sweep the centre toward the inside of the neck at the front overlap.
+    def root(t):
+        a=-.127+(tau+.626)*t
+        x=sin(a);z=-cos(a)
+        axis=V((0,.013+.046*x**6+.028*max(0,z),z*.14)).normalized()
+        origin=V((x*.129,1.367+.006*x,-.012))
+        hit=shell.ray_cast(origin+axis*.24,-axis,.24)[0]
+        if hit is None:
+            raise ValueError(f"Unseated collar at {t}")
+        return hit,axis
+    seam=[root(i/(n-1))for i in range(n)]
     def site(t,u,inside=0):
         # The windward leaf crosses the other side of the stand, with a
         # shallow diagonal opening for the chin. Separate the overlap in
         # depth so the lip never runs coplanar with the lining.
-        a=-.234+.513*u**1.72
-        a=a+(tau-2*a)*t+.301-.151*u
+        a=-.313+.57*u**1.57
+        a=a+(tau-2*a)*t+.186-.132*u
         x=sin(a);z=-cos(a)
         front,back=max(0,-z),max(0,z)
-        top=1.52-.012*back**5+.013*abs(x)-.062*front**2+.010*x+.007*sin(3*a-.61)
-        top+=.023*bell(t/.154)-.007*bell((t-1)/.13)
-        # Turn up the back of the storm collar to shelter the implant.
-        # Leave room under the jaw when she looks down into the wind.
-        top+=(.041+.0055*x)*(1.-front**1.47)+.006*back**3
-        low=1.406-.012*front+.004*sin(4*a)
+        # Drop the back between the shoulder blades so all three neck
+        # plates can move above a curved central notch in the collar.
+        top=1.545+.009*x-.097*front**1.7+.009*sin(3*a-.61)
+        top-=.051*back**8-.0064*abs(x)
+        top+=.014*bell(t/.155)-.006*bell((t-1)/.121)
+        low=1.411-.008*front+.006*sin(4*a)
         y=low+(top-low)*u
-        width=.119-.017*u+.031*u**3+.006*cos(2*a+.5)
-        width+=.006*bell((u-.745)/.173)*back
-        depth=.119-.017*u+.016*u**3+.012*front+.016*bell(t/.1)
-        roll=0
-        for h,severity,slope in [(.22,.0104,.17),(.51,.0085,.23),(.748,.0063,-.09)]:
-            roll+=severity*pleat(u-h+slope*sin(2*a+u)+.038*cos(5*a),.104)
-        roll+=.0027*sin(7*a-4*u)+.0015*sin(13*a+u)
+        width=.123-.014*u+.026*u**3+.005*cos(2*a+.5)
+        width+=.0075*bell((u-.745)/.173)*back
+        depth=.119-.017*u+.014*u**3+.013*front+.011*bell(t/.13)
+        # One seam folds away from the jaw. Pull the back corners out
+        # into small dog-ears rather than stacking horizontal rings.
+        slack=.49+.51*(1.-front)
+        roll=.0123*pleat(u-.346+.162*sin(2*a+u)+.038*cos(5*a),.152)
+        roll+=.0079*pleat(u-.798-.176*cos(2*a+u+.241),.11)*abs(x)
+        roll+=.0023*sin(7*a-4*u)+.0019*sin(13*a+u)
         roll+=.0068*pleat(u-.643+.211*cos(2*a-1.42),.078)*bell((t-.28)/.134)
-        lip=.0035*bell((u-.97)/.043)
-        return V((x*(width+roll+lip-inside),y,-.026+z*(depth+roll+lip-inside)))
+        roll*=slack
+        lip=.0024*bell((u-.97)/.045)
+        tip=V((x*(width+roll+lip-inside),y,-.026+z*(depth+roll+lip-inside)))
+        hit,axis=seam[round(t*(n-1))]
+        stem=hit+axis*(.0034-inside)
+        fade=min(1.,u/.652)
+        fade=fade*fade*(3.-2.*fade)
+        tip.x=stem.x+(tip.x-stem.x)*fade
+        tip.z=stem.z+(tip.z-stem.z)*fade
+        tip.y=stem.y+(top-stem.y)*u
+        return tip
     outer=[[site(i/(n-1),j/31)for i in range(n)] for j in range(32)]
     # Match each lining ring to the outside. Long chords would cross
     # through the depressed folds near the back of the stand.
@@ -186,6 +221,9 @@ def collar():
     inner=[[site(i/(n-1),u,d)for i in range(n)]for u,d in roll]
     panel(CLOTH,outer+inner[:2])
     panel(LINING,inner[1:])
+    panel(BIND,[inner[-1],outer[0]])
+    mark(BIND,outer[0],.00165)
+    stitches(outer[2],.006,(0,.00135,0),.00048)
     for i in (0,n-1):
         panel(BIND,[[r[i],site(i/(n-1),j/31,.008)] for j,r in enumerate(outer)])
         mark(WORN,[r[i]for r in outer],.00237)
@@ -293,9 +331,9 @@ def coat():
 
 arm_profile=[
     (.891,.288,-.056,.043,.042),(.929,.282,-.047,.042,.042),
-    (.966,.281,-.027,.046,.049),(1.041,.275,.008,.052,.056),
-    (1.086,.27,.018,.055,.059),(1.123,.262,.022,.050,.053),
-    (1.17,.251,.017,.051,.053),(1.258,.229,-.002,.060,.069),
+    (.966,.281,-.027,.049,.052),(1.041,.275,.008,.057,.061),
+    (1.086,.27,.018,.061,.064),(1.123,.262,.022,.059,.059),
+    (1.17,.251,.017,.058,.062),(1.258,.229,-.002,.061,.067),
     (1.332,.214,-.009,.064,.078),(1.38,.205,-.013,.064,.081),
     (1.406,.197,-.014,.061,.077),(1.426,.183,-.012,.051,.062),
     (1.445,.166,-.016,.035,.042),(1.452,.151,-.017,.007,.011)]
@@ -357,7 +395,7 @@ def sleeve(s):
         x,z,w,d=loft(arm_profile,y)
         sa,ca=sin(a),cos(a)
         elbow=bell((y-1.122)/.084)
-        delta=.0016*sin(7*a+31*y+s)+.0011*sin(13*a-24*y)
+        delta=.00122*sin(7*a+31*y+s)+.00084*sin(13*a-24*y)
         # The large outer tube hangs across the elbow. Shorter, steeper
         # pinches meet it on the inside. No two folds circle the entire limb.
         for h,slope,depth,width,phase in [
@@ -373,7 +411,7 @@ def sleeve(s):
             # The fabric bunches at the bend and opens out into a smooth
             # field below the shoulder. Terminate ridges at tension seams.
             weight=(.5+.5*cos(u+.524*phase))**1.32
-            delta+=depth*(.135+.88*weight)*(.9*pleat(line,width)
+            delta+=depth*(.071+.74*weight)*(.85*pleat(line,width*.884)
                 +.136*pleat(line+.016+.005*sin(4*u),width*.52))
         delta+=bell((y-1.19)/.104)*(.009*pleat(.056*cos(a+.35)+y-1.182,.019)
             +.0056*pleat(y-1.161+.077*sin(a-1.29),.014))*(.5+.5*sin(a))
@@ -381,51 +419,57 @@ def sleeve(s):
         # Fine pulls at the inset seam and long compression folds at the cuff.
         delta+=.0028*bell((y-1.051)/.107)*sin(6*a-13*y+s)*cos(4*a+21*y)
         delta+=.0024*bell((y-1.34)/.084)*pleat(y-1.334-.039*cos(3*a+s),.007)
-        delta+=elbow*(.0041*cos(5*a+y*21)+.0022*sin(8*a-y*19))
+        delta+=elbow*(.0031*cos(5*a+y*21)+.00183*sin(8*a-y*19))
         delta+=bell((y-1.332)*11.)*.0067*pleat((a-1.71)+3.89*(y-1.316),.162)
-        delta+=bell((y-1.351)*13.)*.0042*cos(a*9+21*y)
+        delta+=bell((y-1.351)*13.)*.0026*cos(a*9+21*y)
         # Rain cloth draws taut across the outside of the elbow and stacks
         # in alternating diagonal folds along the inside of the arm.
         pull=sin(a+.28*s)
         delta+=bell((y-1.127)/.105)*(
             .0093*pleat(y-1.128+.038*cos(a-.94*s)+.0036*sin(a*3),.0096)
             -.0057*pleat(y-1.084-.069*pull,.0084))*(.6+.37*ca)
-        delta+=.0082*pleat(y-1.268+.052*sin(a+.73*s),.014)*bell((y-1.24)/.071)
+        delta+=.0054*pleat(y-1.268+.052*sin(a+.73*s),.013)*bell((y-1.24)/.071)
         delta+=.0048*pleat(y-1.375-.029*cos(2*a-.82*s),.011)*bell(1.53*sin(.5*(a-1.52)))
         yoke=bell((y-1.383)/.045)*bell(1.46*sin(.5*(a-2.07)))
         delta+=yoke*(.0079*pleat(y-1.384+.024*cos(a-.58*s)+.0031*sin(3*a),.012)
                      +.0041*pleat(y-1.411+.019*cos(a+.29*s),.0076))
-        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.95-.073*elbow)
+        # Two compressed ridges meet along the inside seam of the
+        # elbow and fan open over the outside, beneath the patch.
+        cinch=.57+.43*cos(a-.48)
+        delta+=cinch*(.0107*pleat(y-1.117+.038*sin(a+.41*s),.012)
+                     +.0074*pleat(y-1.083-.042*sin(a-.127*s),.0093))
+        delta+=.0091*pleat(y-1.03+.033*cos(a-.53*s),.0137)*(.57+.43*sin(a))
+        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.92+.063*elbow)
         d*=1-.094*bell((y-1.30)/.146)-.065*bell((y-1.011)/.106)
         w*=1-.057*bell((y-1.035)/.125)
         return V((s*(x+sa*(w+delta+lift)),y,z-ca*(d+delta+lift)))
-    rows=[loop(arm,.891+.561*j/134,68) for j in range(135)]
+    rows=[loop(arm,.891+.561*j/168,72) for j in range(169)]
     panel(CLOTH,rows,True,s<0)
     # A fitted elbow patch, the inside seam and the eased armhole.
     elbow=[]
     for j in range(29):
         u=j/28
         elbow.append([arm(1.994+2.09*k/21,1.034+.155*u+.013*cos(k*pi/10.5),.0027)for k in range(22)])
-    panel((40,'865239'),elbow)
+    panel((40,'865239'),elbow,flip=s<0)
     for line in (elbow[0],elbow[-1],[r[0]for r in elbow],[r[-1]for r in elbow]):
         mark(BIND,line,.00143,(0,0,.0015))
     for a in (1.43,4.63):
         path=[arm(a-.39*sin(t*pi/78),.919+.482*t/78,.0003)for t in range(79)]
         mark(BIND,path,.00173,(s*.0019*sin(a),0,.0006))
     for d in (0,.0043):
-        seam=[arm(.15+(pi-.18)*i/50,1.341+.055*sin(pi*i/50)+d,.0017)for i in range(51)]
-        mark(WORN if d else BIND,seam,.0015,(s*.0014,0,0))
+        seam=[arm(.15+(pi-.18)*i/50,1.354+.033*sin(pi*i/50)+d,.0017)for i in range(51)]
+        mark(WORN if d else BIND,seam,.0011,(s*.0014,0,0))
     cuff=[]
     for k in range(9):
         cuff.append([arm(a*tau/56,.892+.032*k/8+.004*cos(a*tau/56),.0043)for a in range(56)])
-    panel((40,'84543c'),cuff,True)
+    panel((40,'84543c'),cuff,True,s<0)
     for line in (cuff[0],cuff[1],cuff[7]):
         mark(BIND,closed(line),.00165,(0,.0016,.0008))
     p=cuff[4][13]
     tube(TRIM,p,p+V((s*.0029,0,0)),.0051,12)
 
 
-def straps():
+def coat_shell():
     from mathutils.bvhtree import BVHTree
     verts=[];faces=[]
     for (name,mat),(vs,fs,_) in groups.items():
@@ -433,7 +477,10 @@ def straps():
         offset=len(verts)
         verts.extend(V((x,z,-y))for x,y,z in vs)
         faces.extend(tuple(i+offset for i in f)for f in fs)
-    tree=BVHTree.FromPolygons(verts,faces)
+    return BVHTree.FromPolygons(verts,faces)
+
+
+def straps(tree):
     # Each flat strap has a thickened edge, a central strip of worn grain,
     # bar-tacked keepers and two adjusters. Tension bridges shallow buckles.
     for s in (-1,1):
@@ -483,6 +530,30 @@ def straps():
                     moved.append((p,p.lerp(along,.53).lerp(across,.21)))
             for point,value in moved:
                 point[:]=value
+        # The upper storm vent stands proud of the shoulder. Project the
+        # two bends out past its top edge after smoothing, then draw the
+        # webbing taut across those supports. Re-use the same corrected
+        # rows for the stitches and slide hardware.
+        seats=whole[55:-55]
+        supports=[]
+        for row in seats:
+            profile=[]
+            for p in row:
+                centre=V((p.x,1.3,-.012))
+                direction=(p-centre).normalized()
+                hit=tree.ray_cast(centre+direction*.32,-direction,.32)[0]
+                radial=(p-centre).length
+                minimum=(hit-centre).length+.0049 if hit else radial
+                profile.append([centre,direction,max(radial,minimum)])
+            supports.append(profile)
+        for _ in range(22):
+            for j in range(1,len(supports)-1):
+                for i,k in enumerate(supports[j]):
+                    span=(supports[j-1][i][2]+supports[j+1][i][2])*.5
+                    k[2]+=max(0.,span-k[2])*.71
+        for row,profile in zip(seats,supports):
+            for p,(centre,direction,r) in zip(row,profile):
+                p[:]=centre+direction*r
         panel(HIDE,whole)
         for col in (0,8):
             mark(CORD,[r[col]for r in whole],.00146)
@@ -492,7 +563,7 @@ def straps():
             out=V((0,0,.00126*side))
             for col in (1,7):
                 stitches([r[col]for r in rows],.0059,out,.00047,EDGE)
-            for i in ((20,58) if side<0 else (22,71)):
+            for i in ((15,55) if side<0 else (17,)):
                 adjuster(rows,i,side)
 
 

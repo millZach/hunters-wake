@@ -114,7 +114,7 @@ def contour(v):
     upper=falloff(.0067,1.5756,.0098,.00311)
     lower=falloff(.005,1.565,.013,.00348)
     column=falloff(.0051,1.5814,.00197,.0061)
-    z+=.00245*mid-.00217*upper-.00262*lower-.00081*column
+    z+=.00212*mid-.00162*upper-.0022*lower-.00081*column
     z+=.00131*falloff(.021,1.569,.0062,.0068)+.00135*falloff(.0,1.5795,.003,.004)
     y+=.00069*upper-.00124*lower-.00042*mouth
     # A high malar plane and the hollow running back below it. Bring
@@ -122,16 +122,25 @@ def contour(v):
     cheekbone=falloff(.044,1.608,.013,.0101)
     buccal=falloff(.041,1.578,.013,.015)
     gonion=falloff(.044,1.554,.017,.019)
-    z+=.00281*buccal-.0028*cheekbone-.00396*chin+.00181*falloff(.004,1.5525,.018,.004)
-    x*=1.+.054*gonion-.021*buccal+.011*cheekbone
+    z+=.00177*buccal-.00136*cheekbone-.00396*chin+.00181*falloff(.004,1.5525,.018,.004)
+    x*=1.+.025*gonion-.013*buccal+.006*cheekbone
     y-=.00246*gonion+.00101*chin
     # Break the curve at the nostril sill. The outer wing turns back
     # into a small recess above the lip.
     alar=falloff(.014,1.597,.0046,.0052)
     nare=falloff(.0094,1.5937,.0047,.00258)
-    z+=.00237*nare+.00156*tip-.00143*alar
+    z+=.00207*nare+.00016*tip-.00076*alar
     y+=.00123*nare-.00064*tip+.00077*alar
-    x*=1.-.051*alar-.024*tip
+    x*=1.-.058*alar-.045*tip
+    # Sweep the brow into the temple and round the plane below each eye.
+    # Leave space for the lid to roll over the ball as it closes.
+    z+=.00236*falloff(.014,1.649,.03,.013)-.00192*falloff(.032,1.624,.019,.006)
+    z-=.00167*falloff(.009,1.624,.009,.014)
+    x*=1.-.041*falloff(.032,1.541,.029,.023)-.035*falloff(.019,1.599,.013,.012)
+    y+=.00087*falloff(.049,1.559,.012,.018)
+    # Preserve a trace of left-right asymmetry in the corners and nose.
+    y+=math.tanh(x/.012)*(.00046*mouth+.00054*wing)
+    x+=.00052*tip+.00038*mouth
     return (x,y,z)
 
 

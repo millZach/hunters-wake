@@ -7,7 +7,7 @@ from casque import casque
 from gular import trunk, lamellae
 from anatomy import face, glove
 from footwear import overtrousers, prosthesis, shoe
-from tailoring import coat, sleeve, straps, belt, collar, roll
+from tailoring import coat, coat_shell, sleeve, straps, belt, collar, roll
 
 
 def contour(mat, rings, count=16, side=1, crease=0):
@@ -30,8 +30,9 @@ def contour(mat, rings, count=16, side=1, crease=0):
 def kestrel():
     set_group('CYB_body')
     coat()
-    straps()
-    collar()
+    shell=coat_shell()
+    straps(shell)
+    collar(shell)
     belt()
     roll()
     set_group('CYB_head')

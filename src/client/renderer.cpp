@@ -112,7 +112,7 @@ vec4 kestrelExpression(const View& v,const World& world,const FrameData& f) {
         const auto head=model*f.bones[4];
         const auto eyes=vec3(head*vec4(0,1.634f,-.146f,1));
         auto local=glm::transpose(glm::mat3(head))*glm::normalize(v.eye-eyes);
-        return {std::clamp(local.x,-.465f,.465f),std::clamp(local.y,-.16f,.16f),.23f,-.47f};
+        return {std::clamp(local.x,-.64f,.64f),std::clamp(local.y,-.23f,.23f),.19f,-.35f};
     }
     if(!v.body||!v.showRemote)return {0,0,0,-aim};
     const auto& k=m.players[i];
