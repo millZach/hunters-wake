@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Throwaway prototype. Compare three post-hunt layouts on the same game capture via ?variant=A, B or C. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hunters Wake · After the hunt</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#07171c url("prototype-hunt.png") center /cover fixed no-repeat;color:#f5f6ef;font:500 clamp(14px,1.75vw,21px) "Segoe UI",sans-serif;overflow:hidden}
+main{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;letter-spacing:.01em;animation:arrival .29s ease both;text-shadow:0 2px 4px #031216ad}
+@keyframes arrival{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+h1,h2,p{margin:0}h1{font-size:2.45em;font-weight:600;letter-spacing:-.025em;line-height:1.14;margin:.22em 0 .3em}
+p{line-height:1.6}small{letter-spacing:.19em;font-size:.76em;text-transform:uppercase;font-weight:600}
+small,.key{color:#ffce8b}.key{display:flex;align-items:center;gap:1em;font-size:.87em;margin-top:1.46em}.key b{border:1px solid #ffc785a8;border-radius:.27em;letter-spacing:.07em;font-size:.84em;padding:.32em .7em}
+.A{padding:0 6vw max(91px,13vh);justify-content:flex-end;align-items:flex-start;background:linear-gradient(0deg,#041619fa,#051619bf 25%,transparent 74%)}
+.A small{display:flex;align-items:center;gap:.9em}.A small:before{content:"";background:currentColor;height:2px;width:2.4em}
+.B{background:#04161bbb;text-align:center;align-items:center;padding:3vw}
+.B strong{font-size:4em;font-weight:350;letter-spacing:.18em;padding-left:.18em;line-height:1.17}
+.B h1{font-size:1.33em;margin:.6em 0}.B .key{margin:2em auto 0;padding-top:1.3em;border-top:1px solid #eee4;justify-content:center}
+.C{background:linear-gradient(90deg,#04171afa,#04171aed 35%,transparent 75%);padding:0 5vw}
+.C h1{font-size:1.84em}.C section{width:min(21em,90vw)}
+.C p{padding:.69em 0;border-bottom:1px solid #dff3ea2e;font-size:.9em}.C p b{color:#a2f2ec;width:5.5em;display:inline-block;font-weight:500}.C small{display:block;margin-bottom:.75em}
+nav{position:fixed;bottom:17px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;border:1px solid #adbdc6;color:#1b2634;background:#f5f7fc;border-radius:28px;box-shadow:0 4px 22px #02070ceb;padding:6px 10px;font:600 13px "Segoe UI",sans-serif;white-space:nowrap}button{border:0;border-radius:30px;background:#e0e5ec;color:inherit;padding:6px 10px;cursor:pointer}button:hover{background:#c2cee1}nav strong{min-width:118px;text-align:center}
+@media(max-width:470px){nav span{display:none}.C{background:#001317ce}.A{padding-bottom:22vh}h1{font-size:2.15em}}
+@media(prefers-reduced-motion:reduce){main{animation:none}}
+</style>
+<main id="outcome"></main>
+<nav><span>Prototype</span><button id="prev" aria-label="Previous">←</button><strong id="label"></strong><button id="next" aria-label="Next">→</button><button id="again">Replay</button></nav>
+<script>
+const names=['A  ·  Afterglow','B  ·  Score','C  ·  Recap']
+const key='<div class="key"><b>ENTER</b> Swap roles and play again</div>'
+function VariantA(){return '<small>Round 01  &nbsp; / &nbsp;  Mantle</small><h1>You won the hunt</h1><p>Contact  &nbsp; · &nbsp;  1m 07s  &nbsp; · &nbsp;  You lead 1 – 0</p>'+key}
+function VariantB(){return '<small>Tide Station  &nbsp; / &nbsp; Round 01</small><h1>You won the hunt</h1><strong>1 – 0</strong><p>Mantle won by contact</p>'+key}
+function VariantC(){return '<section><small>Round 01  &nbsp; / &nbsp;  You lead 1 – 0</small><h1>You won as Mantle</h1><p><b>0m 38s</b>Kestrel used recall</p><p><b>0m 51s</b>You used recall</p><p><b>1m 07s</b>You made contact</p>'+key+'</section>'}
+let v=Math.max(0,['A','B','C'].indexOf(new URLSearchParams(location.search).get('variant'))),timer
+function draw(step=0,wait=0){
+ clearTimeout(timer)
+ v=(v+step+3)%3
+ const name='ABC'[v]
+ const url=new URL(location.href)
+ url.searchParams.set('variant',name)
+ try{history.replaceState(null,'',url)}catch{}
+ outcome.className=name
+ document.body.dataset.style=name
+ label.textContent=names[v]
+ outcome.innerHTML=[VariantA,VariantB,VariantC][v]()
+ outcome.style.display='none'
+ timer=setTimeout(()=>outcome.style.display='flex',wait)
+}
+prev.onclick=()=>draw(-1)
+next.onclick=()=>draw(1)
+again.onclick=()=>draw(0,750)
+document.addEventListener('keydown',e=>{
+ if(e.target.closest('input,textarea,[contenteditable]'))return
+ if(e.key==='ArrowLeft')draw(-1)
+ if(e.key==='ArrowRight')draw(1)
+})
+draw()
+</script></html>
