@@ -17,7 +17,8 @@ std::string encodeRecording(const World&, const Match& end, const std::vector<Fr
 class Session {
 public:
     explicit Session(const World&);
-    std::string execute(std::string_view line);
+    // Optionally write the actual two-seat inputs and state checks as JSON Lines.
+    std::string execute(std::string_view line, std::ostream* frozen=nullptr);
     void replay(std::istream& commands);
     // Optional observation after each authoritative step, used for offline audio.
     std::function<void(const Match&)> onTick;

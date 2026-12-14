@@ -162,6 +162,41 @@ def sim(args):
             stream.close()
 
 
+def freeze(args):
+    """Replace live decisions with verified two-seat input blocks."""
+    if args.output.suffix.lower() != ".jsonl" or args.output.exists():
+        raise ValueError("--output must be a new .jsonl file")
+    engine = agent_path()
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as replay:
+        result = subprocess.run([engine, "--freeze"], stdout=replay, encoding="utf-8",
+                                input=args.file.read_text(encoding="utf-8-sig"))
+        replay.seek(0)
+        if result.returncode:
+            detail = {}
+            for line in replay:
+                detail = json.loads(line)  # Native freeze stops on the first failure.
+            raise RuntimeError(f"{args.file.name} line {detail.get('line', '?')} / "
+                               f"{detail.get('error', 'Cannot freeze this replay. Rebuild the agent.')}")
+        ticks = checks = 0
+        with Session(executable=engine) as sim:
+            for line in replay:
+                reply = sim.send(line.rstrip("\r\n"))
+                if not reply["ok"]:
+                    raise RuntimeError(f"Frozen replay failed verification / {reply['error']}")
+                if reply["op"] == "frames":
+                    ticks += len(json.loads(line)["inputs"])
+                checks += reply["op"] == "expect"
+        if not ticks or not checks:
+            raise ValueError("No inputs recorded. The scenario must advance at least one tick.")
+        replay.seek(0)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("x", encoding="utf-8", newline="\n") as output:
+            shutil.copyfileobj(replay, output)
+    state = reply["state"]
+    emit(ok=True, output=str(args.output), map_id=reply["map_id"], inputs=ticks,
+         checks=checks, tick=state["tick"], phase=state["phase"], digest=state["digest"])
+
+
 def require_game():
     if os.name != "nt" or not GAME.is_file() or missing_render_data(BIN / "data"):
         raise FileNotFoundError("Build the desktop client on Windows with uw.cmd build.")
@@ -530,6 +565,9 @@ def cli():
     mode.add_argument("--describe", action="store_true", help="Print commands, units and input fields.")
     mode.add_argument("--level", action="store_true", help="Print map geometry and spawns.")
     p.add_argument("--record", type=Path, help="Save successful inputs and resulting digest checks to a new file.")
+    p = command("freeze", freeze, "Save and verify exact inputs so changes to practice AI cannot alter a replay.")
+    p.add_argument("--file", type=Path, required=True, help="Existing scenario or recording.")
+    p.add_argument("--output", type=Path, required=True, help="New .jsonl replay.")
     p = command("listen", listen, "Export stereo game audio from a replay without opening a window.")
     p.add_argument("--replay", type=Path, required=True)
     p.add_argument("--seat", type=int, choices=(0,1), default=0)

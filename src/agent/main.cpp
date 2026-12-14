@@ -22,14 +22,17 @@ int main(int argc,char** argv) try {
     namespace fs=std::filesystem;
     fs::path map=fs::absolute(argv[0]).parent_path()/"data"/"station.utw",file;
     std::string query;
+    bool freeze=false;
     for(int i=1;i<argc;i++){
         std::string arg=argv[i];
         if(arg=="--map" && i+1<argc) map=argv[++i];
         else if(arg=="--file" && i+1<argc)file=argv[++i];
+        else if(arg=="--freeze")freeze=true;
         else if(arg=="--describe")query=R"({"op":"describe"})";
         else if(arg=="--level")query=R"({"op":"map"})";
         else if(arg=="--help" || arg=="-h"){
-            std::cout<<"undertow_agent [--map file.utw] [--file run.jsonl | --describe | --level]\n"
+            std::cout<<"undertow_agent [--map file.utw] [--file run.jsonl | --describe | --level] [--freeze]\n"
+                       "With --freeze, emit replay inputs and checks instead of responses.\n"
                        "Default: one request per line on stdin, one reply per line on stdout.\n"
                        "Start with {\"op\":\"describe\"}. Use --file to stop on the first error.\n";
             return 0;
@@ -38,7 +41,7 @@ int main(int argc,char** argv) try {
     const World world=readWorld(map);
     Session session(world);
     if(!query.empty()){
-        if(!file.empty())return fail("Use a single input mode");
+        if(!file.empty()||freeze)return fail("Use a single input mode");
         std::cout<<session.execute(query)<<'\n';return 0;
     }
     std::ifstream replay;
@@ -53,10 +56,13 @@ int main(int argc,char** argv) try {
         ++number;
         if(line.find_first_not_of(" \t\r")==line.npos)continue;
         ++commands;
-        try {std::cout<<session.execute(line)<<std::endl;}
+        try {
+            if(freeze)session.execute(line,&std::cout);
+            else std::cout<<session.execute(line)<<std::endl;
+        }
         catch(const std::exception& e){
             fail(e.what(),number,line);errors=true;
-            if(!file.empty())return 2;
+            if(!file.empty()||freeze)return 2;
         }
     }
     if(!commands||in.bad())return fail("No readable commands");

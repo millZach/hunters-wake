@@ -78,9 +78,10 @@ The portable agent build needs Python 3.10+ and a C++20 compiler. It runs the sa
 python tools/uw.py build --agent
 python tools/uw.py check
 python tools/uw.py sim --describe
+python tools/uw.py freeze --file scenarios/first-hunt.jsonl --output out/fixed-hunt.jsonl
 ```
 
-The [agent guide](AGENTS.md) covers the Python API, the `undertow/1` JSON Lines protocol, optional MCP tools and exact-tick replays. A session can drive either seat, inspect the map, verify state, record a bug and render it from both perspectives.
+The [agent guide](AGENTS.md) covers the Python API, the `undertow/1` JSON Lines protocol, optional MCP tools and exact-tick replays. A session can drive either seat, inspect the map, verify state, record a bug and render it from both perspectives. Use `freeze` to save the exact inputs before you change the practice AI.
 
 ```python
 from tools.undertow import Session

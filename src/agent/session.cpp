@@ -222,7 +222,7 @@ void Session::reset(std::uint32_t variation){
     state=newMatch(world);state.players[0].active=state.players[1].active=true;
     state.phase=Phase::Prepare;state.remaining=prepTicks;
 }
-std::string Session::execute(std::string_view line) {
+std::string Session::execute(std::string_view line,std::ostream* frozen) {
     if(line.size()>65536)throw std::invalid_argument("JSON command exceeds 64 KiB");
     auto j=Json::parse(line);
     const auto op=j.at("op").get<std::string>();
@@ -253,6 +253,7 @@ std::string Session::execute(std::string_view line) {
             controls(j.value("p0",Json::object()),state.players[0]),
             controls(j.value("p1",Json::object()),state.players[1])};
         auto m=state;
+        std::vector<FrameInputs> block;
         Json events=Json::array();
         for(int t=0;t<int(count) && !(until && m.phase==Phase::Result);t++){
             std::array<Input,2> commands;
@@ -283,6 +284,13 @@ std::string Session::execute(std::string_view line) {
             }
             const auto old=m;
             step(world,m,commands);
+            if(frozen) {
+                block.push_back(commands);
+                if(block.size()==tickRate) {
+                    *frozen<<encodeRecording(world,m,block,false);
+                    block.clear();
+                }
+            }
             if(old.round!=m.round)available=0;
             if(onTick)onTick(m);
             // A successful tag clears both focus meters on recall. Report
@@ -353,6 +361,7 @@ std::string Session::execute(std::string_view line) {
                 events.push_back(event);
             }
         }
+        if(!block.empty())*frozen<<encodeRecording(world,m,block,false);
         state=m;out["events"]=events;
         for(int seat=0;seat<2;++seat)if(inputs[seat].automatic)
             out["pilots"][seat]={{"policy",tactics[unsigned(pilots[seat].policy())]},
@@ -398,6 +407,9 @@ std::string Session::execute(std::string_view line) {
         state.tick=origin.get<std::uint32_t>();
         for(int seat=0;seat<2;++seat)pilots[seat].reset(seed,plans[seat]);
         if(swap)std::swap(state.players[0].role,state.players[1].role);
+        // Replay starts from the same seats and clock, independent of policy,
+        // reaction delay, or the seed that originally generated the inputs.
+        if(frozen)*frozen<<Json{{"op","reset"},{"tick",state.tick},{"swapped",swap}}.dump()<<'\n';
     } else {
         checkFields(j,{"op","id"});
         if(op=="describe")out["capabilities"]=info();

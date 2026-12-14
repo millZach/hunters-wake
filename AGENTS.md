@@ -85,6 +85,13 @@ with Session() as match:
 .\uw.cmd capture --replay out/take.jsonl --seat 1 --hud --output out/north.png
 ```
 
+To keep a specific hunt stable when changing practice AI, freeze it **before** editing the pilot. This saves the exact inputs from both seats, including delayed view ticks. It checks the result in a fresh session and requires a new output path. A different map or changed movement rules can still invalidate the take.
+
+```sh
+python tools/uw.py freeze --file scenarios/first-hunt.jsonl --output out/first-take.jsonl
+python tools/uw.py check --file out/first-take.jsonl
+```
+
 For a bad transition, shorten a replay to the last good command, reduce the next step's tick count and discard expectations that refer to later ticks. Capture both seats at the same tick. Capture runs the real Vulkan renderer without a window. The camera uses the simulated pose without network smoothing. The deterministic state is the regression signal. Pixels can vary with the driver.
 
 ## Inspect without a desktop

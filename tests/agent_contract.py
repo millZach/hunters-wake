@@ -77,6 +77,36 @@ def check():
     print("Agent contract passed / input recovery, isolated pilots, replay, first result and failure location")
 
 
+def frozen():
+    with tempfile.TemporaryDirectory() as folder:
+        source, dest = (Path(folder)/name for name in ("live.jsonl", "fixed take.jsonl"))
+        command = [sys.executable, str(Path(__file__).resolve().parents[1]/"tools"/"uw.py"),
+                   "freeze", "--file", str(source), "--output", str(dest)]
+        with Session(record=source) as s:
+            s.request("reset", tick=15, seed=42, delay_ticks=7, swapped=True)
+            s.step(125, p0={"bot": True}, p1={"bot": True})
+            s.reset(9)
+            expected = s.step(21, p0={"forward": 1}, p1={"bot": True})
+        report = json.loads(subprocess.check_output(command, text=True))
+        assert report["checks"] == 4 and report["inputs"] == 146
+        take = dest.read_text(encoding="utf-8")
+        assert '"bot"' not in take and '"seed"' not in take
+        with Session() as s:
+            for line in take.splitlines():
+                assert s.send(line)["ok"]
+            assert s.observe() == expected
+        assert subprocess.run(command, capture_output=True).returncode == 2
+        assert dest.read_text(encoding="utf-8") == take
+        dest.unlink()
+        for text in ('{"op":"step"}\n{"op":"expect","path":"/tick","equals":0}\n',
+                     '{"op":"describe"}\n'):
+            source.write_text(text, encoding="utf-8")
+            failure = subprocess.run(command, capture_output=True, text=True)
+            assert failure.returncode == 2 and not json.loads(failure.stdout)["ok"]
+            assert not dest.exists()
+    print("Frozen inputs passed / resets, swap, delayed observations, partial blocks and failure cleanup")
+
+
 def evidence():
     # A recall is a completed tag, never an escape on that tick. A pilot
     # plan may evolve, so assert relationships instead of pinning the victor.
@@ -112,4 +142,5 @@ def evidence():
 
 if __name__ == "__main__":
     check()
+    frozen()
     evidence()
