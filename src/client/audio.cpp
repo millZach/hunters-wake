@@ -2,6 +2,7 @@
 #include "telemetry.hpp"
 #include "undertow/session.hpp"
 #include <SDL3/SDL.h>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,7 +18,7 @@ namespace fs=std::filesystem;
 constexpr int rate=48000;
 constexpr float tau=6.28318531f;
 using Samples=std::vector<float>;
-enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,ClipCount=22};
+enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,ClipCount=28};
 Samples readClip(const fs::path& file,int channels) {
     // Only the shipped, canonical 16-bit PCM assets are accepted.
     std::ifstream f(file,std::ios::binary|std::ios::ate);
@@ -42,6 +43,7 @@ Samples readClip(const fs::path& file,int channels) {
 struct Voice {
     int clip{-1};
     float age{},speed{1},gainL{},gainR{},delayL{},delayR{},lpL{},lpR{},filterL{},filterR{};
+    float pinna{},notch{};
 };
 struct Tone {float hz{},length{},t{},gain{},bend{},pan{};};
 struct Place {float pan{},gain{},rear{},height{};bool blocked{};};
@@ -58,13 +60,16 @@ bool sheltered(Vec3 p) {
 
 class Mixer {
     const World& world;
-    Samples rain;
+    Samples rain,shore;
     std::array<Samples,ClipCount> clips;
     std::array<Voice,36> voices{};
     std::array<Tone,20> notes{};
     std::array<std::array<float,2>,5189> delay{};
     std::array<float,2> walked{},rainLow{};
-    float roof{},gain{},track{},pitch{},pulseMix{},breath{};
+    float roof{},gain{},track{},pitch{},pulseMix{},breath{},surf{},gust{},wash{},wind{};
+    float exertion{},interval{},lockRhythm{};
+    std::array<float,2> surfLow{};
+    unsigned pant{},shoreIndex{},lastStrain{};
     std::uint32_t head{},index{},effect{},foot[2]{},sampleIndex{};
     Match last{};
     bool started{};
@@ -101,23 +106,45 @@ class Mixer {
         const float cut=p.blocked?.114f:std::clamp(.89f-.58f*p.rear+.18f*p.height,.22f,.98f);
         q.filterL=cut*(1-.62f*std::max(0.f,p.pan));
         q.filterR=cut*(1+.62f*std::min(0.f,p.pan));
+        // A short reflection off the outer ear shifts with elevation. Scale
+        // the tap in output samples so pitch variations keep their bearing.
+        q.pinna=.28f*std::min(1.f,2.3f*std::abs(p.height))*(p.blocked?.22f:1.f);
+        q.notch=std::lerp(5.87f,2.82f,std::clamp(.5f+1.5f*p.height,0.f,1.f))*speed;
     }
     void events(const View& v) {
         const auto& m=v.match;
         const auto& me=m.players[v.seat];
         if(!started || m.round!=last.round || m.tick<last.tick) {
             walked={};foot[0]=foot[1]=0;
+            lastStrain=0;exertion=interval=0;pant=0;
             last=m;started=v.connected;
             return;
         }
+        if(m.tick>last.tick && m.phase!=Phase::Result) {
+            // Only the owner hears breath between strides. Remaining still
+            // while recovering does not disclose a concealed player.
+            const float seconds=dt*float(std::min(10u,m.tick-last.tick));
+            const float speed=std::hypot(me.velocity.x,me.velocity.z);
+            const bool running=!me.crouched && (speed>(me.splashing?3.13f:4.81f) || me.vault);
+            exertion=std::clamp(exertion+seconds*(running?.238f:-.128f),0.f,1.f);
+            interval-=seconds;
+            if(exertion>.47f && interval<=0.f) {
+                const float pace=.957f+.033f*float((pant*5+1)%4);
+                const bool alien=me.role==Role::Alien;
+                play(alien?Gill:Exhale+(pant*2)%3,local,(.066f+.194f*exertion)*(alien?.93f:1.f),pace);
+                interval=(alien?2.91f:2.44f)-.82f*exertion+.117f*float((pant*3)%5);
+                ++pant;
+            }
+        }
         if(m.phase!=last.phase) {
             if(m.phase==Phase::Hunt) {
-                tone(103,2.1f,.154f,-1.2f);tone(156,1.93f,.104f,1);
-                tone(301,.78f,.054f);play(Grate+2,local,.15f,.67f);
+                tone(103,2.1f,.122f,-1.2f);tone(156,1.93f,.077f,1);
+                tone(301,.78f,.033f);play(Grate+2,local,.231f,.57f);
+                play(Grate+3,local,.14f,.342f);
             }
             if(m.phase==Phase::Result) {
-                tone(m.winner==v.seat?392.f:147.f,1.4f,.12f);
-                tone(m.winner==v.seat?587.f:111.f,1.91f,.072f);
+                tone(m.winner==v.seat?196.f:98.f,1.93f,.084f);
+                tone(m.winner==v.seat?294.f:73.f,2.38f,.057f);
             }
         }
         if(beaconActive(m)&&!beaconActive(last)){
@@ -131,19 +158,34 @@ class Mixer {
         if(beaconActive(m)&&m.control[v.seat]&&!last.control[v.seat])
             tone(541,.25f,.062f);
         if(m.phase==Phase::Prepare && m.remaining<=180 && (m.remaining+59)/60!=(last.remaining+59)/60)
-            tone(528,.21f,.095f);
+            {
+                play(Grate+4,local,.177f,1.187f);tone(264,.34f,.052f);
+            }
         if(!last.players[v.seat].carrying && me.carrying) {
-            tone(764,.23f,.072f,350);tone(1154,.31f,.041f,17);play(Servo+4,local,.23f,1.26f);
+            tone(647,.18f,.035f,326);play(Servo+4,local,.28f,1.26f);
         }
         for(int i=0;i<2;++i) if(m.phase==Phase::Prepare && m.players[i].ready&&!last.players[i].ready) {
             tone(i==v.seat?542.f:723.f,.18f,.071f,50);
         }
+        if((me.focus>0 && !last.players[v.seat].focus) ||
+           (m.players[1-v.seat].focus>0 && !last.players[1-v.seat].focus))lockRhythm=0;
         if(m.players[1-v.seat].focus>0 && last.players[1-v.seat].focus==0) {
-            tone(265,.23f,.079f,114);tone(530,.15f,.026f);
+            tone(265,.22f,.046f,114);play(Servo+2,local,.17f,.69f);
         }
         for(int i=0;i<2;i++) {
             const auto& p=m.players[i];const auto& was=last.players[i];
             const auto source=locate(v,i);
+            if(p.reachAge && !was.reachAge && (!lastStrain||m.tick-lastStrain>48)) {
+                lastStrain=m.tick;
+                play(Strain,source,.489f,.96f+.031f*float(m.tick%5));
+            }
+            if(m.phase!=last.phase && m.outcome==Outcome::Contact && i==m.winner) {
+                play(Boot+4,local,.53f,.507f);
+                play(Servo+2,local,.236f,.619f);
+                if(v.seat!=i)play(Exhale+2,local,.318f,1.26f);
+            }
+            if(p.focus>0 && !was.focus && i==v.seat)
+                play(Servo+4,local,.136f,1.48f);
             if(p.carrying&&!was.carrying) {
                 play(Servo+3,source,.39f,hasLure(p)?1.31f:.87f);
                 play(Grate,source,.18f,.83f);
@@ -165,16 +207,19 @@ class Mixer {
                 tone(98,.44f,.139f*source.gain,-60,source.pan);
             }
             if(veiled(p)&&!veiled(was)) {
-                tone(119,.94f,.13f*source.gain,94,source.pan);
-                tone(371,.66f,.059f*source.gain,-244,source.pan);
-                play(Splash,source,.16f,1.33f);
+                play(Resonate,source,.529f,1.02f);
+                tone(104,.94f,.048f*source.gain,32,source.pan);
+                play(Splash,source,.18f,1.33f);
             }
             if(p.recalled&&!was.recalled) {
-                tone(183,1.04f,.138f,202);tone(368,.91f,.064f,238);
-                play(Grate+4,local,.22f,.62f);
+                const auto departed=spatial(v,was.feet);
+                play(Boot+4,i==v.seat?local:departed,.483f,.56f);
+                play(p.role==Role::Alien?Gill:Exhale+2,source,.319f,1.23f);
+                tone(137,1.24f,.081f,146,source.pan);
+                play(Grate+4,source,.262f,.62f);
             }
-            if(was.escape && !p.escape)tone(605,.26f,.054f);
-            if(was.pulse && !p.pulse && i==v.seat)tone(412,.32f,.063f,62);
+            if(was.escape && !p.escape)tone(445,.23f,.041f);
+            if(was.pulse && !p.pulse && i==v.seat)play(Gill,local,.226f,1.31f);
             const float delta=std::hypot(p.feet.x-was.feet.x,p.feet.z-was.feet.z);
             if(!p.active||delta>.92f) {walked[i]=0;continue;}
             if(p.grounded)walked[i]+=delta;
@@ -182,9 +227,10 @@ class Mixer {
             const float speed=std::hypot(p.velocity.x,p.velocity.z);
             if(!p.grounded || (!landed && walked[i]<(p.crouched?.96f:1.48f)))continue;
             walked[i]=0;
-            const int variant=(foot[i]++*3+i*2)%5;
+            const unsigned count=foot[i]++;
+            const int variant=int((count*3+i*2+(count/5)*2)%5);
             const float weight=landed?1.46f:p.crouched?.19f:std::clamp(speed/5.7f,.57f,1.1f);
-            const float pitch=(p.role==Role::Alien?.79f:1.02f)+.016f*(variant-2);
+            const float pitch=(p.role==Role::Alien?.79f:1.02f)+.016f*(variant-2)+.006f*float(int(count%7)-3);
             if(p.feet.y<m.water) {
                 play(Water+variant,source,.49f*weight,pitch);
                 if(p.splashing || landed)play(Splash+(variant%2),source,.21f*weight,.88f+.04f*variant);
@@ -198,12 +244,14 @@ class Mixer {
         last=m;
     }
 public:
-    Mixer(const World& w,const fs::path& root):world(w),rain(readClip(root/"rain.wav",2)){
+    Mixer(const World& w,const fs::path& root):world(w),rain(readClip(root/"rain.wav",2)),shore(readClip(root/"shore.wav",2)){
         int id=0;
         for(auto prefix:{"boots","metal","water","servo","splash"}) {
-            for(int j=0;j<5 && id<ClipCount;j++)
+            for(int j=0;j<5 && id<Exhale;j++)
                 clips[id++]=readClip(root/(std::string(prefix)+std::to_string(j)+".wav"),1);
         }
+        for(auto name:{"exhale0","exhale1","exhale2","resonate","strain","gill"})
+            clips[id++]=readClip(root/(std::string(name)+".wav"),1);
     }
     void mix(const View& v,bool audible,std::span<float> output) {
         events(v);
@@ -212,26 +260,44 @@ public:
         const bool warning=other.focus>0;
         const float target=audible&&v.connected?1.47f*v.volume:0;
         const float covered=sheltered(me.feet)?1.f:0.f;
+        const float depth=std::clamp((v.match.water-me.feet.y+.05f)*1.25f,0.f,1.f);
+        const float apron=std::clamp((std::abs(me.feet.x-3.f)-8.f)*.107f,0.f,1.f);
+        const float exposure=std::clamp(.052f+depth*.096f+apron*.109f-.009f*me.feet.y,.012f,.245f);
+        const float windward=std::sin(v.yaw-.721f);
         for(size_t frame=0;frame+1<output.size();frame+=2) {
             gain+=.003f*(target-gain);
             roof+=.00028f*(covered-roof);
+            surf+=.00013f*(exposure-surf);
+            wind+=.00029f*(windward-wind);
             track+=.002f*(std::max(me.focus,other.focus)-track);
             pulseMix+=.0017f*((veiled(me)?1.f:0.f)-pulseMix);
-            const float hz=warning?388+209*track:195+304*track;
+            const float hz=warning?92+13*track:237+24*track;
             pitch+=tau*hz/rate;if(pitch>tau)pitch-=tau;
             breath+=tau*5.f/rate;if(breath>tau)breath-=tau;
-            const float toneShape=.73f*std::sin(pitch)+.17f*std::sin(2*pitch+.4f*std::sin(breath))
-                                 +.10f*std::sin(3*pitch+.16f);
-            const float tension=.094f*toneShape*std::sqrt(track)*(warning?(.7f+.3f*std::sin(breath)):1.f);
+            // The two players hear different signals. A tightening pattern
+            // communicates progress while keeping the pitch near one note.
+            lockRhythm+=(warning?2.02f+2.17f*track:3.86f+8.55f*track*track)/rate;
+            if(lockRhythm>=1)lockRhythm-=1;
+            const auto beat=[](float x) {
+                return x<=0?0.f:std::min(x*35.f,1.f)*std::exp(-9.4f*x);
+            };
+            const float timing=warning?beat(lockRhythm)+.58f*beat(lockRhythm-.33f):beat(lockRhythm);
+            const float toneShape=warning?.74f*std::sin(pitch)+.26f*std::sin(2*pitch+.14f):
+               .51f*std::sin(pitch)+.33f*std::sin(2*pitch+.45f*std::sin(breath))+.16f*std::sin(4*pitch);
+            const float tension=std::sqrt(track)*toneShape*(.027f+(warning?.182f:.133f)*timing);
             float stereo[2]{};
             for(auto& q:voices) {
                 if(q.clip<0)continue;
                 const auto& data=clips[q.clip];
                 float l=sample(data,q.age-q.delayL),r=sample(data,q.age-q.delayR);
+                if(q.pinna>.003f) {
+                    l=std::lerp(l,sample(data,q.age-q.delayL-q.notch),q.pinna);
+                    r=std::lerp(r,sample(data,q.age-q.delayR-q.notch),q.pinna);
+                }
                 q.lpL+=q.filterL*(l-q.lpL);q.lpR+=q.filterR*(r-q.lpR);
                 stereo[0]+=q.lpL*q.gainL;stereo[1]+=q.lpR*q.gainR;
                 q.age+=q.speed;
-                if(q.age>data.size()+32)q.clip=-1;
+                if(q.age>data.size()+43)q.clip=-1;
             }
             for(auto& n:notes) {
                 if(n.t>=n.length)continue;
@@ -240,32 +306,74 @@ public:
                 float tone=n.gain*env*std::sin(tau*t*(n.hz+n.bend*t));
                 stereo[0]+=tone*(1-.63f*n.pan);stereo[1]+=tone*(1+.63f*n.pan);
             }
+            gust+=tau*.059f/rate;if(gust>tau)gust-=tau;
+            wash+=tau*.151f/rate;if(wash>tau)wash-=tau;
+            const float shower=.262f+.032f*std::sin(gust)+.019f*std::sin(wash);
             for(int c=0;c<2;c++){
                 float wet=rain[sampleIndex+c];
                 rainLow[c]+=.12f*(wet-rainLow[c]);
-                const float ambience=std::lerp(wet,rainLow[c]*.67f,roof)*.495f;
+                const float wave=shore[shoreIndex+c];
+                surfLow[c]+=.083f*(wave-surfLow[c]);
+                const float coast=std::lerp(surfLow[c],wave,.29f+.34f*depth);
+                const float ambience=std::lerp(wet,rainLow[c]*.64f,roof)*shower*(1+(c?.081f:-.081f)*wind)
+                    +coast*surf*(1-.51f*roof)*(1+(c?.14f:-.14f)*wind);
                 // Cross-feed the delayed reflections. Exterior tails decay faster.
                 auto at=[&](int n)->float {return delay[(head+delay.size()-n)%delay.size()][1-c];};
                 const float echo=.6f*at(1919+241*c)+.45f*at(4561-151*c);
                 delay[head][c]=stereo[c]+echo*(.12f+.25f*roof);
                 const float signal=(stereo[c]+echo*(.065f+.26f*roof)+ambience+tension+
-                                   rainLow[c]*pulseMix*.92f)*gain;
+                                   rainLow[c]*pulseMix*.463f)*gain;
                 output[frame+c]=signal/(1+.36f*std::abs(signal));
             }
             head=(head+1)%delay.size();
             sampleIndex+=2;
             if(sampleIndex>=rain.size())sampleIndex=0;
+            shoreIndex+=2;if(shoreIndex>=shore.size())shoreIndex=0;
         }
     }
 };
-Sound::Sound(const World& w,const fs::path& data,bool enabled) {
+namespace {
+std::vector<SDL_AudioDeviceID> playbackDevices() {
+    int count=0;
+    auto* ids=SDL_GetAudioPlaybackDevices(&count);
+    if(!ids)throw std::runtime_error(SDL_GetError());
+    std::vector<SDL_AudioDeviceID> result(ids,ids+count);
+    SDL_free(ids);
+    return result;
+}
+}
+void printAudioDevices() {
+    if(!SDL_Init(SDL_INIT_AUDIO))throw std::runtime_error(SDL_GetError());
+    auto devices=nlohmann::json::array();
+    for(auto id:playbackDevices()) {
+        auto* name=SDL_GetAudioDeviceName(id);
+        devices.push_back({{"index",devices.size()},{"name",name?name:"Unknown output"}});
+    }
+    SDL_Quit();
+    std::cout<<nlohmann::json{{"ok",true},{"devices",devices}}.dump(-1,' ',true)<<'\n';
+}
+Sound::Sound(const World& w,const fs::path& data,bool enabled,int deviceIndex) {
     if(!enabled)return;
     mixer=std::make_unique<Mixer>(w,data/"audio");
     SDL_AudioSpec spec{SDL_AUDIO_F32,2,rate};
-    if(SDL_InitSubSystem(SDL_INIT_AUDIO))
-        stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,nullptr,nullptr);
-    if(stream) SDL_ResumeAudioStreamDevice(stream);
-    else std::cerr<<"No audio device, continuing silently. "<<SDL_GetError()<<'\n';
+    if(SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        SDL_AudioDeviceID output=SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+        if(deviceIndex>=0) {
+            const auto devices=playbackDevices();
+            if(std::size_t(deviceIndex)>=devices.size())
+                throw std::runtime_error("Unknown audio output. Check --audio-devices.");
+            output=devices[deviceIndex];
+        }
+        stream=SDL_OpenAudioDeviceStream(output,&spec,nullptr,nullptr);
+        if(stream&&!SDL_ResumeAudioStreamDevice(stream)) {
+            SDL_DestroyAudioStream(stream);
+            stream=nullptr;
+        }
+    }
+    if(!stream) {
+        if(deviceIndex>=0)throw std::runtime_error(std::string("Cannot open requested output. ")+SDL_GetError());
+        std::cerr<<"No audio device, continuing silently. "<<SDL_GetError()<<'\n';
+    }
 }
 Sound::~Sound() { if(stream)SDL_DestroyAudioStream(stream); }
 void Sound::update(const View& v,bool inFocus) {
@@ -292,10 +400,11 @@ void renderAudio(const World& w,const fs::path& data,const fs::path& replay,cons
     std::vector<int16_t> samples;
     std::size_t peak=0,clipped=0;
     sim.onTick=[&](const Match& m) {
-        if(m.tick<=firstTick)return;
         if(samples.size()>=2*rate*240)throw std::runtime_error("Choose up to 240 seconds of game audio");
         v.match=m;v.yaw=m.players[seat].yaw;
+        // Warm the filters, loop positions and active voices before cutting a clip.
         mixer.mix(v,true,tmp);
+        if(m.tick<=firstTick)return;
         for(float n:tmp) {
             const int value=int(std::lround(n*32767));
             peak=std::max(peak,std::size_t(std::abs(value)));

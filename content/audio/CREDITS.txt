@@ -33,3 +33,20 @@ splash0–1.wav
 Water Splash and sand footsteps by peludo
 https://opengameart.org/content/water-splash-and-sand-footsteps
 Trimmed and resampled splash layers.
+
+shore.wav
+Sea and river wave sounds by RandomMind
+https://opengameart.org/content/sea-and-river-wave-sounds
+A section of Vistula.mp3 was filtered and overlapped into a 27-second stereo loop.
+
+exhale0-2.wav, gill.wav
+Breathing Tired by mikeask
+https://opengameart.org/content/breathing-tired
+Selected breaths were separated, filtered and resampled. The slower layer in
+gill.wav blends with two sounds from the creature collection below.
+
+resonate.wav, strain.wav and gill.wav
+80 CC0 creature SFX by rubberduck
+https://opengameart.org/content/80-cc0-creature-sfx
+The sources were alien_01 through alien_04, grunt_01, monster_04 and monster_07.
+They were trimmed, filtered, pitched and layered to make Mantle's voice.

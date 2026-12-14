@@ -6,9 +6,10 @@
 struct SDL_AudioStream;
 namespace undertow {
 class Mixer;
+void printAudioDevices();
 class Sound {
 public:
-    Sound(const World&,const std::filesystem::path&,bool enabled);
+    Sound(const World&,const std::filesystem::path&,bool enabled,int deviceIndex=-1);
     ~Sound();
     Sound(const Sound&)=delete;
     Sound& operator=(const Sound&)=delete;

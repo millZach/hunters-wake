@@ -33,7 +33,8 @@ struct Options {
     fs::path capture,replay,listen,recording,gallery;
     std::vector<std::wstring> studies;
     std::vector<std::uint32_t> ticks;
-    int fromTick{},pad{-2};
+    int fromTick{},pad{-2},audioDevice{-1};
+    bool listDevices{};
     std::wstring shot,side,camera=L"first";
     int width=1440,height=810,fps=120,frames{},seat{};
     bool motion{},probe{},metrics{},temporal=true,vsync=true,hidden{},join{},hud{},silent{},pilot{},stats{},help{};
@@ -92,6 +93,8 @@ struct Options {
             else if(a==L"--no-vsync")vsync=false;
             else if(a==L"--no-taa")temporal=false;
             else if(a==L"--pad")pad=number(0,8)-1;
+            else if(a==L"--audio-devices")listDevices=true;
+            else if(a==L"--audio-device")audioDevice=number(0,65535);
             else if(a==L"--silent")silent=true;
             else if(a==L"--hidden")hidden=true;
             else if(a==L"--bot")pilot=true;
@@ -129,6 +132,8 @@ struct Options {
         if(probe && (!join || !frames || !shot.empty() || !replay.empty() || !capture.empty()))
             throw std::runtime_error("Use --probe with --join and --frames N, without a capture");
         if(!probe && frames>36000)throw std::runtime_error("Use at most 36000 rendered frames");
+        if(audioDevice>=0&&(silent||!shot.empty()||!replay.empty()||probe))
+            throw std::runtime_error("--audio-device requires live play with audio enabled");
         if(hidden&&!frames) throw std::runtime_error("Hidden runs require a frame limit");
         if(!recording.empty() && (join||!shot.empty()||!replay.empty()||
            recording.extension()!=L".jsonl"||fs::exists(recording)))
@@ -416,11 +421,13 @@ int run(const Options& opt) {
             "  --metrics  Print a local timing report. --probe --join --frames N runs without a GPU.\n"
             "  --width W --height H --fps N --no-vsync --no-taa --silent --hud --stats\n"
             "  --listen file.wav --replay input.jsonl [--seat 0|1] [--from-tick N]  Offline stereo mix\n"
+            "  --audio-devices  List playback devices. --audio-device N routes this player even in the background.\n"
             "  --pad N  controller number 1 to 8, 0 disables. Duel assigns the first pad to the right window.\n"
             "  --capture file.png --frames N --hidden --bot --side left|right\n"
             "H toggles senses. F1 shows controls. F3 toggles metrics. F11 toggles fullscreen.\n";
         return 0;
     }
+    if(opt.listDevices){printAudioDevices();return 0;}
     auto world=readWorld(opt.map);
     if(!opt.listen.empty()) {
         if(opt.replay.empty() || opt.listen.extension()!=L".wav")
@@ -462,7 +469,7 @@ int run(const Options& opt) {
     Telemetry metrics;
     Renderer renderer(win,opt.map.parent_path(),scene,world,opt.vsync,opt.metrics?&metrics:nullptr);
     scene={};
-    Sound audio(world,opt.map.parent_path(),!opt.silent&&!inspect&&!opt.hidden);
+    Sound audio(world,opt.map.parent_path(),!opt.silent&&!inspect&&(!opt.hidden||opt.audioDevice>=0),opt.audioDevice);
     PracticeServer server;
     PracticePilot pilot;
     std::unique_ptr<Play> game;
@@ -574,7 +581,15 @@ int run(const Options& opt) {
                 SDL_SetWindowTitle(win,caption.c_str());
             }
             if(view.failed && opt.hidden)throw std::runtime_error(view.status);
-            audio.update(view,focused);
+            // Count bounded tests from the first playable snapshot. The two outputs
+            // and graphics devices can take very different times to initialize.
+            if(opt.hidden && !frame && (!view.connected || (!opt.side.empty() && view.match.phase==Phase::Waiting))) {
+                if(Clock::now()-start>std::chrono::seconds(15))
+                    throw std::runtime_error("Timed out waiting for local players");
+                SDL_Delay(8);next=Clock::now();
+                continue;
+            }
+            audio.update(view,!opt.hidden&&(focused||opt.audioDevice>=0));
         }
         if(!opt.gallery.empty()){
             const auto& study=opt.studies[frame/4];
@@ -594,7 +609,7 @@ int run(const Options& opt) {
         } else {SDL_Delay(15);}
         if(opt.frames && Clock::now()-start>std::chrono::seconds(opt.frames/10+20))
             throw std::runtime_error("Capture exceeded its frame timeout");
-        const int cap=(!focused&&!opt.hidden&&!inspect&&!view.pad)?std::min(30,opt.fps):opt.fps;
+        const int cap=(!focused&&!opt.hidden&&!inspect&&!view.pad&&opt.audioDevice<0)?std::min(30,opt.fps):opt.fps;
         next+=std::chrono::nanoseconds(1000000000ll/cap);
         now=Clock::now();
         if(next>now) SDL_DelayPrecise(std::chrono::duration_cast<std::chrono::nanoseconds>(next-now).count());

@@ -33,6 +33,8 @@ Practice starts as Kestrel against a standard opponent. Change your role, choose
 
 `--duel` starts one dedicated server and two side-by-side clients on the same PC. Click the left window for keyboard and mouse. The right player uses the first connected controller, even while the left window has focus. Closing either window ends the session. Add `--bot` to watch both seats play.
 
+With one sound output, you hear the focused player. For two pairs of headphones, run `.\uw.cmd audio-devices`. Use the current output numbers in left then right order, for example `.\uw.cmd play --duel --audio-device 0 1`. Each player then hears their own mix even when their window is in the background. Practice takes one output number. The game leaves system audio settings alone.
+
 For a double-click launch, use **Play Solo.cmd** or **Play Duel.cmd**. After a build, `out/bin/HuntersWake.exe` also starts solo practice directly.
 
 The server listens only on loopback. For separate processes, run each command in its own terminal.

@@ -336,6 +336,20 @@ def bench(args):
     emit(ok=True, **measure(args))
 
 
+def playback_devices():
+    if os.name != "nt" or not GAME.is_file():
+        raise FileNotFoundError("Build the desktop client on Windows with uw.cmd build.")
+    result = subprocess.run([GAME, "--audio-devices"], capture_output=True, text=True,
+                            errors="replace", timeout=12)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Could not enumerate audio outputs")
+    return json.loads(result.stdout)["devices"]
+
+
+def audio_devices(args):
+    emit(ok=True, devices=playback_devices())
+
+
 def play(args):
     if args.hidden and not args.frames:
         raise ValueError("A hidden play session requires --frames N.")
@@ -344,6 +358,17 @@ def play(args):
         if status:
             return status
     require_game()
+    outputs = args.audio_device
+    if outputs is not None:
+        if len(outputs) != (2 if args.duel else 1) or len(set(outputs)) != len(outputs):
+            raise ValueError("Use one output for practice or two distinct outputs for --duel (left, right).")
+        available = {d["index"] for d in playback_devices()}
+        if not set(outputs) <= available:
+            raise ValueError("Unknown output. Run uw.cmd audio-devices for current indices.")
+
+    def route(index):
+        return ["--audio-device", str(outputs[index])] if outputs else []
+
     common = ["--port", str(args.port)]
     if args.impaired:
         common.append("--impaired")
@@ -361,7 +386,7 @@ def play(args):
         options += ["--hidden", "--width", "960", "--height", "540", "--fps", "30"]
     if not args.duel:
         solo = ["--role", args.role, "--difficulty", args.difficulty, "--seed", str(args.seed)]
-        return subprocess.run([GAME, "--practice", *common, *record, *solo, *options]).returncode
+        return subprocess.run([GAME, "--practice", *common, *record, *solo, *options, *route(0)]).returncode
     if args.role != "kestrel" or args.difficulty != "standard" or args.seed != 1:
         raise ValueError("--role, --difficulty and --seed select a solo practice opponent.")
     children = []
@@ -373,8 +398,8 @@ def play(args):
         if "Listening on 127.0.0.1:" not in ready:
             raise RuntimeError(ready.strip() or "Could not start the local server")
         print(ready.strip(), flush=True)
-        for side in ("left", "right"):
-            children.append(subprocess.Popen([GAME, "--join", "--side", side, *common, *options]))
+        for index, side in enumerate(("left", "right")):
+            children.append(subprocess.Popen([GAME, "--join", "--side", side, *common, *options, *route(index)]))
         while all(c.poll() is None for c in children) and host.poll() is None:
             time.sleep(.1)
         if args.frames:
@@ -502,12 +527,15 @@ def cli():
     p.add_argument("--output", type=Path, default=ROOT / "out/checks/frame.png")
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=720)
+    command("audio-devices", audio_devices, "List local playback outputs for separate headphones.")
     p = command("play", play, "Start solo practice. Use --duel for a server and two local clients.")
     p.add_argument("--record", type=Path, help="Record server commands and state checks to a new .jsonl replay.")
     p.add_argument("--role", choices=["kestrel", "mantle"], default="kestrel")
     p.add_argument("--difficulty", choices=["relaxed", "standard", "veteran"], default="standard")
     p.add_argument("--seed", type=int, default=1, help="Repeat a specific practice opponent.")
     p.add_argument("--duel", action="store_true", help="Closing either window ends the local session.")
+    p.add_argument("--audio-device", type=int, nargs="+", metavar="INDEX",
+                   help="Playback index from audio-devices. For --duel supply two distinct indices, left then right.")
     p.add_argument("--build", action="store_true", help="Build first, including the map and shaders.")
     p.add_argument("--frames", type=int, help="Exit after N frames per client.")
     p.add_argument("--hidden", action="store_true", help="Run a limited 960x540 check without taking desktop focus.")
