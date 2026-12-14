@@ -596,13 +596,16 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     else if(!warningSince)warningSince=m.tick;
     const auto warned=warningSince?m.tick-warningSince:0;
     const bool open=lineOfSight(w,m,eyes(p),chest);
-    const float sight=rookie?(alien?23.f:27.f):veteran?36.f:32.f;
+    // Give both hunters the same sight limit in relaxed practice.
+    // Kestrel picks up movement sooner on a rush than when watching a lane.
+    const float sight=rookie?23.f:veteran?36.f:32.f;
     const bool sees=range<sight && (std::abs(bearing)<(rookie?.91f:1.02f) || range<1.35f) &&
         open; // The shimmer is visible. It prevents a tag, not observation.
     const float speed=sim::math::hypot(other.velocity.x,other.velocity.z);
     const float audible=other.splashing?18.f:veiled(other)?14.f:quietWading(m,other)?2.25f:
         (!other.grounded||other.crouched||speed<1.f)?0.f:speed>4.5f?10.f:5.5f;
-    const unsigned reaction=(rookie?(alien?26u:18u):veteran?8u:(alien?13u:11u))+(key>>10)%(rookie?16u:veteran?9u:13u)
+    const unsigned relaxedReaction=alien?26u:rushing?19u:24u;
+    const unsigned reaction=(rookie?relaxedReaction:veteran?8u:(alien?13u:11u))+(key>>10)%(rookie?16u:veteran?9u:13u)
         +(sees && other.crouched && range>7.f ? unsigned(std::min(29.f,.82f*range)):0u);
     if(sees){
         if(!saw)perceived=m.tick;
