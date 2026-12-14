@@ -1,0 +1,105 @@
+"""Bind the two hunters in Blender. Joint order is also used by the runtime."""
+import bpy
+from geometry import blender
+
+def skeleton(alien):
+    joints=[
+        ('pelvis',-1,(0,.866,.062 if alien else .008)),
+        ('spine',0,(0,1.061,.041 if alien else .014)),
+        ('chest',1,(0,1.26,-.009)),
+        ('neck',2,(0,1.436,-.035)),
+        ('head',3,(0,1.545,-.092 if alien else -.045)),
+    ]
+    for side in (-1,1):
+        first=len(joints)
+        suffix='.R' if side<0 else '.L'
+        joints.extend([
+            ('clavicle'+suffix,2,(side*.082,1.397,0)),
+            ('upper_arm'+suffix,first,(side*(.245 if alien else .21),1.375,-.008)),
+            ('forearm'+suffix,first+1,(side*(.325 if alien else .263),1.076 if alien else 1.13,.033)),
+            ('hand'+suffix,first+2,(side*(.364 if alien else .282),.731 if alien else .887,-.117 if alien else -.136))
+        ])
+    for side in (-1,1):
+        first=len(joints)
+        suffix='.R' if side<0 else '.L'
+        joints.extend([
+            ('thigh'+suffix,0,(side*.112,.873,.08 if alien else .009)),
+            ('lower_leg'+suffix,first,(side*(.195 if alien else .129),.555 if alien else .478,-.103 if alien else -.042)),
+            ('ankle'+suffix,first+1,(side*(.179 if alien else .143),.296 if alien else .118,.166 if alien else .024)),
+            ('foot'+suffix,first+2,(side*(.182 if alien else .144),.085 if alien else .055,-.027 if alien else -.098))
+        ])
+    if not alien:
+        joints=[(name,parent,(x*.872,y,z)) if i>=5 else (name,parent,(x,y,z))
+                for i,(name,parent,(x,y,z)) in enumerate(joints)]
+    return joints
+
+
+def transition(y,center,width,upper,lower):
+    t=max(0.,min(1.,.5+.5*(y-center)/width))
+    t=t*t*(3-2*t)
+    return [(upper,t),(lower,1-t)]
+
+
+def weights(tag,p,alien):
+    x,y,z=p.x,p.z,-p.y
+    left=x>0
+    if tag=='head':
+        return transition(y,1.526,.038,4,3)
+    if tag=='cape':
+        return transition(y,1.49,.17,4,2)
+    if tag=='arm':
+        i=9 if left else 5
+        if y>1.34:return transition(y,1.415,.061,i,i+1)
+        if y>(.86 if alien else 1.006):
+            return transition(y,1.076 if alien else 1.13,.073,i+1,i+2)
+        return transition(y,.731 if alien else .887,.036,i+2,i+3)
+    if tag=='leg':
+        i=17 if left else 13
+        if y>.763:return transition(y,.866,.096,0,i)
+        if y>(.405 if alien else .275):
+            return transition(y,.555 if alien else .478,.078,i,i+1)
+        if not alien or y>.166:
+            return transition(y,.296 if alien else .118,.043,i+1,i+2)
+        return transition(y,.102,.036,i+2,i+3)
+    if tag=='belt':return [(0,1)]
+    if y>1.42:return transition(y,1.513,.072,3,2)
+    if y>1.15:return transition(y,1.246,.132,2,1)
+    return transition(y,1.072,.125,1,0)
+
+
+def bind(code):
+    alien=code=='ALI'
+    joints=skeleton(alien)
+    skeleton_data=bpy.data.armatures.new(code+' skeleton')
+    rig=bpy.data.objects.new(code+' skeleton',skeleton_data)
+    bpy.context.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active=rig
+    rig.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bones=[]
+    for i,(name,parent,pivot) in enumerate(joints):
+        bone=skeleton_data.edit_bones.new(f'UT{i:02}_{name}_{code}')
+        bone.head=blender(pivot)
+        nxt=next((j[2] for j in joints if j[1]==i),None)
+        if nxt is None:
+            x,y,z=pivot
+            nxt=(x,y+.13,z) if i==4 else (x,y-.105,z-.06) if i in (8,12) else (x,.038,-.215)
+        bone.tail=blender(nxt)
+        if parent>=0:bone.parent=bones[parent]
+        bones.append(bone)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    rig.select_set(False)
+    for ob in list(bpy.context.scene.objects):
+        if ob.type!='MESH' or not ob.name.startswith(code+'_'):continue
+        tag=ob.name.split('_')[1]
+        ob.parent=rig
+        modifier=ob.modifiers.new('Hunter skin','ARMATURE')
+        modifier.object=rig
+        groups=[ob.vertex_groups.new(name=f'UT{i:02}_{name}_{code}') for i,(name,_,_) in enumerate(joints)]
+        batches={}
+        for v in ob.data.vertices:
+            for index,weight in weights(tag,v.co,alien):
+                if weight>.0005:
+                    batches.setdefault((index,round(weight,4)),[]).append(v.index)
+        for (index,weight),indices in batches.items():
+            groups[index].add(indices,weight,'REPLACE')

@@ -11,6 +11,8 @@ bool lineOfSight(const World& w, const Match& m, Vec3 from, Vec3 to) {
     const auto origin = jolt(from);
     const JPH::RayInvDirection ray(jolt(to)-origin);
     auto blocked = [&](const Collider& box) {
+        // Guardrails keep feet on the stairs, but are open to sight and focus.
+        if (box.shape == Shape::OpenRail) return false;
         float first, last;
         JPH::RayAABox(origin,ray,jolt(box.lo),jolt(box.hi),first,last);
         if (first > 1 || last < 0) return false;

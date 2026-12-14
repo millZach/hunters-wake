@@ -73,7 +73,7 @@ class Session:
         reply = json.loads(response)
         if reply.get("protocol") != PROTOCOL:
             raise RuntimeError("Unexpected Undertow protocol. Rebuild the agent.")
-        if self.log and reply["ok"] and reply["op"] in ("reset", "step", "expect"):
+        if self.log and reply["ok"] and reply["op"] in ("reset", "step", "frames", "expect"):
             self.log.write(line + "\n")
             if reply["op"] != "expect":
                 self.log.write(json.dumps({"op": "expect", "path": "/digest",
@@ -93,12 +93,19 @@ class Session:
     def observe(self):
         return self.request("observe")["state"]
 
-    def reset(self):
-        return self.request("reset")["state"]
+    def reset(self, seed=1, *, swapped=False, tactics=None, levels=None):
+        settings = {"seed": seed, "swapped": swapped}
+        if tactics is not None:
+            settings["tactics"] = list(tactics)
+        if levels is not None:
+            settings["levels"] = list(levels)
+        return self.request("reset", **settings)["state"]
 
-    def step(self, ticks=1, *, p0=None, p1=None):
+    def step(self, ticks=1, *, p0=None, p1=None, until=None):
+        """Advance the match. With until='result', stop before either bot can rematch."""
+        extra = {"until": until} if until is not None else {}
         return self.request("step", ticks=ticks, p0={} if p0 is None else p0,
-                            p1={} if p1 is None else p1)["state"]
+                            p1={} if p1 is None else p1, **extra)["state"]
 
     def expect(self, path, equals, *, tolerance=None):
         extra = {} if tolerance is None else {"tolerance": tolerance}

@@ -1,42 +1,6 @@
 """A flooded caldera, cloud-wrapped ridges and a sheltered stand of coastal fir."""
 from geometry import *
-
-
-def fir(x,h,z,height,near=False):
-    # Each whorl droops independently around the stem. The long edge of the
-    # branch alternates with small rising tips to keep a ragged silhouette.
-    ink=rng.choice(('1c3128','263935','293a34','222d2a','243329','2d4137','172824'))
-    lean=rnd(-.092,.032)
-    if near:
-        tube((21,'423631'),(x,h-.36,z),(x+lean*height,h+.96*height,z),height*.018,5,.014)
-    layers=11 if near else 7
-    count=15 if near else 10
-    width=height*rnd(.096,.161)
-    verts=[];faces=[]
-    start=rnd(.085,.225) if near else .015
-    for k in range(layers):
-        t=k/layers
-        y=start+(.936-start)*t
-        base=h+height*y
-        radius=width*(1.08-.86*t)*rnd(.74,1.14)
-        ix=len(verts)
-        verts.append((x+height*lean*(y+.075),base+height*(.189-.072*t),z))
-        ids=[]
-        for i in range(count):
-            a=tau*i/count+2.4*k
-            r=radius*rnd(.80,1.29) if i%2 else radius*rnd(.26,.58)
-            yy=base+height*rnd(-.047,.05)-r*.29
-            ids.append(len(verts))
-            verts.append((x+cos(a)*r+lean*y*height,yy,z+sin(a)*r))
-            if near and i%2:
-                # Small sprays at the ends of nearby branches.
-                tip=(x+cos(a)*r*1.05+lean*y*height,yy-.054*height,z+sin(a)*r*1.05)
-                q=len(verts)-1
-                verts.append(tip)
-                faces.append((ids[i-1],q,q+1))
-        for i,j in enumerate(ids):
-            faces.append((ix,ids[(i+1)%count],j))
-    geom((5,ink),verts,faces,True)
+from coast import fir, talus
 
 
 def field(frequency):
@@ -53,7 +17,7 @@ def field(frequency):
 def ridges():
     # Continuous periodic noise gives the caldera a coherent drainage pattern.
     # Keep increasing frequencies progressively smaller towards the skyline.
-    for layer,(radius,count,steps) in enumerate([(76,382,13),(132,500,15),(218,610,18)]):
+    for layer,(radius,count,steps) in enumerate([(76,589,17),(132,765,21),(218,964,22)]):
         noise=[field(n) for n in (6,13,27,55,105,195,375)]
         primary=field(8)
         grid=[];faces=[]
@@ -67,10 +31,12 @@ def ridges():
             for j in range(steps+1):
                 t=j/steps
                 slope=height(angle+.024*(1-t)+.002*sin(21*t+19*a))
-                crest=max(.082,(.128,.205,.265)[layer]+slope)
+                fold=.005*sin(65*a-4.3*t)+.004*cos(111*a+6*t)+.003*cos(406*a+8.2*t)
+                crest=(.117,.202,.251)[layer]+.86*slope+fold
+                crest=.063+sqrt(.0034+(.071-crest)**2)
                 s=.57+.43*t
                 distance=d*s+radius*(.013*sin(39*a-9*t)+.005*sin(67*a+t*16))
-                rock=(sin(13*a+10*t)+.48*sin(38*a-17*t)+.27*sin(91*a+20*t))
+                rock=(sin(13*a+10*t)+.78*sin(38*a-17*t)+.57*sin(91*a+20*t))
                 y=-5+(5+d*crest)*(t**1.08)+(.012*radius*rock+rnd(-.36,.36))*sin(pi*t)
                 grid.append(V((cos(a)*distance,y,sin(a)*distance)))
         for i in range(count):
@@ -78,7 +44,7 @@ def ridges():
                 k=i*(steps+1)+j
                 l=((i+1)%count)*(steps+1)+j
                 faces.extend([(k,l,l+1),(l+1,k+1,k)])
-                if layer==0 and j>=2 and rng.random()<.39 and -.65<grid[k].y<15:
+                if layer==0 and j>=2 and rng.random()<.13 and -.65<grid[k].y<15:
                     p=grid[k].lerp(grid[l],rng.random())
                     fir(p.x,p.y-1.05,p.z,rnd(3.2,8.8)*(1-.23*j/steps))
         geom((4,('343e3b','42494b','4a5053')[layer]),grid,faces,True)
@@ -102,7 +68,7 @@ def scarp(origin,tangent,inland,length,scale,bias):
             p=V(origin)+V(tangent)*(length*u)+V(inland)*q
             p.y=-3+height*terrace+3.8*v+1.42*profile[2](u+v*.17)+.6*sin(v*22+u*25)+rnd(-.24,.24)
             verts.append(p)
-            if j>=10 and rng.random()<.051:
+            if j>=10 and rng.random()<.037:
                 fir(p.x,p.y-.85,p.z,rnd(4.,10.6)*bias,True)
             if i and j:
                 k=len(verts)-1
@@ -117,13 +83,7 @@ def fjord():
     scarp((20.9,0,-41),(0,0,1),(1,0,0),80,11.1,1.02)
     scarp((-19,0,20),(1,0,0),(0,0,1),56,8.3,.87)
     scarp((-19,0,-24),(1,0,0),(0,0,-1),56,6.5,.84)
-    for i in range(82):
-        x=rnd(-39,-20);z=rnd(-31,33)
-        if abs(z+13)<3 or (abs(z)<20 and x>-32) or abs(z-6.6)<9:continue
-        scale=rnd(.65,3.8)
-        ellipsoid((4,'3b4343'),(x,-1,z),(1.3*scale,.84*scale,scale),11,7,.21,True)
-        if scale>2.8 and rng.random()<.7:
-            fir(x,scale*.55-1,z,rnd(3.7,8.6),True)
+    talus()
     # Debris and windblown sedge by the flood line.
     for i in range(260):
         z=rnd(-23,19)

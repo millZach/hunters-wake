@@ -1,4 +1,6 @@
 #include "audio.hpp"
+#include "controls.hpp"
+#include "motion.hpp"
 #include "play.hpp"
 #include "renderer.hpp"
 #include "undertow/session.hpp"
@@ -28,10 +30,13 @@ fs::path executableDir() {
 struct Options {
     NetworkOptions network;
     fs::path map=executableDir()/"data"/"station.utw";
-    fs::path capture,replay;
+    fs::path capture,replay,listen,recording,gallery;
+    std::vector<std::wstring> studies;
+    std::vector<std::uint32_t> ticks;
+    int fromTick{},pad{-2};
     std::wstring shot,side;
     int width=1440,height=810,fps=120,frames{},seat{};
-    bool vsync=true,hidden{},join{},hud{},silent{},pilot{},stats{},help{};
+    bool probe{},metrics{},temporal=true,vsync=true,hidden{},join{},hud{},silent{},pilot{},stats{},help{};
     Options(int argc,wchar_t** argv) {
         for(int i=1;i<argc;++i) {
             std::wstring_view a(argv[i]);
@@ -49,29 +54,75 @@ struct Options {
             else if(a==L"--port")network.port=std::uint16_t(number(1,65535));
             else if(a==L"--impaired")network.impaired=true;
             else if(a==L"--practice")join=false;
+            else if(a==L"--role") {
+                const auto role=value();
+                if(role!=L"kestrel" && role!=L"mantle")throw std::runtime_error("Expected kestrel or mantle");
+                network.startAlien=role==L"mantle";
+            } else if(a==L"--difficulty") {
+                const auto mode=value();
+                if(mode==L"relaxed")network.difficulty=Difficulty::Relaxed;
+                else if(mode==L"veteran")network.difficulty=Difficulty::Veteran;
+                else if(mode!=L"standard")throw std::runtime_error("Expected relaxed, standard or veteran");
+            } else if(a==L"--seed") {
+                const auto seed=value();
+                if(seed.empty()||seed.size()>10 || seed.find_first_not_of(L"0123456789")!=seed.npos ||
+                   std::stoull(seed)>4294967295ull)throw std::runtime_error("Expected an unsigned 32-bit seed");
+                network.seed=std::uint32_t(std::stoull(seed));
+            }
             else if(a==L"--width")width=number(480,5120);
             else if(a==L"--height")height=number(320,2880);
             else if(a==L"--fps")fps=number(15,360);
-            else if(a==L"--frames")frames=number(1,36000);
-            else if(a==L"--view")shot=value();
+            else if(a==L"--frames")frames=number(1,1296000);
+            else if(a==L"--tick")ticks.push_back(number(1,10000000));
+            else if(a==L"--view"){shot=value();studies.push_back(shot);}
+            else if(a==L"--gallery")gallery=fs::absolute(value());
             else if(a==L"--replay")replay=fs::absolute(value());
+            else if(a==L"--record")recording=fs::absolute(value());
             else if(a==L"--seat")seat=number(0,1);
+            else if(a==L"--listen")listen=fs::absolute(value());
+            else if(a==L"--from-tick")fromTick=number(0,10000000);
             else if(a==L"--capture")capture=fs::absolute(value());
             else if(a==L"--side")side=value();
             else if(a==L"--hud")hud=true;
             else if(a==L"--stats")stats=true;
+            else if(a==L"--probe")probe=true;
+            else if(a==L"--metrics")metrics=true;
             else if(a==L"--no-vsync")vsync=false;
+            else if(a==L"--no-taa")temporal=false;
+            else if(a==L"--pad")pad=number(0,8)-1;
             else if(a==L"--silent")silent=true;
             else if(a==L"--hidden")hidden=true;
             else if(a==L"--bot")pilot=true;
             else if(a==L"--help"||a==L"-h")help=true;
             else throw std::runtime_error("Unknown option. Run HuntersWake --help.");
         }
+        if(!ticks.empty()) {
+            if(gallery.empty()||replay.empty()||!studies.empty()||!listen.empty()||
+               !std::is_sorted(ticks.begin(),ticks.end()) ||
+               std::adjacent_find(ticks.begin(),ticks.end())!=ticks.end())
+                throw std::runtime_error("Use --gallery --replay with increasing, distinct --tick values");
+            for(auto t:ticks)studies.push_back(L"seat-"+std::to_wstring(seat)+L"-tick-"+std::to_wstring(t));
+        }
+        if(!gallery.empty()) {
+            if(studies.empty()||studies.size()>24||!capture.empty()||!recording.empty()||
+               (ticks.empty()&&!replay.empty()))
+                throw std::runtime_error("Use --gallery with 1..24 station views or replay ticks");
+            hidden=true;fps=30;frames=int(studies.size())*4;
+            if(ticks.empty())shot=studies.front();
+            fs::create_directories(gallery);
+        }
         if(!side.empty() && side!=L"left"&&side!=L"right") throw std::runtime_error("Expected --side left or right");
         if(!capture.empty()&&capture.extension()!=L".png") throw std::runtime_error("Capture path must end in .png");
         if(!shot.empty()&&!replay.empty())throw std::runtime_error("Use --view or --replay separately");
         if(!frames&&!capture.empty())frames=(!shot.empty()||!replay.empty())?4:120;
+        if(probe && (!join || !frames || !shot.empty() || !replay.empty() || !capture.empty()))
+            throw std::runtime_error("Use --probe with --join and --frames N, without a capture");
+        if(!probe && frames>36000)throw std::runtime_error("Use at most 36000 rendered frames");
         if(hidden&&!frames) throw std::runtime_error("Hidden runs require a frame limit");
+        if(!recording.empty() && (join||!shot.empty()||!replay.empty()||
+           recording.extension()!=L".jsonl"||fs::exists(recording)))
+            throw std::runtime_error("Use --record with a new .jsonl file in practice or on the server");
+        if(pad==-2)pad=side==L"left"?-1:0;
         network.practice=!join;
     }
 };
@@ -82,6 +133,11 @@ struct PracticeServer {
         const auto server=executableDir()/L"undertow_server.exe";
         std::wstring cmd=L"\""+server.wstring()+L"\" --practice --exit-when-empty --map \""+
             opt.map.wstring()+L"\" --port "+std::to_wstring(opt.network.port)+(opt.network.impaired?L" --impaired":L"");
+        if(opt.network.startAlien)cmd+=L" --role mantle";
+        if(opt.network.difficulty==Difficulty::Veteran)cmd+=L" --difficulty veteran";
+        if(opt.network.difficulty==Difficulty::Relaxed)cmd+=L" --difficulty relaxed";
+        cmd+=L" --seed "+std::to_wstring(opt.network.seed);
+        if(!opt.recording.empty())cmd+=L" --record \""+opt.recording.wstring()+L"\"";
         STARTUPINFOW info{sizeof info}; PROCESS_INFORMATION child{};
         if(!CreateProcessW(server.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&info,&child))
             throw std::runtime_error("Cannot launch undertow_server.exe next to the game");
@@ -116,6 +172,29 @@ View stationStudy(const World& w,std::wstring_view name) {
         v.seat=name==L"mantle"?0:1;
         v.showRemote=true;v.eye={-2.93f,1.21f,9.6f};v.yaw=.0f;v.pitch=-.167f;
         auto& subject=m.players[1-v.seat];subject.feet={-2.93f,0,7.82f};subject.yaw=2.76f;
+    } else if(name==L"portrait" || name==L"carapace" || name==L"pack" || name==L"claws") {
+        v.seat=(name==L"carapace" || name==L"claws")?0:1;
+        v.showRemote=true;
+        auto& subject=m.players[1-v.seat];subject.feet={-2.93f,0,7.82f};subject.yaw=2.94f;
+        v.eye={-2.91f,1.602f,v.seat?8.273f:8.63f};v.yaw=0.f;v.pitch=-.056f;
+        if(name==L"pack") {v.eye.z=7.10f;v.yaw=3.14159265f;v.pitch=-.36f;}
+        if(name==L"claws") {v.eye={-3.14f,.65f,8.72f};v.pitch=-.34f;}
+    } else if(name==L"shelter") {
+        m.players[0].deployed=true;m.players[0].shelter={-3.34f,0,8.37f};
+        v.eye={-4.73f,1.238f,10.82f};v.yaw=.51f;v.pitch=-.12f;
+    } else if(name==L"stairs") {
+        v.eye={2.92f,2.36f,8.418f};v.yaw=-.38f;v.pitch=.041f;
+    } else if(name==L"bay") {
+        v.eye={-5.51f,1.44f,7.55f};v.yaw=-.806f;v.pitch=-.226f;
+    } else if(name==L"cell") {
+        v.eye={-2.68f,.78f,11.94f};v.yaw=.57f;v.pitch=-.46f;
+    } else if(name==L"crouch" || name==L"crouch-alien" || name==L"run" || name==L"run-alien" || name==L"focus") {
+        v.seat=name.ends_with(L"-alien")?0:1;
+        v.showRemote=true;v.eye={-2.93f,1.02f,9.61f};v.yaw=0;v.pitch=-.09f;
+        auto& subject=m.players[1-v.seat];subject.feet={-2.93f,0,7.82f};subject.yaw=2.15f;
+        if(name.starts_with(L"crouch")) {subject.crouched=true;v.remoteLow=1;}
+        if(name.starts_with(L"run")) {subject.velocity={5.39f,0,3.42f};v.remoteSpeed=1;v.stride=1.92f;}
+        if(name==L"focus"){subject.aiming=true;v.remoteAim=1;}
     } else if(name==L"encounter") {
         v.showRemote=true;v.eye={3.2f,1.64f,14.1f};v.yaw=.62f;v.pitch=-.115f;
         m.players[1].feet={5.62f,0,10.6f};m.players[1].yaw=-2.6f;
@@ -127,49 +206,132 @@ View stationStudy(const World& w,std::wstring_view name) {
     }
     return v;
 }
-View replayView(const World& w,const Options& opt) {
+// A replay owns one simulation. Accumulate poses over its ticks, retaining
+// only the requested moments. A missing tick fails before any PNG is written.
+std::vector<View> replayViews(const World& w,const Options& opt) {
     std::ifstream file(opt.replay);
     if(!file)throw std::runtime_error("Cannot open replay file");
     Session session(w);
+    std::vector<View> views;
+    View v{};v.seat=opt.seat;v.connected=true;v.body=true;
+    auto capture=[&](const Match& m) {
+        v.match=m;
+        v.seconds=m.tick*dt;
+        const auto& me=m.players[v.seat];
+        const auto& other=m.players[1-v.seat];
+        v.eye=xyz(me.feet)+glm::vec3(0,glm::mix(eyeStanding,eyeLow,v.localLow),0);
+        v.yaw=me.yaw;v.pitch=me.pitch;
+        v.hunt=(m.phase==Phase::Hunt||m.phase==Phase::Result)?1.f:0.f;
+        v.remoteSpeed=std::min(1.f,std::hypot(other.velocity.x,other.velocity.z)*.25f);
+        Vec3 position;
+        v.placeable=canPlace(w,m,v.seat,position);
+        v.nearby=nearbyPickup(w,m,v.seat)>=0;
+        views.push_back(v);
+        std::cout<<"Replay / seat "<<v.seat<<" / tick "<<m.tick<<" / round "<<m.round<<std::endl;
+    };
+    session.onTick=[&](const Match& m) {
+        if(v.match.round!=m.round || v.match.tick>=m.tick) {
+            v.localStride=v.stride=v.localLow=v.remoteLow=v.localAim=v.remoteAim=0;
+            v.reach={};
+        }
+        const auto& me=m.players[v.seat];
+        const auto& other=m.players[1-v.seat];
+        const auto advance=[](float phase,const Hunter& p) {
+            return std::fmod(phase+dt*strideRate(std::hypot(p.velocity.x,p.velocity.z)),6.2831853f);
+        };
+        v.stride=advance(v.stride,other);
+        v.localStride=advance(v.localStride,me);
+        v.localLow=std::lerp(v.localLow,float(me.crouched),1-std::exp(-19.f*dt));
+        v.remoteLow=std::lerp(v.remoteLow,float(other.crouched),1-std::exp(-17.f*dt));
+        v.localAim=std::lerp(v.localAim,float(me.aiming),1-std::exp(-15.f*dt));
+        v.remoteAim=std::lerp(v.remoteAim,float(other.aiming),1-std::exp(-15.f*dt));
+        updateGestures(v,m,dt);
+        v.match=m;
+        if(views.size()<opt.ticks.size()&&m.tick==opt.ticks[views.size()])capture(m);
+    };
     session.replay(file);
-    View v{};
-    v.match=session.match();v.seat=opt.seat;v.connected=true;
-    const auto& me=v.match.players[v.seat];
-    const auto& other=v.match.players[1-v.seat];
-    v.eye=xyz(me.feet)+glm::vec3(0,me.crouched?eyeLow:eyeStanding,0);
-    v.yaw=me.yaw;v.pitch=me.pitch;v.seconds=v.match.tick*dt;
-    v.hunt=(v.match.phase==Phase::Hunt||v.match.phase==Phase::Result)?1.f:0.f;
-    v.remoteSpeed=std::min(1.f,std::hypot(other.velocity.x,other.velocity.z)*.25f);
-    v.stride=v.seconds*v.remoteSpeed*8.32f;
-    Vec3 position;
-    v.placeable=canPlace(w,v.match,v.seat,position);
-    v.nearby=nearbyPickup(w,v.match,v.seat)>=0;
-    std::cout<<"Replay / seat "<<v.seat<<" / tick "<<v.match.tick<<" / round "<<v.match.round<<std::endl;
-    return v;
+    if(opt.ticks.empty())capture(session.match());
+    if(views.size()<opt.ticks.size())throw std::runtime_error("Replay never reaches requested tick "+
+        std::to_string(opt.ticks[views.size()]));
+    return views;
 }
 struct Sdl {
     SDL_Window* window{};
     Sdl(){ if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS))throw std::runtime_error(SDL_GetError()); }
     ~Sdl() {if(window)SDL_DestroyWindow(window);SDL_Quit();}
 };
+void pilotInput(Play& game,PracticePilot& pilot,const World& w,const View& view,Input& input) {
+    if(!game.connected())return;
+    input=pilot.sample(w,game.confirmed(),game.player());
+    game.turn(std::remainder(input.yaw-view.yaw,6.2831853f)/.00204f,(view.pitch-input.pitch)/.00204f);
+}
+// Same local client prediction, transport and control policy without SDL or a GPU.
+int probe(const Options& opt,const World& w) {
+    Telemetry metrics;
+    PracticePilot pilot;
+    Play game(w,opt.network,&metrics);
+    View view{};
+    const auto period=std::chrono::nanoseconds(1000000000ll/opt.fps);
+    auto last=Clock::now(),next=last;
+    for(int frame=0;frame<opt.frames;++frame) {
+        const auto now=Clock::now();
+        const float delta=std::chrono::duration<float>(now-last).count();
+        last=now;
+        if(frame>5)metrics.interval.push_back(delta*1000.f);
+        Input input{};
+        pilotInput(game,pilot,w,view,input);
+        game.update(delta,input,view);
+        if(view.failed)throw std::runtime_error(view.status);
+        next+=period;
+        if(next+60ms<now)next=now;
+        std::this_thread::sleep_until(next);
+    }
+    if(!view.connected)throw std::runtime_error("No authoritative snapshot received");
+    metrics.print(false,opt.fps);
+    return 0;
+}
 int run(const Options& opt) {
     if(opt.help){
         std::cout<<"Hunters Wake  /  Undertow\n"
-            "  --practice (default) | --join [--port N] [--impaired]\n"
-            "  --view low|high|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook\n"
+            "  --practice (default) [--record match.jsonl] | --join [--port N] [--impaired]\n"
+            "  --view low|high|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay\n"
+            "  --role kestrel|mantle --difficulty relaxed|standard|veteran --seed N  Practice settings\n"
+            "  --gallery folder --view A --view B  Batch live Vulkan views in one session\n"
             "  --replay input.jsonl [--seat 0|1]  Show the last tick from either seat\n"
-            "  --width W --height H --fps N --no-vsync --silent --hud --stats\n"
+            "  --gallery folder --replay input.jsonl --tick N [--tick M ...]  Ordered poses\n"
+            "  --metrics  Print a local timing report. --probe --join --frames N runs without a GPU.\n"
+            "  --width W --height H --fps N --no-vsync --no-taa --silent --hud --stats\n"
+            "  --listen file.wav --replay input.jsonl [--seat 0|1] [--from-tick N]  Offline stereo mix\n"
+            "  --pad N  controller number 1 to 8, 0 disables. Duel assigns the first pad to the right window.\n"
             "  --capture file.png --frames N --hidden --bot --side left|right\n"
             "H toggles senses. F1 shows controls. F3 toggles metrics. F11 toggles fullscreen.\n";
         return 0;
     }
     auto world=readWorld(opt.map);
+    if(!opt.listen.empty()) {
+        if(opt.replay.empty() || opt.listen.extension()!=L".wav")
+            throw std::runtime_error("Use --listen file.wav with --replay commands.jsonl");
+        renderAudio(world,opt.map.parent_path(),opt.replay,opt.listen,opt.seat,opt.fromTick);
+        return 0;
+    }
+    if(opt.probe)return probe(opt,world);
     const bool inspect=!opt.shot.empty()||!opt.replay.empty();
     View view{};
-    if(!opt.replay.empty())view=replayView(world,opt);
+    std::vector<View> timeline;
+    if(!opt.replay.empty()){timeline=replayViews(world,opt);view=timeline.front();}
     else if(inspect)view=stationStudy(world,opt.shot);
     auto scene=readScene(opt.map,world.fingerprint);
+    if(!opt.side.empty() && opt.pad>=0) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
     Sdl sdl;
+    fs::path prefs;
+    if(!inspect && !opt.hidden) {
+        if(char* dir=SDL_GetPrefPath("Undertow","HuntersWake")) {
+            prefs=fs::u8path(dir)/(opt.side==L"right"?"controls-right.txt":"controls.txt");
+            SDL_free(dir);
+        }
+    }
+    Settings settings(view,prefs);
+    Controller controller(inspect||opt.pilot||opt.hidden?-1:opt.pad);
     int width=opt.width,height=opt.height;
     SDL_Rect area{};
     if(!opt.hidden&&!opt.side.empty()&&SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&area)){
@@ -185,12 +347,14 @@ int run(const Options& opt) {
     if(!opt.hidden) SDL_ShowWindow(win);
     Renderer renderer(win,opt.map.parent_path(),scene,world,opt.vsync);
     scene={};
-    Sound audio(!opt.silent&&!inspect&&!opt.hidden);
+    Sound audio(world,opt.map.parent_path(),!opt.silent&&!inspect&&!opt.hidden);
     PracticeServer server;
+    PracticePilot pilot;
+    Telemetry metrics;
     std::unique_ptr<Play> game;
     if(!inspect) {
         if(!opt.join)server.start(opt);
-        game=std::make_unique<Play>(world,opt.network);
+        game=std::make_unique<Play>(world,opt.network,opt.metrics?&metrics:nullptr);
     }
     view.hud=opt.hud;view.debug=opt.stats;
     bool running=true,first=true,fullscreen=false;
@@ -201,16 +365,18 @@ int run(const Options& opt) {
         if(captureMouse) SDL_GetRelativeMouseState(nullptr,nullptr);
     };
     if(opt.side.empty())lock(true);
-    std::vector<double> intervals;
+    std::vector<float> intervals;
     int frame=0;
     int lastRole=-1;
+    std::string lastSenses;
+    bool padPreferred=opt.side==L"right";
     auto start=Clock::now(),last=start,next=start;
     float smooth=.01667f;
     fs::path screenshot;
     while(running) {
         auto now=Clock::now();
         const float delta=std::chrono::duration<float>(now-last).count();last=now;
-        if(frame>5 && delta>.0001 && intervals.size()<100000)intervals.push_back(delta*1000.);
+        if(frame>5 && delta>.0001 && intervals.size()<100000)intervals.push_back(delta*1000.f);
         smooth=std::lerp(smooth,std::min(.25f,delta),.08f);
         view.frameMs=smooth*1000;view.avgHz=1.f/std::max(smooth,.0001f);
         Input input{};
@@ -222,30 +388,31 @@ int run(const Options& opt) {
             case SDL_EVENT_WINDOW_FOCUS_LOST: focused=false;lock(false);break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused=true;if(first&&opt.side.empty())lock(true);first=false;break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                padPreferred=false;
                 if(!captureMouse&&event.button.button==SDL_BUTTON_LEFT)lock(true);
                 break;
             case SDL_EVENT_MOUSE_MOTION:
-                if(game&&captureMouse&&!view.help)game->turn(event.motion.xrel,event.motion.yrel);
+                if(captureMouse && (event.motion.xrel || event.motion.yrel))padPreferred=false;
+                if(game&&captureMouse&&!view.help)
+                    game->turn(event.motion.xrel*view.sensitivity,
+                        event.motion.yrel*view.sensitivity*(view.invert?-1.f:1.f));
                 break;
             case SDL_EVENT_KEY_DOWN:
                 if(event.key.repeat)break;
+                padPreferred=false;
+                if(settings.press(view,event.key.scancode,input))break;
                 switch(event.key.scancode) {
                 case SDL_SCANCODE_ESCAPE:
                     if(view.help)view.help=false;
                     else if(captureMouse)lock(false);
                     else running=false;
                     break;
-                case SDL_SCANCODE_H:view.hud=!view.hud;break;
-                case SDL_SCANCODE_F1:view.help=!view.help;break;
                 case SDL_SCANCODE_F3:view.debug=!view.debug;break;
                 case SDL_SCANCODE_F11:fullscreen=!fullscreen;SDL_SetWindowFullscreen(win,fullscreen);break;
                 case SDL_SCANCODE_F12:
                     screenshot=executableDir()/"captures"/("HuntersWake-"+std::to_string(
                         std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::system_clock::now().time_since_epoch()).count())+".png");break;
-                case SDL_SCANCODE_E:if(!view.help)input.buttons|=Interact;break;
-                case SDL_SCANCODE_Q:if(!view.help)input.buttons|=Shelter;break;
-                case SDL_SCANCODE_SPACE:if(!view.help)input.buttons|=Jump;break;
                 case SDL_SCANCODE_RETURN:input.buttons|=Ready;break;
                 default:break;
                 }
@@ -257,36 +424,68 @@ int run(const Options& opt) {
         if(game){
             const auto keys=SDL_GetKeyboardState(nullptr);
             if(focused&&!view.help) {
-                input.forward=float(keys[SDL_SCANCODE_W])-float(keys[SDL_SCANCODE_S]);
-                input.strafe=float(keys[SDL_SCANCODE_D])-float(keys[SDL_SCANCODE_A]);
-                if(keys[SDL_SCANCODE_LSHIFT]) input.buttons|=Sprint;
-                if(keys[SDL_SCANCODE_LCTRL]||keys[SDL_SCANCODE_C])input.buttons|=Crouch;
+                settings.held(keys,input);
                 if(captureMouse&&(SDL_GetMouseState(nullptr,nullptr)&SDL_BUTTON_LMASK))input.buttons|=Focus;
             }
-            if(opt.pilot&&game->connected()) {
-                input=practiceInput(world,game->confirmed(),game->player());
-                game->turn(std::remainder(input.yaw-view.yaw,6.2831853f)/.00204f,(view.pitch-input.pitch)/.00204f);
+            const auto pad=controller.read(delta,view.help);
+            const bool available=controller.connected() && (focused||!opt.side.empty());
+            if(available && pad.active())padPreferred=true;
+            view.pad=padPreferred && available;
+            if(available) {
+                if(pad.guide)settings.toggle(view);
+                if(pad.senses&&!view.help)view.hud=!view.hud;
+                if(pad.tab&&view.help){view.options=!view.options;view.binding=false;}
+                if(view.options)settings.option(view,pad.row,pad.adjust,pad.accept && view.option!=6);
+                if(!view.help){
+                    if(std::hypot(pad.cmd.forward,pad.cmd.strafe)>.01f) {
+                        input.forward=pad.cmd.forward;input.strafe=pad.cmd.strafe;
+                    }
+                    input.buttons|=pad.cmd.buttons;
+                    if(view.match.phase==Phase::Result && (pad.cmd.buttons&Jump))input.buttons|=Ready;
+                    game->turn(pad.lookX*view.sensitivity,pad.lookY*view.sensitivity*(view.invert?-1.f:1.f));
+                }
             }
+            if(view.help)input={};
+            if(opt.pilot)pilotInput(*game,pilot,world,view,input);
             game->update(delta,input,view);
-            if(view.connected && lastRole!=int(view.match.players[view.seat].role)){
-                lastRole=int(view.match.players[view.seat].role);
-                SDL_SetWindowTitle(win,lastRole?"Hunters Wake  /  Mantle":"Hunters Wake  /  Kestrel");
+            const int title=int(view.match.players[view.seat].role)+2*int(view.pad);
+            if(view.connected && (lastRole!=title || lastSenses!=view.keys[9])){
+                lastRole=title;lastSenses=view.keys[9];
+                const std::string caption=std::string("Hunters Wake  /  ")+(title%2?"Mantle":"Kestrel")+
+                    (view.pad?"   |   Start  Guide    Back  Senses":"   |   F1  Guide    "+view.keys[9]+"  Senses");
+                SDL_SetWindowTitle(win,caption.c_str());
             }
             if(view.failed && opt.hidden)throw std::runtime_error(view.status);
             audio.update(view,focused);
         }
+        if(!opt.gallery.empty()){
+            const auto& study=opt.studies[frame/4];
+            if(frame%4==0) {
+                view=opt.ticks.empty()?stationStudy(world,study):timeline[frame/4];
+                view.hud=opt.hud;view.debug=opt.stats;
+            }
+            if(frame%4==3)screenshot=opt.gallery/(study+L".png");
+        }
         if(opt.frames && frame+1==opt.frames && !opt.capture.empty())screenshot=opt.capture;
+        view.temporal=opt.temporal;
+        view.still=inspect;
+        view.cameraCut=frame==0 || (!opt.gallery.empty() && frame%4==0);
         if(renderer.present(view,screenshot)) {
             ++frame;screenshot.clear();
             if(opt.frames && frame>=opt.frames) break;
         } else {SDL_Delay(15);}
         if(opt.frames && Clock::now()-start>std::chrono::seconds(opt.frames/10+20))
             throw std::runtime_error("Capture exceeded its frame timeout");
-        const int cap=(!focused&&!opt.hidden&&!inspect)?std::min(30,opt.fps):opt.fps;
+        const int cap=(!focused&&!opt.hidden&&!inspect&&!view.pad)?std::min(30,opt.fps):opt.fps;
         next+=std::chrono::nanoseconds(1000000000ll/cap);
         now=Clock::now();
         if(next>now+1ms) SDL_DelayPrecise(std::chrono::duration_cast<std::chrono::nanoseconds>(next-now).count());
         else if(next+60ms<now)next=now;
+    }
+    renderer.finishCaptures();
+    if(opt.metrics && game) {
+        metrics.interval.assign(intervals.begin(),intervals.end());
+        metrics.print(true,opt.fps);
     }
     if(!intervals.empty()){
         std::sort(intervals.begin(),intervals.end());

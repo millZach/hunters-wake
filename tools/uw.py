@@ -19,7 +19,9 @@ from undertow import BIN, ROOT, PROTOCOL, Session, agent_path
 LEVEL = BIN / "data/station.utw"
 GAME = BIN / "HuntersWake.exe"
 SERVER = BIN / "undertow_server.exe"
-VIEWS = ("low", "high", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel", "mantle", "encounter", "overlook")
+VIEWS = ("low", "high", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel", "mantle", "encounter", "overlook",
+         "portrait", "carapace", "claws", "pack", "cell", "run", "run-alien",
+         "crouch", "crouch-alien", "focus", "shelter", "stairs", "bay")
 PORT = 27631
 
 
@@ -150,6 +152,51 @@ def snapshot(args):
                             hud=args.hud, width=args.width, height=args.height))
 
 
+def gallery(args):
+    """Render a consistent set of views without repeated Vulkan startup."""
+    require_game()
+    if args.replay:
+        if args.views or not args.ticks or not args.replay.is_file():
+            raise ValueError("Use --replay FILE --ticks N [M ...] without station views")
+        if (len(args.ticks) > 24 or args.ticks != sorted(set(args.ticks))
+                or not all(1 <= tick <= 10000000 for tick in args.ticks)):
+            raise ValueError("Choose up to 24 increasing, distinct positive ticks")
+        names = [f"seat-{args.seat}-tick-{tick}" for tick in args.ticks]
+    else:
+        if args.ticks or args.seat:
+            raise ValueError("Use --ticks and --seat with --replay")
+        names = args.views or ["low", "high", "bridge", "kestrel", "mantle", "cell"]
+        if len(names) > 24 or len(set(names)) != len(names) or any(view not in VIEWS for view in names):
+            raise ValueError(f"Choose up to 24 different views from {', '.join(VIEWS)}")
+    args.output.mkdir(parents=True, exist_ok=True)
+    results = []
+    with tempfile.TemporaryDirectory(dir=args.output) as temporary:
+        command = [GAME, "--gallery", temporary, "--hidden", "--silent",
+                   "--width", str(args.width), "--height", str(args.height)]
+        if args.hud:
+            command.append("--hud")
+        if args.replay:
+            command.extend(["--replay", args.replay, "--seat", str(args.seat)])
+            for tick in args.ticks:
+                command.extend(["--tick", str(tick)])
+        else:
+            for view in names:
+                command.extend(["--view", view])
+        run = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=120)
+        if run.returncode:
+            raise RuntimeError(run.stderr.strip() or run.stdout.strip() or "Gallery capture failed")
+        for view in names:
+            src = Path(temporary) / (view + ".png")
+            data = src.read_bytes()
+            if not data.startswith(b"\x89PNG\r\n\x1a\n") or struct.unpack(">II", data[16:24]) != (args.width, args.height):
+                raise RuntimeError(f"Invalid frame or dimensions for {view}")
+            results.append({"name": view, "file": str((args.output / src.name).resolve()),
+                            "sha256": hashlib.sha256(data).hexdigest()})
+        for item in results:
+            (Path(temporary) / (item["name"] + ".png")).replace(item["file"])
+    emit(ok=True, width=args.width, height=args.height, hud=args.hud, images=results)
+
+
 def check(args):
     scenario = args.file or ROOT / "scenarios/first-cell.jsonl"
     commands = scenario.read_text(encoding="utf-8-sig").splitlines()
@@ -185,6 +232,36 @@ def check(args):
     emit(ok=True, **result)
 
 
+def listen(args):
+    require_game()
+    if args.output.exists() or args.output.suffix.lower() != ".wav":
+        raise ValueError("Choose a new .wav file for audio")
+    if not args.replay.is_file():
+        raise FileNotFoundError(args.replay)
+    command = [GAME, "--replay", args.replay, "--seat", str(args.seat), "--listen", args.output,
+               "--from-tick", str(args.from_tick)]
+    run = subprocess.run(command, capture_output=True, text=True, timeout=120, errors="replace")
+    if run.returncode:
+        raise RuntimeError(run.stderr.strip() or run.stdout.strip())
+    import wave
+    with wave.open(str(args.output), "rb") as mix:
+        emit(ok=True, path=str(args.output.resolve()), seat=args.seat, hz=mix.getframerate(),
+             channels=mix.getnchannels(), frames=mix.getnframes(),
+             duration=mix.getnframes()/mix.getframerate(), log=run.stdout.strip(),
+             sha256=hashlib.sha256(args.output.read_bytes()).hexdigest())
+
+
+def sweep(args):
+    from balance import measure
+    emit(ok=True, **measure(args.seed, args.pairs, args.details, args.matrix, args.cyborg, args.alien))
+
+
+def bench(args):
+    require_game()
+    from playtest import measure
+    emit(ok=True, **measure(args))
+
+
 def play(args):
     if args.hidden and not args.frames:
         raise ValueError("A hidden play session requires --frames N.")
@@ -197,6 +274,9 @@ def play(args):
     if args.impaired:
         common.append("--impaired")
     options = []
+    record = ["--record", str(args.record.resolve())] if args.record else []
+    if args.record and (args.record.exists() or args.record.suffix != ".jsonl"):
+        raise ValueError("Choose a new .jsonl match recording path.")
     if args.hud:
         options.append("--hud")
     if args.bot:
@@ -206,9 +286,12 @@ def play(args):
     if args.hidden:
         options += ["--hidden", "--width", "960", "--height", "540", "--fps", "30"]
     if not args.duel:
-        return subprocess.run([GAME, "--practice", *common, *options]).returncode
+        solo = ["--role", args.role, "--difficulty", args.difficulty, "--seed", str(args.seed)]
+        return subprocess.run([GAME, "--practice", *common, *record, *solo, *options]).returncode
+    if args.role != "kestrel" or args.difficulty != "standard" or args.seed != 1:
+        raise ValueError("--role, --difficulty and --seed select a solo practice opponent.")
     children = []
-    host = subprocess.Popen([SERVER, "--map", LEVEL, "--exit-when-empty", *common],
+    host = subprocess.Popen([SERVER, "--map", LEVEL, "--exit-when-empty", *record, *common],
                             creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True)
     try:
@@ -280,12 +363,43 @@ def cli():
     mode.add_argument("--describe", action="store_true", help="Print commands, units and input fields.")
     mode.add_argument("--level", action="store_true", help="Print map geometry and spawns.")
     p.add_argument("--record", type=Path, help="Save successful inputs and resulting digest checks to a new file.")
+    p = command("listen", listen, "Export stereo game audio from a replay without opening a window.")
+    p.add_argument("--replay", type=Path, required=True)
+    p.add_argument("--seat", type=int, choices=(0,1), default=0)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--from-tick", type=int, default=0, help="Skip ticks through this tick before starting the mix.")
+    p = command("sweep", sweep, "Measure paired bot rounds, exchanging roles per seed. CPU only.")
+    p.add_argument("--pairs", type=int, default=16)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--matrix", action="store_true", help="Repeat each pair for all 16 tactic matchups.")
+    for role in ("cyborg", "alien"):
+        p.add_argument("--" + role, choices=["relaxed", "standard", "veteran"], default="standard")
+    p.add_argument("--details", action="store_true", help="Include per-round seeds, results and digests.")
+    p = command("bench", bench, "Measure real client prediction and server round trips. CPU only unless --render.")
+    p.add_argument("--seconds", type=int, default=6)
+    p.add_argument("--fps", type=int, default=120)
+    p.add_argument("--duel", action="store_true", help="Use two separate local clients.")
+    p.add_argument("--impaired", action="store_true", help="Apply 32..48 ms each way and 1 percent loss.")
+    p.add_argument("--port", type=int, default=PORT+2)
+    p.add_argument("--record", type=Path, help="Write a new server trace and verify it offline.")
+    p.add_argument("--render", action="store_true", help="Measure hidden Vulkan presentation as well.")
+    p.add_argument("--width", type=int, default=1280)
+    p.add_argument("--height", type=int, default=720)
     p = command("mcp", mcp_server, "Expose a private match over MCP stdio. Requires the optional Python MCP SDK.")
     p.add_argument("--config", action="store_true", help="Print a local client configuration and exit.")
     p.add_argument("--render", action="store_true", help="Include the Windows Vulkan screenshot tool.")
     p = command("check", check, "Run a scenario twice and verify exact repeatability after reset.")
     p.add_argument("--file", type=Path, help="Defaults to scenarios/first-cell.jsonl.")
     p.add_argument("--render", action="store_true", help="Verify the desktop build and capture the last tick.")
+    p = command("gallery", gallery, "Capture up to 24 named Vulkan views in one run.")
+    p.add_argument("views", nargs="*", help=", ".join(VIEWS))
+    p.add_argument("--replay", type=Path, help="JSONL simulation or server recording")
+    p.add_argument("--ticks", type=int, nargs="+", help="Increasing replay tick numbers to inspect")
+    p.add_argument("--seat", type=int, choices=[0, 1], default=0)
+    p.add_argument("--hud", action="store_true")
+    p.add_argument("--output", type=Path, default=ROOT / "out/checks/gallery")
+    p.add_argument("--width", type=int, default=1280)
+    p.add_argument("--height", type=int, default=720)
     p = command("capture", snapshot, "Capture a Vulkan frame from a view or the final tick of a replay.")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--view", choices=VIEWS)
@@ -296,6 +410,10 @@ def cli():
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=720)
     p = command("play", play, "Start solo practice. Use --duel for a server and two local clients.")
+    p.add_argument("--record", type=Path, help="Record server commands and state checks to a new .jsonl replay.")
+    p.add_argument("--role", choices=["kestrel", "mantle"], default="kestrel")
+    p.add_argument("--difficulty", choices=["relaxed", "standard", "veteran"], default="standard")
+    p.add_argument("--seed", type=int, default=1, help="Repeat a specific practice opponent.")
     p.add_argument("--duel", action="store_true", help="Closing either window ends the local session.")
     p.add_argument("--build", action="store_true", help="Build first, including the map and shaders.")
     p.add_argument("--frames", type=int, help="Exit after N frames per client.")

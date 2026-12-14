@@ -1,4 +1,5 @@
 #include "play.hpp"
+#include "motion.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -10,7 +11,7 @@ float approach(float speed,float delta) {return 1-std::exp(-speed*delta);}
 float wrapped(float a){return std::remainder(a,2*std::numbers::pi_v<float>);}
 Vec3 pose(glm::vec3 p){return {p.x,p.y,p.z};}
 }
-Play::Play(const World& w,NetworkOptions o):world(w),peer(w.fingerprint,o),state(newMatch(w)){
+Play::Play(const World& w,NetworkOptions o,Telemetry* report):world(w),peer(w.fingerprint,o),stats(report),state(newMatch(w)){
     predicted=state.players[0];yaw=predicted.yaw;lastPosition=xyz(predicted.feet);
 }
 void Play::turn(float dx,float dy) {
@@ -25,6 +26,7 @@ void Play::confirm(const Snapshot& snap) {
     const auto& me=m.players[seat];
     const auto& before=state.players[seat];
     const auto old=xyz(predicted.feet);
+    const bool returned=me.recalled!=before.recalled;
     if(reset || state.phase!=m.phase) {
         const char* phase=m.phase==Phase::Prepare?"prepare":m.phase==Phase::Hunt?"hunt":
                           m.phase==Phase::Result?"result":"waiting";
@@ -42,12 +44,45 @@ void Play::confirm(const Snapshot& snap) {
         eyeHeight=me.crouched?eyeLow:eyeStanding;
         clockOffset=time-m.tick*dt;
     }
+    if(stats) {
+        stats->seat=seat;
+        if(!stats->snapshots)stats->firstTick=m.tick;
+        if(joined) {
+            const auto gap=m.tick-state.tick;
+            stats->worstGap=std::max(stats->worstGap,gap);
+            if(gap>tickRate/snapshotRate)++stats->interpolatedGaps;
+            if(state.phase!=Phase::Waiting && m.phase==Phase::Waiting) {
+                ++stats->disconnects;
+                stats->lastDeparture=m.tick;
+            }
+        }
+        ++stats->snapshots;
+        if(!reset && returned)++stats->recalls;
+        stats->lastTick=m.tick;
+        stats->round=m.round;
+        stats->highestRound=std::max(stats->highestRound,m.round);
+        if(state.phase!=m.phase && m.phase==Phase::Hunt)++stats->releaseCount;
+        if(state.phase!=m.phase && m.phase==Phase::Result)++stats->resultCount;
+    }
     state=m;joined=true;
     while(!pending.empty()&&static_cast<std::int32_t>(pending.front().seq-me.ack)<=0) pending.pop_front();
     predicted=me;
     for(const auto& input:pending) predict(world,state,seat,predicted,input);
     auto position=xyz(predicted.feet);
-    if(reset||glm::distance(old,position)>.95f){
+    const float difference=glm::distance(old,position);
+    if(stats && !reset && !returned) {
+        stats->correction.push_back(difference);
+        // The server freezes the round before news of the result reaches
+        // either player. Retain that delta both in total and separately.
+        if(m.phase==Phase::Result)stats->finishCorrection.push_back(difference);
+        if(m.phase==Phase::Prepare||m.phase==Phase::Hunt)stats->liveCorrection.push_back(difference);
+        if(difference>stats->peakCorrection) {
+            stats->peakCorrection=difference;
+            stats->worstTick=m.tick;
+        }
+        if(difference>.95f)++stats->hardCorrections;
+    }
+    if(reset||returned||difference>.95f){
         error={};lastPosition=position;
     } else {
         const auto delta=old-position;
@@ -67,6 +102,7 @@ Hunter Play::interpolate() const {
         const auto& a=remote[i-1];const auto& b=remote[i];
         if(t>b.seconds)continue;
         const float fraction=std::clamp((t-a.seconds)/std::max(.00001f,b.seconds-a.seconds),0.f,1.f);
+        if(b.pose.recalled!=a.pose.recalled)return b.pose;
         auto p=b.pose;
         p.feet=pose(glm::mix(xyz(a.pose.feet),xyz(b.pose.feet),fraction));
         p.yaw=a.pose.yaw+wrapped(b.pose.yaw-a.pose.yaw)*fraction;
@@ -94,19 +130,33 @@ void Play::update(float realSeconds,Input input,View& v) {
         }
     }
     v.correction=glm::length(error);
+    if(stats && joined)stats->offset.push_back(v.correction);
     error*=std::exp(-delta*19.f);
+    if(v.connected && state.round==v.match.round && predicted.grounded) {
+        const auto& prev=v.match.players[seat];
+        if(!prev.grounded && prev.velocity.y<-2.f && prev.recalled==predicted.recalled)
+            v.landing=std::clamp(-.107f*prev.velocity.y,.0f,1.f);
+    }
+    v.landing=std::max(0.f,v.landing-5.3f*delta);
     const float height=predicted.crouched?eyeLow:eyeStanding;
     eyeHeight=std::lerp(eyeHeight,height,approach(19.f,delta));
     auto feet=glm::mix(lastPosition,xyz(predicted.feet),accumulator/dt);
-    v.eye=feet+error+glm::vec3(0,eyeHeight,0);
+    v.eye=feet+error+glm::vec3(0,eyeHeight-.012f*std::sin(v.landing*3.14159f),0);
     v.yaw=yaw;v.pitch=pitch;
+    updateGestures(v,state,delta);
     v.match=state;v.seat=seat;
     v.match.players[seat]=predicted;
     auto other=interpolate();
     v.match.players[1-seat]=other;
     const float speed=std::hypot(other.velocity.x,other.velocity.z);
-    stride=std::fmod(stride+speed*delta*2.08f,2*std::numbers::pi_v<float>);
+    stride=std::fmod(stride+strideRate(speed)*delta,2*std::numbers::pi_v<float>);
     v.remoteSpeed=std::min(speed*.25f,1.f);v.stride=stride;
+    v.body=joined;
+    v.localStride=std::fmod(v.localStride+strideRate(std::hypot(predicted.velocity.x,predicted.velocity.z))*delta,6.2831853f);
+    v.localLow=std::clamp((eyeStanding-eyeHeight)/(eyeStanding-eyeLow),0.f,1.f);
+    v.remoteLow=std::lerp(v.remoteLow,float(other.crouched),approach(17.f,delta));
+    v.localAim=std::lerp(v.localAim,float(predicted.aiming),approach(15.f,delta));
+    v.remoteAim=std::lerp(v.remoteAim,float(other.aiming),approach(15.f,delta));
     blend=std::lerp(blend,(state.phase==Phase::Hunt||state.phase==Phase::Result)?1.f:0.f,approach(3.4f,delta));
     v.hunt=blend; v.seconds=time;
     feedback=std::max(0.f,feedback-delta*3.38f);v.feedback=feedback;

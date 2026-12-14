@@ -1,0 +1,35 @@
+Hunters Wake audio credits
+
+boots0–4.wav, metal0–4.wav and water0–4.wav
+Footsteps on different surfaces by congusbongus
+https://opengameart.org/content/footsteps-on-different-surfaces
+
+The boots and water variations use footstep-concrete.wav by swuing.
+https://freesound.org/people/swuing/sounds/38873/
+The water variations also use Water Footsteps by EminYILDIRIM.
+https://freesound.org/people/EminYILDIRIM/sounds/608663/
+The metal variations use fboots on aluminum ladder 01 by Eelke.
+https://freesound.org/people/Eelke/sounds/462598/
+
+These fifteen variations are distributed under Creative Commons Attribution
+3.0 Unported. They were decoded, trimmed, resampled to 48 kHz mono, normalized
+and faded at the edges for this game. Playback varies pitch and perspective.
+https://creativecommons.org/licenses/by/3.0/
+
+CC0 1.0 recordings
+https://creativecommons.org/publicdomain/zero/1.0/
+
+rain.wav
+AMB Rain Loop 2 by Kresiek the Furry
+https://opengameart.org/content/amb-rain-loop-2
+Filtered and crossfaded into a 32-second stereo loop.
+
+servo0–4.wav
+Metal footsteps on concrete by thimras
+https://opengameart.org/content/metal-footsteps-on-concrete
+Selected and trimmed steps 01, 03, 04, 07 and 09.
+
+splash0–1.wav
+Water Splash and sand footsteps by peludo
+https://opengameart.org/content/water-splash-and-sand-footsteps
+Trimmed and resampled splash layers.

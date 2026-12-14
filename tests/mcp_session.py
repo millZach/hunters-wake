@@ -47,6 +47,12 @@ async def test(render):
                 output.parent.mkdir(exist_ok=True, parents=True)
                 output.write_bytes(image)
                 assert (await ask("observe"))["tick"] == 81
+            opening = await ask("reset", seed=21, swapped=True, tactics=["flank", "rush"],
+                                levels=["standard", "veteran"])
+            assert opening["players"][0]["role"] == "alien"
+            finished = await ask("step", ticks=11000, until="result", p0={"bot": True}, p1={"bot": True})
+            assert finished["state"]["phase"] == "result" and finished["events"][-1]["phase"] == "result"
+            assert [p["policy"] for p in finished["pilots"]] == ["flank", "rush"]
             assert await ask("reset") == initial
             print("MCP session passed / " + ", ".join(sorted(names)))
 

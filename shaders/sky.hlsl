@@ -19,10 +19,10 @@ float4 skyPS(Sky i):SV_Target {
     float bank=bandNoise(2.4*uv+aloft*2.+1.7);
     float cirrus=bandNoise(uv*7.5+.27*wind);
     float gap=smoothstep(.3,.78,.33*bank+.58*aloft+.09*cirrus);
-    float3 high=lerp(float3(.231,.28,.327),float3(.707,.77,.795),gap);
-    high+=.18*pow(max(0,dot(v,f.sun.xyz)),4)*float3(1,.963,.874);
+    float3 high=toDisplay(radiance(v))*(.82+.27*gap);
+    high+=.045*pow(max(0,dot(v,f.sun.xyz)),4)*float3(1,.963,.874);
     float3 col=lerp(float3(.693,.758,.795),high,smoothstep(.09,.51,h));
-    col+=.068*(cirrus-.5);
+    col+=.016*(cirrus-.5);
     if (item.animation.x<.5) col=sceneTint(col,i.h.xy/f.screen.xy);
-    return float4(col,1);
+    return float4(toLinear(col),1);
 }

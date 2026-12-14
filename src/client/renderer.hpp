@@ -12,6 +12,7 @@ public:
     Renderer(const Renderer&)=delete;
     Renderer& operator=(const Renderer&)=delete;
     void resize();
+    void finishCaptures();
     bool present(const View&,const std::filesystem::path& capture={});
     std::string deviceName() const;
 private:

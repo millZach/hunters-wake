@@ -8,7 +8,12 @@
 namespace undertow {
 inline constexpr std::uint16_t defaultPort = 27631;
 // Local-only transport. One Peer OR one server per process.
-struct NetworkOptions { std::uint16_t port{defaultPort}; bool practice{}, impaired{}; };
+struct NetworkOptions {
+    std::uint16_t port{defaultPort};
+    bool practice{}, impaired{}, startAlien{};
+    Difficulty difficulty{Difficulty::Standard};
+    std::uint32_t seed{1};
+};
 struct Snapshot { Match match; int seat{}; };
 class Peer {
 public:

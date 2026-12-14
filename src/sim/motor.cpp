@@ -46,7 +46,7 @@ void slide(const World& w, const Match& m, Hunter& p, bool x, float delta,
     auto& coord = x ? next.x : next.z;
     const float start = coord;
     coord = std::clamp(start+delta,minCoord+radius,maxCoord-radius);
-    // Horizontal speeds are bounded to < 0.12 m/tick, well below the diameter.
+    // Horizontal speeds are bounded to < 0.14 m/tick, well below the diameter.
     // Resolve each crossed face and retain the tangential component.
     eachSolid(w,m,[&](const Collider& b) {
         if (!overlaps(b,next) || b.lo.y >= next.y+height(p)-eps) return;
@@ -91,6 +91,17 @@ float axis(float value) { return std::isfinite(value) ? std::clamp(value,-1.f,1.
 } // namespace undertow::sim
 
 namespace undertow {
+float supportOffset(const World& w,const Match& m,Vec3 point) {
+    using namespace sim;
+    float offset=-.34f;
+    eachSolid(w,m,[&](const Collider& b){
+        if(b.shape==Shape::OpenRail || !overlaps(b,point,0,0))return;
+        const float d=top(b,point)-point.y;
+        if(d<=.31f && d>offset)offset=d;
+    });
+    return std::max(-.16f,offset);
+}
+
 void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& input) {
     using namespace sim;
     if (seat < 0 || seat > 1 || !p.active) return;
@@ -99,11 +110,28 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     if (m.phase != Phase::Prepare && m.phase != Phase::Hunt) return;
 
     p.crouched = (input.buttons & Crouch) || (p.crouched && !fits(w,m,p.feet,standing));
+    p.aiming=p.role==Role::Cyborg && (input.buttons & Focus) && m.phase==Phase::Hunt;
+    if (p.escape) --p.escape;
+    if (p.pulse) --p.pulse;
+    if (m.phase == Phase::Hunt && p.role == Role::Alien && !p.pulse && (input.buttons & Focus))
+        p.pulse = veilCycle;
     const bool running = !p.crouched && (input.buttons & Sprint);
     const float waterDepth = std::clamp((m.water-p.feet.y)/.75f,0.f,1.f);
-    const float speed = (p.crouched ? 2.25f : running ? maxSpeed : 4.25f)*(1-.42f*waterDepth);
+    const float runSpeed = veiled(p) ? 8.15f : maxSpeed;
+    // Mantle's splayed feet hold traction on the flooded apron. Kestrel
+    // keeps a safe line from above at the cost of giving up the short route.
+    const float drag = (p.role==Role::Alien ? .158f : .42f)*waterDepth;
     const float f = axis(input.forward), s = axis(input.strafe);
-    const float scale = speed/std::max(1.f,std::hypot(f,s));
+    const float length=std::hypot(f,s);
+    const float heading=length>.001f?f/length:1.f;
+    // A backpedal cannot match a forward sprint. Turning to run is faster,
+    // but gives up sight of the other player. Smoothly interpolate strafing.
+    const float pace=running?runSpeed:4.25f;
+    const float lateral=running?5.45f:4.02f;
+    const float directional=heading>=0?std::lerp(lateral,pace,heading):
+                                         std::lerp(lateral,3.10f,-heading);
+    const float speed=(p.crouched?2.25f:p.aiming?std::min(directional,3.16f):directional)*(1-drag);
+    const float scale = speed/std::max(1.f,length);
     const float dx = scale*(std::sin(p.yaw)*f+std::cos(p.yaw)*s)-p.velocity.x;
     const float dz = scale*(-std::cos(p.yaw)*f+std::sin(p.yaw)*s)-p.velocity.z;
     const float accel = (p.grounded ? 43.f : 13.f)*dt;
@@ -111,12 +139,37 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     p.velocity.x += blend*dx;
     p.velocity.z += blend*dz;
     // Keep the collision step bounded even when predicting from a corrected velocity.
-    const float limit = maxSpeed/std::max(maxSpeed,std::hypot(p.velocity.x,p.velocity.z));
+    const float limit = runSpeed/std::max(runSpeed,std::hypot(p.velocity.x,p.velocity.z));
     p.velocity.x *= limit;
     p.velocity.z *= limit;
-    if (p.grounded && !p.crouched && (input.buttons & Jump)) {
+    // Remember a press just before landing and permit a late takeoff at a ledge.
+    // Clearing both windows at launch prevents an accidental second jump.
+    if (p.grounded) p.groundWindow = 5;
+    else if (p.groundWindow) --p.groundWindow;
+    if (input.buttons & Jump) p.jumpWindow = 7;
+    else if (p.jumpWindow) --p.jumpWindow;
+    if (p.jumpWindow && p.groundWindow && !p.crouched) {
+        p.jumpWindow = p.groundWindow = 0;
         p.velocity.y = 6.45f;
         p.grounded = false;
+    }
+    // Share the remaining space equally on the contact normal. Keep all of
+    // the motion around the other body, even while tags are disabled. Use
+    // the same constraint on a local prediction and a server tick.
+    const auto& rival=m.players[1-seat];
+    const float rx=rival.feet.x-p.feet.x,rz=rival.feet.z-p.feet.z;
+    constexpr float separation=.80f;
+    if (rival.active && rx*rx+rz*rz<1.21f &&
+        rival.feet.y < p.feet.y+height(p) && p.feet.y < rival.feet.y+height(rival)) {
+        const float distance=std::hypot(rx,rz);
+        const float nx=distance>eps?rx/distance:(seat?1.f:-1.f);
+        const float nz=distance>eps?rz/distance:0.f;
+        const float closing=nx*p.velocity.x+nz*p.velocity.z;
+        const float allowed=std::max(-2.4f,(distance-separation)*(.5f/dt));
+        if (closing>allowed) {
+            p.velocity.x-=(closing-allowed)*nx;
+            p.velocity.z-=(closing-allowed)*nz;
+        }
     }
     auto base = bounds(w);
     if (m.phase == Phase::Prepare) {

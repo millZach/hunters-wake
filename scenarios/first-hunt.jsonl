@@ -1,0 +1,5 @@
+{"op":"reset","seed":28}
+{"op":"step","ticks":2700,"p0":{"bot":true},"p1":{"bot":true}}
+{"op":"expect","path":"/phase","equals":"hunt"}
+{"op":"step","ticks":7200,"until":"result","p0":{"bot":true},"p1":{"bot":true}}
+{"op":"expect","path":"/phase","equals":"result"}

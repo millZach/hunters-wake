@@ -1,0 +1,40 @@
+name: Undertow
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: undertow-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build game simulation and cook the level
+        run: python tools/uw.py build --agent
+      - name: Check JSON Lines and replay recovery
+        run: python tests/agent_contract.py
+      - name: Check each scenario
+        shell: bash
+        run: |
+          set -eu
+          for scenario in scenarios/*.jsonl; do
+            python tools/uw.py check --file "$scenario"
+          done
+      - name: Exercise both seats in every practice matchup
+        run: python tools/uw.py sweep --matrix --pairs 2 --seed 901
+      - name: Check MCP with a real stdio client
+        run: |
+          python -m pip install "mcp==1.30.0"
+          python tests/mcp_session.py

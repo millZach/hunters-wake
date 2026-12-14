@@ -1,4 +1,7 @@
 #include "host.hpp"
+#include "undertow/session.hpp"
+#include <fstream>
+#include <share.h>
 #include "transport.hpp"
 
 #include <algorithm>
@@ -23,19 +26,40 @@ struct Client {
     bool impaired{}, sampled{};
     Time started{Clock::now()}, received{};
     Command latest{};
+    std::deque<Command> queued;
+    Time firstQueued{};
     std::array<std::uint32_t,4> processed{};
-    std::deque<Delayed<Command>> incoming;
+    std::deque<Delayed<CommandBatch>> incoming;
     std::deque<Delayed<Writer>> outgoing;
 
-    void receive(const Command& cmd, Time now) {
-        if (sampled && !newer(cmd.input.seq,latest.input.seq)) return;
-        latest = cmd;
-        sampled = true;
-        received = now;
+    void receive(const CommandBatch& batch,Time now) {
+        for(unsigned i=0;i<batch.count;++i) {
+            const auto& cmd=batch.data[i];
+            if(sampled && !newer(cmd.input.seq,latest.input.seq))continue;
+            auto it=std::find_if(queued.begin(),queued.end(),[&](const Command& pending){
+                return !newer(cmd.input.seq,pending.input.seq);
+            });
+            if(it!=queued.end() && it->input.seq==cmd.input.seq)continue;
+            if(queued.empty())firstQueued=now;
+            queued.insert(it,cmd);
+            received=now;
+        }
+        // Bound delay after a stall or an oversampling sender. Every retained
+        // command includes cumulative press counters so one-shots survive.
+        if(queued.size()>8)while(queued.size()>3)queued.pop_front();
     }
     Input consume(const Hunter& p, Time now) {
-        if (!sampled) return {p.ack,0,0,p.yaw,p.pitch,0};
-        Input in = latest.input;
+        if(!sampled) {
+            const unsigned warmup=impaired?3:2;
+            if(queued.empty() || (queued.size()<warmup && now-firstQueued<40ms))
+                return {p.ack,0,0,p.yaw,p.pitch,0};
+        }
+        if(!queued.empty()) {
+            latest=queued.front();
+            queued.pop_front();
+            sampled=true;
+        }
+        Input in=latest.input;
         if (now-received > 300ms) {
             in.forward = in.strafe = 0;
             in.buttons = 0;
@@ -53,6 +77,17 @@ class Server {
     const World& world;
     NetworkOptions options;
     Match match;
+    PracticePilot pilot;
+    std::ofstream recording;
+    std::vector<FrameInputs> frames;
+    bool firstBlock=true;
+    void flushFrames() {
+        if(frames.empty())return;
+        recording << encodeRecording(world,match,frames,firstBlock) << std::flush;
+        if(!recording)throw std::runtime_error("Unable to save the match recording");
+        frames.clear();
+        firstBlock=false;
+    }
     HSteamListenSocket listener{};
     std::vector<Client> clients;
     std::minstd_rand rng{0x2411};
@@ -88,6 +123,7 @@ class Server {
         std::cout << "Seat " << client.seat << " left: " << reason << std::endl;
         const int other = 1-client.seat;
         const auto previous = match.players[other];
+        flushFrames();firstBlock=true;
         auto fresh = newMatch(world);
         fresh.tick = match.tick;
         if (!options.practice && previous.active) {
@@ -95,6 +131,7 @@ class Server {
             fresh.players[other].ack = previous.ack;
         }
         match = fresh;
+        pilot.reset(options.seed,{Tactic::Auto,options.difficulty});
         client.seat = -1;
     }
 
@@ -106,7 +143,10 @@ class Server {
         client.seat = match.players[0].active ? 1 : 0;
         client.impaired = options.impaired || hello.impaired;
         match.players[client.seat].active = true;
-        if (options.practice) match.players[1].active = true;
+        if (options.practice) {
+            match.players[1].active=true;
+            if(options.startAlien)std::swap(match.players[0].role,match.players[1].role);
+        }
         std::cout << "Seat " << client.seat << " joined" << (client.impaired ? " (impaired)" : "")
                   << std::endl;
     }
@@ -127,7 +167,7 @@ class Server {
                 if (!client.conn) return;
                 continue;
             }
-            Command cmd;
+            CommandBatch cmd;
             if (!decode(msg.reader(),cmd)) return disconnect(client,"Invalid input");
             if (!client.impaired) client.receive(cmd,now);
             else if (!loss() || (msg.raw->m_nFlags & k_nSteamNetworkingSend_Reliable)) {
@@ -136,7 +176,7 @@ class Server {
             }
         }
         if (!client.impaired) return;
-        std::erase_if(client.incoming,[&](const Delayed<Command>& item) {
+        std::erase_if(client.incoming,[&](const Delayed<CommandBatch>& item) {
             if (item.due > now) return false;
             client.receive(item.data,now);
             return true;
@@ -152,8 +192,13 @@ class Server {
         for (auto& c : clients) {
             if (c.seat >= 0) in[c.seat] = c.consume(match.players[c.seat],now);
         }
-        if (options.practice && match.players[1].active) in[1] = practiceInput(world,match,1);
+        if (options.practice && match.players[1].active) in[1] = pilot.sample(world,match,1);
+        // Capture only accepted gameplay commands, after network delivery,
+        // counter deduplication and practice policy. No raw devices or identity.
+        if(recording.is_open() && match.players[0].active && match.players[1].active)
+            frames.push_back(in);
         step(world,match,in);
+        if(frames.size()>=tickRate)flushFrames();
         if (match.tick % (tickRate/snapshotRate)) return;
         for (auto& c : clients) if (c.seat >= 0) {
             auto packet = encode(match,c.seat);
@@ -163,7 +208,17 @@ class Server {
     }
 
 public:
-    Server(const World& w, NetworkOptions opts) : world(w), options(opts), match(newMatch(w)) {
+    Server(const World& w, NetworkOptions opts,const std::filesystem::path& path)
+        : world(w),options(opts),match(newMatch(w)) {
+        pilot.reset(options.seed,{Tactic::Auto,options.difficulty});
+        if(!path.empty()) {
+            if(path.extension()!=L".jsonl" || std::filesystem::exists(path))
+                throw std::runtime_error("Choose a new .jsonl recording file");
+            if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path());
+            recording.open(path.c_str(),std::ios::binary|std::ios::app,_SH_DENYWR);
+            if(!recording || recording.tellp()>0)throw std::runtime_error("Could not create the match recording");
+            frames.reserve(tickRate);
+        }
         SteamNetworkingConfigValue_t callback;
         callback.SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged,
                         reinterpret_cast<void*>(&changed));
@@ -196,12 +251,14 @@ public:
             }
             std::this_thread::sleep_until(std::min(next,now+2ms));
         }
+        flushFrames();
     }
 };
 } // namespace
 
-int runServer(const World& world, NetworkOptions options, bool exitWhenEmpty, bool (*stopping)()) {
-    Server server(world,options);
+int runServer(const World& world, NetworkOptions options, bool exitWhenEmpty, bool (*stopping)(),
+              const std::filesystem::path& path) {
+    Server server(world,options,path);
     server.run(exitWhenEmpty,stopping);
     return 0;
 }

@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x01575455; // UTW, revision 1
+constexpr std::uint32_t protocol = 0x03575455; // UTW, revision 3
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,4> pulse{Jump,Interact,Shelter,Ready};
@@ -18,6 +18,19 @@ struct Command {
     Input input;
     // Every newer sample also covers short presses missing from the stream.
     std::array<std::uint32_t,4> presses{};
+};
+// Three previous ticks allow a late packet to fill a short gap without
+// waiting for round-trip retransmission. Fits under the same 256-byte limit.
+struct CommandBatch {
+    std::array<Command,4> data{};
+    std::uint8_t count{};
+    void append(const Command& cmd) {
+        if(count==data.size()) {
+            for(unsigned i=1;i<count;++i)data[i-1]=data[i];
+            --count;
+        }
+        data[count++]=cmd;
+    }
 };
 inline bool newer(std::uint32_t a, std::uint32_t b) {
     return static_cast<std::int32_t>(a-b) > 0;
@@ -64,21 +77,32 @@ inline bool decode(Reader r, Hello& h) {
     h.impaired = r.scalar<std::uint8_t>() != 0;
     return r.done();
 }
-inline Writer encode(const Command& command) {
+inline Writer encode(const CommandBatch& batch) {
     Writer w(Kind::Command);
-    const auto& in = command.input;
-    w.scalar(in.seq); w.scalar(in.forward); w.scalar(in.strafe);
-    w.scalar(in.yaw); w.scalar(in.pitch); w.scalar<std::uint16_t>(in.buttons & held);
-    for (auto n : command.presses) w.scalar(n);
+    w.scalar(batch.count);
+    for(unsigned i=0;i<batch.count;++i) {
+        const auto& in=batch.data[i].input;
+        w.scalar(in.seq);w.scalar(in.forward);w.scalar(in.strafe);
+        w.scalar(in.yaw);w.scalar(in.pitch);w.scalar<std::uint16_t>(in.buttons&held);
+        for(auto n:batch.data[i].presses)w.scalar(n);
+    }
     return w;
 }
-inline bool decode(Reader r, Command& command) {
-    if (!r.header(Kind::Command)) return false;
-    auto& in = command.input;
-    in.seq = r.scalar<std::uint32_t>(); in.forward = r.scalar<float>(); in.strafe = r.scalar<float>();
-    in.yaw = r.scalar<float>(); in.pitch = r.scalar<float>(); in.buttons = r.scalar<std::uint16_t>();
-    for (auto& n : command.presses) n = r.scalar<std::uint32_t>();
-    return r.done() && !(in.buttons & ~held) && std::abs(in.yaw) <= 1e6f;
+inline bool decode(Reader r,CommandBatch& batch) {
+    if(!r.header(Kind::Command))return false;
+    batch.count=r.scalar<std::uint8_t>();
+    if(!batch.count || batch.count>batch.data.size())return false;
+    for(unsigned i=0;i<batch.count;++i) {
+        auto& command=batch.data[i];
+        auto& in=command.input;
+        in.seq=r.scalar<std::uint32_t>();in.forward=r.scalar<float>();in.strafe=r.scalar<float>();
+        in.yaw=r.scalar<float>();in.pitch=r.scalar<float>();in.buttons=r.scalar<std::uint16_t>();
+        for(auto& n:command.presses)n=r.scalar<std::uint32_t>();
+        if(!r.ok || in.buttons&~held || std::abs(in.yaw)>1e6f || std::abs(in.pitch)>1.6f ||
+            std::abs(in.forward)>1.001f || std::abs(in.strafe)>1.001f ||
+            (i && !newer(in.seq,batch.data[i-1].input.seq)))return false;
+    }
+    return r.done();
 }
 inline Writer encode(const Match& m, int seat) {
     Writer w(Kind::State);
@@ -90,9 +114,10 @@ inline Writer encode(const Match& m, int seat) {
     for (const auto& p : m.players) {
         w.vec(p.feet); w.vec(p.velocity); w.vec(p.shelter);
         w.scalar(p.yaw); w.scalar(p.pitch); w.scalar(p.focus);
-        w.scalar(p.ack); w.scalar(p.role);
+        w.scalar(p.pulse); w.scalar(p.grace); w.scalar(p.jumpWindow); w.scalar(p.groundWindow);
+        w.scalar(p.ack); w.scalar(p.role); w.scalar(p.escape); w.scalar<std::uint8_t>(p.aiming);
         w.scalar<std::uint8_t>(int(p.active) | p.grounded<<1 | p.crouched<<2 | p.carrying<<3 |
-                               p.deployed<<4 | p.splashing<<5 | p.ready<<6);
+                               p.deployed<<4 | p.splashing<<5 | p.ready<<6 | p.recalled<<7);
     }
     return w;
 }
@@ -111,11 +136,18 @@ inline bool decode(Reader r, Snapshot& out) {
     for (auto& p : m.players) {
         p.feet = r.vec(); p.velocity = r.vec(); p.shelter = r.vec();
         p.yaw = r.scalar<float>(); p.pitch = r.scalar<float>(); p.focus = r.scalar<float>();
+        p.pulse = r.scalar<std::uint16_t>(); p.grace = r.scalar<std::uint8_t>();
+        p.jumpWindow = r.scalar<std::uint8_t>(); p.groundWindow = r.scalar<std::uint8_t>();
+        if (p.pulse>veilCycle || p.grace>focusGrace || p.jumpWindow>7 || p.groundWindow>5) return false;
         p.ack = r.scalar<std::uint32_t>(); p.role = r.scalar<Role>();
+        p.escape = r.scalar<std::uint8_t>();
+        const auto aiming=r.scalar<std::uint8_t>();
+        if(p.escape>escapeWindow || aiming>1)return false;
+        p.aiming=aiming!=0;
         const auto flags = r.scalar<std::uint8_t>();
         p.active = flags & 1; p.grounded = flags & 2; p.crouched = flags & 4;
         p.carrying = flags & 8; p.deployed = flags & 16;
-        p.splashing = flags & 32; p.ready = flags & 64;
+        p.splashing = flags & 32; p.ready = flags & 64; p.recalled = flags & 128;
         if (p.role > Role::Alien || p.focus < 0 || p.focus > 1) return false;
     }
     return r.done() && out.seat < 2 && m.players[out.seat].active && m.phase <= Phase::Result &&

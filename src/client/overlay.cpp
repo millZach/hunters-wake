@@ -88,33 +88,91 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
     if(!v.hud && !v.help && !v.debug && !waiting && !result) return verts;
     const auto& me=m.players[v.seat];
     const bool synth=me.role==Role::Cyborg;
-    const float s=std::clamp(std::min(width/1280.f,height/720.f),.78f,2.5f);
+    const float base=std::clamp(std::min(width/1280.f,height/720.f),.74f,2.5f);
+    const float s=std::min({width/410.f,height/272.f,base*((waiting||result)?1.f:v.hudScale)});
     constexpr vec4 white{.97f,.985f,.95f,1}, aqua{.63f,.965f,.96f,.98f}, amber{1,.762f,.45f,.98f};
     const auto color=synth?aqua:amber;
     const vec2 middle(width*.5f,height*.5f);
     auto msg=[&](std::string_view str,float y,float size,vec4 col, float track=0.f){
+        if(v.hud && !v.help && !result && !waiting && v.contrast) {
+            float half=std::min(float(width)*.5f, (size*.31f+track*.5f)*str.size()*s+13*s);
+            quad({middle.x-half,y-size*.92f*s},{middle.x+half,y+size*.9f*s},{.006,.023,.027,.82f});
+        }
         text(str,{middle.x,y},s*size,col,.5f,track*s);
     };
     constexpr float pi=std::numbers::pi_v<float>;
     char buf[128];
     if(v.help) {
-        quad({0,0},{width,height},{.01,.045,.057,.82});
-        float top=middle.y-167*s;
-        msg("H U N T E R S   W A K E",top,16,color,2);
-        msg("Tide Station",top+39*s,34,white);
-        const std::array<std::pair<const char*,const char*>,7> lines{{
-            {"W A S D","Move   /   Shift to run   /   Ctrl to crouch"},
-            {"SPACE","Jump"},{"E   /   Q","Gather a cell   /   Place shelter"},
-            {"CYBORG","Hold left mouse on your rival to tag"},
-            {"ALIEN","Get close enough to touch your rival"},
-            {"H   /   F3","Toggle senses   /   Frame statistics"},
-            {"ESC","Release the mouse   /   Press again to exit"}}};
-        float y=top+96*s;
-        for(auto [key,action]:lines) {
-            text(key,{middle.x-105*s,y},13*s,color,1,.7f*s);
-            text(action,{middle.x-85*s,y},16*s,white,0);y+=29*s;
+        const float u=std::min({width/620.f,height/555.f,std::clamp(std::min(width/1110.f,height/685.f),.86f,2.7f)});
+        const float left=std::min(width*.066f,86*u),top=middle.y-222*u;
+        const float panel=std::min(float(width),left+493*u);
+        const vec4 tint{.008,.042,.057,v.contrast?.97f:.88f};
+        quad({0,0},{panel,height},tint);
+        for(int i=0;i<4 && panel<width;++i) {
+            const float dx=(width-panel)/4,fade=1.f-float(i)/4;
+            quad({panel+dx*i,0},{panel+dx*(i+1),height},{tint.x,tint.y,tint.z,tint.a*fade*fade});
+            const auto begin=verts.size()-6;
+            for(int j : {1,2,4})verts[begin+j].color.a=tint.a*(fade-.25f)*(fade-.25f);
         }
-        msg("F1    Return to play",y+19*s,14,color);
+        auto row=[&](std::string_view label,float x,float y,float size,vec4 tone,float space=0.f) {
+            text(label,{left+x*u,top+y*u},size*u,tone,0,space*u);
+        };
+        std::snprintf(buf,sizeof buf,"TIDE STATION     /     ROUND %02u",m.round);
+        row(buf,0,0,14,color,1.9f);
+        row(v.options?"Options":synth?"Kestrel":"Mantle",0,53,42,white);
+        if(!v.options) {
+            if(synth) {
+                row(v.pad?"Hold RT to track your rival.":"Hold left mouse to track your rival.",0,102,19,white);
+                row("Stay on target for 1.15 seconds. Cover breaks the track.",0,130,16,white);
+            } else {
+                row(v.pad?"Tag on contact. Press RT to pulse.":"Tag on contact. Left click to pulse.",0,102,19,white);
+                row("Pulsing breaks a track. You cannot tag until it fades.",0,130,16,white);
+            }
+            line({left,top+158*u},{left+52*u,top+158*u},color,2*u);
+            const auto movement=v.pad?"Left stick":v.keys[0]+" "+v.keys[2]+" "+v.keys[1]+" "+v.keys[3];
+            const auto run=v.pad?"LB to run, B to crouch":v.keys[4]+" to run, "+v.keys[5]+" to crouch";
+            const std::array<std::pair<std::string,std::string>,5> rows{{
+                {movement,run},{v.pad?"X":v.keys[7],"Take a glowing cell"},
+                {v.pad?"Y":v.keys[8],"Face open ground and place shelter"},
+                {v.pad?"A":v.keys[6],"Jump"},{v.pad?"Back":v.keys[9],"Toggle senses"}}};
+            float y=189;
+            for(auto& [a,b]:rows) {
+                row(a,0,y,16,color,.4f);
+                row(b,117,y,b.size()>37?15.f:17.f,white);y+=31;
+            }
+            row("Your shelter brings you back once.",0,365,17,white);
+            row(m.phase==Phase::Prepare?(v.pad?"Both built? D-pad up to request an early start.":"Both built? Enter to request an early start."):
+                "After that, a tag ends the hunt.",0,391,17,white);
+        } else {
+            static const char* names[]{"Look speed","Vertical field of view","Sound","Senses size","High contrast",
+                                       "Invert vertical look","Keyboard","Restore defaults"};
+            static const char* binds[]{"Forward","Back","Left","Right","Run","Crouch","Jump","Gather","Build","Senses"};
+            for(int i=0;i<8;++i) {
+                const bool selected=i==v.option;
+                const float y=110+36*i;
+                if(selected)line({left-11*u,top+(y-10)*u},{left-11*u,top+(y+11)*u},color,2*u);
+                row(names[i],0,y,18,selected?color:white);
+                switch(i) {
+                    case 0:std::snprintf(buf,sizeof buf,"%.1fx",v.sensitivity);break;
+                    case 1:std::snprintf(buf,sizeof buf,"%.0f degrees",v.fov);break;
+                    case 2:std::snprintf(buf,sizeof buf,"%.0f%%",100*v.volume);break;
+                    case 3:std::snprintf(buf,sizeof buf,"%.0f%%",100*v.hudScale);break;
+                    case 4:std::snprintf(buf,sizeof buf,"%s",v.contrast?"On":"Off");break;
+                    case 5:std::snprintf(buf,sizeof buf,"%s",v.invert?"On":"Off");break;
+                    case 6:std::snprintf(buf,sizeof buf,"%s   /   %s",binds[v.rebind],
+                                         v.binding?"Press a key":v.keys[v.rebind].c_str());break;
+                    default:std::snprintf(buf,sizeof buf,"%s",v.pad?"A":"Enter");break;
+                }
+                row(buf,236,y,17,selected?color:white);
+            }
+            const char* note=v.settingsFailed?"Could not save. Changes apply for this session.":
+                v.binding?"Press a new key or Esc to cancel.":
+                v.option==6?"Left and right select an action. Enter to bind.":
+                v.pad?"D-pad to select and adjust":"Up and down to select. Left and right to adjust.";
+            row(note,0,394,15,white);
+        }
+        row(v.pad?"START    Return":"F1    Return",0,448,15,color);
+        row(v.pad?(v.options?"Y    Guide":"Y    Options"):(v.options?"TAB    Guide":"TAB    Options"),150,448,15,color);
     } else if (waiting||result) {
         quad({0,0},{width,height},{.009,.036,.047,result?.46f:.25f});
         msg(result?"T I D E   S T A T I O N":"H U N T E R S   W A K E",middle.y-55*s,13,color,1.8f);
@@ -122,7 +180,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
             msg(m.winner<0?"Time expired":m.winner==v.seat?"You won the hunt":"Your rival won",middle.y-10*s,36,white);
             std::snprintf(buf,sizeof buf,"Round %u     /     %u   -   %u",m.round,unsigned(m.score[v.seat]),unsigned(m.score[1-v.seat]));
             msg(buf,middle.y+33*s,16,white);
-            msg(me.ready?"Waiting for your rival":"ENTER    Swap roles and play again",middle.y+77*s,16,color);
+            msg(me.ready?"Waiting for your rival":v.pad?"A    Swap roles and play again":"ENTER    Swap roles and play again",middle.y+77*s,16,color);
         } else {
             msg(v.status.empty()?"Connecting":v.status,middle.y-5*s,v.failed?19.f:24.f,white);
             msg(v.failed?"ESC    Close":"Tide Station",middle.y+41*s,15,color);
@@ -131,24 +189,40 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
         auto total=(m.remaining+tickRate-1)/tickRate;
         const bool prep=m.phase==Phase::Prepare;
         std::snprintf(buf,sizeof buf,"%s    %02u:%02u",prep?"PREPARE":"HUNT",total/60,total%60);
-        msg(buf,37*s,14,color,1.85f);
+        msg(buf,37*s,16,color,1.55f);
         if(synth){
             quad(middle-vec2(1.45f*s),middle+vec2(1.45f*s),white);
             if(me.focus>0) arc(middle,17*s,-pi/2,me.focus*2*pi-pi/2,aqua,2*s);
             for(int i:{-1,1}) line({middle.x+i*79*s,37*s},{middle.x+i*92*s,37*s},aqua,s);
         } else {
             const float breath=s*(50+2*std::sin(v.seconds*2.2f));
-            for(float a:{0.f,pi}) arc(middle,breath,a-.32f,a+.32f,{1,.67,.30,.58},1.2f*s);
+            const float tracked=m.players[1-v.seat].focus;
+            for(float a:{0.f,pi}) {
+                arc(middle,breath,a-.36f,a+.36f,{.064,.042,.018,.79},4.f*s);
+                arc(middle,breath,a-.36f,a+.36f,amber,(v.contrast?3.1f:2.f)*s);
+                if(tracked>.0f) arc(middle,breath-6*s,a-.7f*tracked,a+.7f*tracked,white,2.4f*s);
+            }
             for(int i=-2;i<=2;i++) {
                 const vec2 p{middle.x+i*10*s,(18+i*i*1.3f)*s};
                 arc(p,1.5f*s,0,2*pi,amber,1.5f*s);
             }
         }
         const char* hint=nullptr;
-        if(me.carrying) hint=v.placeable?"Q    Place shelter":"Find open ground";
-        else if(v.nearby&&!me.deployed) hint="E    Gather cell";
-        else if(me.splashing) hint="Splashing";
-        if(hint) msg(hint,float(height)-61*s,16,white);
+        const auto& rival=m.players[1-v.seat];
+        if(me.escape||rival.escape)hint=me.escape?"Recalled   /   Break away":"Rival recalled";
+        else if(me.carrying) {
+            std::snprintf(buf,sizeof buf,"%s    Place shelter",v.pad?"Y":v.keys[8].c_str());
+            hint=v.placeable?buf:"Find open ground";
+        } else if(v.nearby&&!me.deployed) {
+            std::snprintf(buf,sizeof buf,"%s    Gather cell",v.pad?"X":v.keys[7].c_str());hint=buf;
+        } else if(prep && me.deployed && rival.deployed) {
+            hint=me.ready?"Ready    /    Waiting for rival":v.pad?"D-pad up    Ready to hunt":"Enter    Ready to hunt";
+        } else if(!synth && recovering(me))hint=veiled(me)?"Pulsing":"Recovering";
+        else if(!synth && rival.focus>0)hint="Tracked";
+        else if(!synth && me.pulse) {
+            std::snprintf(buf,sizeof buf,"Pulse    %.1f s",me.pulse*dt);hint=buf;
+        } else if(me.splashing)hint="Splashing";
+        if(hint)msg(hint,float(height)-61*s,18,white);
     }
     if(v.debug) {
         std::snprintf(buf,sizeof buf,"%3.0f fps    %.2f ms    tick %u    %.2f m",v.avgHz,v.frameMs,m.tick,v.correction);

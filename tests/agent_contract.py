@@ -49,7 +49,24 @@ def check():
         assert failed.returncode == 2
         last = json.loads(failed.stdout.splitlines()[-1])
         assert not last["ok"] and last["line"] == len(replies) + 1
-    print("Agent contract passed / two isolated matches, input recovery, replay and failure location")
+    with Session() as a, Session() as reference:
+        settings = dict(seed=123456, swapped=True, levels=["veteran", "relaxed"], tactics=["flank", "stalk"])
+        bots = dict(p0={"bot": True}, p1={"bot": True})
+        assert a.reset(**settings) == reference.reset(**settings)
+        assert a.observe()["players"][0]["role"] == "alien"
+        held = a.step(2790, **bots)
+        assert held == reference.step(2790, **bots)
+        for invalid in ({"seed": -1}, {"seed": 2**32}, {"tactics": ["rush", "typo"]},
+                        {"levels": ["relaxed"]}, {"swapped": "yes"}, {"tick": -1}):
+            reply = a.send(json.dumps({"op": "reset", **invalid}))
+            assert not reply["ok"] and a.observe() == held, reply
+        assert not a.send('{"op":"step","until":"victory"}')["ok"]
+        # Match both pilots' hidden navigation and stimulus memory after rejection.
+        state = a.step(18000, until="result", **bots)
+        assert state == reference.step(18000, until="result", **bots)
+        assert state["phase"] == "result" and state["round"] == 1
+        assert a.step(20, until="result", **bots) == state
+    print("Agent contract passed / input recovery, isolated pilots, replay, first result and failure location")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,11 @@
 #include "device.hpp"
+#include "motion.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <fstream>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 
@@ -19,15 +21,17 @@ constexpr auto colorAspect=VK_IMAGE_ASPECT_COLOR_BIT;
 constexpr auto depthAspect=VK_IMAGE_ASPECT_DEPTH_BIT;
 constexpr auto discard=VK_IMAGE_LAYOUT_UNDEFINED;
 mat4 moveTo(vec3 p) {return glm::translate(mat4(1),p);}
-FrameData uniforms(const View& view,VkExtent2D wh) {
+FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     FrameData f{};
     const auto& m=view.match;
     const auto& self=m.players[view.seat];
     const auto& other=m.players[1-view.seat];
     const float x=std::sin(view.yaw),z=-std::cos(view.yaw),c=std::cos(view.pitch);
     const vec3 direction{x*c,std::sin(view.pitch),z*c},up{0,1,0};
-    auto proj=glm::perspectiveRH_ZO(glm::radians(71.f),float(wh.width)/float(wh.height),.045f,392.f);
+    auto proj=glm::perspectiveRH_ZO(glm::radians(view.fov),float(wh.width)/float(wh.height),.045f,392.f);
     proj[1][1]*=-1;
+    proj[2][0]-=2*jitter.x/float(wh.width);
+    proj[2][1]-=2*jitter.y/float(wh.height);
     f.viewProj=proj*glm::lookAtRH(view.eye,view.eye+direction,up);
     f.invViewProj=glm::inverse(f.viewProj);
     const auto plane=std::max(.006f,m.water);
@@ -39,21 +43,25 @@ FrameData uniforms(const View& view,VkExtent2D wh) {
     f.eyeTime=vec4(view.eye,view.seconds);
     f.screen=vec4(float(wh.width),float(wh.height),m.water,plane);
     f.sun=vec4(light,1.f);
-    f.state=vec4(view.hunt,self.role==Role::Alien?1.f:0.f,view.feedback,0.f);
+    f.state=vec4(view.hunt,self.role==Role::Alien?1.f:0.f,view.feedback,veiled(other)?1.f:0.f);
+    f.flow=vec4(other.velocity.x,other.velocity.z,other.feet.y,other.grounded?1.f:0.f);
+    f.localFlow=vec4(self.velocity.x,self.velocity.z,self.feet.y,self.grounded?1.f:0.f);
+    f.interaction=vec4(std::max(self.focus,other.focus),veiled(self)?1.f:0.f,
+                       float(self.escape)/escapeWindow,float(other.escape)/escapeWindow);
     f.contact=vec4(xyz(other.feet),other.active && view.showRemote?1.f:0.f);
     f.coverA=vec4(xyz(self.shelter),self.deployed?1.f:0.f);
     f.coverB=vec4(xyz(other.shelter),other.deployed?1.f:0.f);
     return f;
 }
-void beginPass(VkCommandBuffer cmd,VkExtent2D extent,const Image* depth,VkImageView color={}) {
-    if(depth) changeImage(cmd,depth->image,depthAspect,discard,depthTarget);
+void beginPass(VkCommandBuffer cmd,VkExtent2D extent,const Image* depth,VkImageView color={},bool resume=false) {
+    if(depth && !resume) changeImage(cmd,depth->image,depthAspect,discard,depthTarget);
     VkRenderingAttachmentInfo c{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     c.imageView=color;c.imageLayout=colorTarget;
-    c.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;c.storeOp=VK_ATTACHMENT_STORE_OP_STORE;
+    c.loadOp=resume?VK_ATTACHMENT_LOAD_OP_LOAD:VK_ATTACHMENT_LOAD_OP_CLEAR;c.storeOp=VK_ATTACHMENT_STORE_OP_STORE;
     c.clearValue.color={{.31f,.46f,.54f,1.f}};
     VkRenderingAttachmentInfo d{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     d.imageView=depth?depth->view:VK_NULL_HANDLE;d.imageLayout=depthTarget;
-    d.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;
+    d.loadOp=resume?VK_ATTACHMENT_LOAD_OP_LOAD:VK_ATTACHMENT_LOAD_OP_CLEAR;
     d.storeOp=VK_ATTACHMENT_STORE_OP_STORE;
     d.clearValue.depthStencil={1,0};
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
@@ -67,7 +75,21 @@ void beginPass(VkCommandBuffer cmd,VkExtent2D extent,const Image* depth,VkImageV
 }
 
 void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,bool capture) {
-    const auto frame=uniforms(v,size);
+    // Sample the same rotated grid in motion and at rest. A cut never inherits
+    // the last viewpoint, even when several inspections share one swapchain.
+    const bool cut=!historyValid || v.cameraCut || historyRound!=v.match.round || glm::distance(v.eye,lastEye)>1.25f;
+    if(cut)frameNumber=0;
+    constexpr glm::vec2 pattern[]={{-.375f,-.125f},{.125f,-.375f},{.375f,.125f},{-.125f,.375f}};
+    const auto k=v.still?std::min(frameNumber,3u):frameNumber%4;
+    const auto jitter=v.temporal?pattern[k]:glm::vec2(0);
+    auto frame=uniforms(v,size,jitter);
+    const float stillWeight=frameNumber<4?float(frameNumber)/float(frameNumber+1):1.f;
+    const float weight=cut||!v.temporal?0.f:(v.still?stillWeight:.8f);
+    frame.previousViewProj=lastViewProj;
+    frame.temporal={weight,v.still?1.f:0.f,v.temporal?1.f:0.f,float(k)};
+    lastViewProj=frame.viewProj;
+    lastEye=v.eye;historyRound=v.match.round;++frameNumber;
+    animate(frame.bones,bind,v,footing);
     std::memcpy(slot.constants.host,&frame,sizeof frame);
     const auto& overlay=ui.draw(v,size.width,size.height);
     if(overlay.size()>maxUiVertices) throw std::runtime_error("Overlay vertex budget exceeded");
@@ -95,8 +117,15 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         const auto& other=v.match.players[1-v.seat];
         if(other.active&&v.showRemote) {
             auto model=glm::rotate(moveTo(xyz(other.feet)),-other.yaw,vec3(0,1,0));
-            if(other.crouched) model=glm::scale(model,vec3(1,.67f,1));
+
             draw(other.role==Role::Cyborg?CyborgBody:AlienBody,model,v.remoteSpeed,v.stride);
+        }
+        if(v.body && pass==Terrain) {
+            const auto& me=v.match.players[v.seat];
+            auto feet=v.eye-vec3(0,std::lerp(eyeStanding,eyeLow,v.localLow),0);
+            auto model=glm::rotate(moveTo(feet),-v.yaw,vec3(0,1,0));
+            model=glm::translate(model,vec3(0,0,.158f+.16f*v.localLow));
+            draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,-1.f,v.localStride);
         }
         for(std::size_t i=0;i<v.match.pickupOwner.size();i++){
             if(v.match.pickupOwner[i]>=0) continue;
@@ -130,11 +159,37 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     changeImage(cmd,slot.sceneColor.image,colorAspect,discard,colorTarget);
     beginPass(cmd,size,&slot.depth,slot.sceneColor.view);
     geometry(Terrain);
-    pipeline(Water);vkCmdDraw(cmd,6,1,0,0);
+    vkCmdEndRendering(cmd);
+    // Preserve the opaque color and depth. A refracted sample must not read
+    // a target while the water pass is writing to it.
+    auto preserve=[&](const Image& src,const Image& copy,VkImageAspectFlags aspect,VkImageLayout attachment) {
+        constexpr auto from=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,to=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        changeImage(cmd,src.image,aspect,attachment,from);
+        changeImage(cmd,copy.image,aspect,discard,to);
+        VkImageCopy region{};
+        region.srcSubresource=region.dstSubresource={aspect,0,0,1};
+        region.extent={size.width,size.height,1};
+        vkCmdCopyImage(cmd,src.image,from,copy.image,to,1,&region);
+        changeImage(cmd,copy.image,aspect,to,sampleTarget);
+        changeImage(cmd,src.image,aspect,from,attachment);
+    };
+    preserve(slot.sceneColor,slot.bed,colorAspect,colorTarget);
+    preserve(slot.depth,slot.bedDepth,depthAspect,depthTarget);
+    beginPass(cmd,size,&slot.depth,slot.sceneColor.view,true);
+    pipeline(Water);vkCmdDraw(cmd,6*160*160,1,0,0);
     pipeline(Rain);vkCmdDraw(cmd,6*3700,1,0,0);
     vkCmdEndRendering(cmd);
     changeImage(cmd,slot.sceneColor.image,colorAspect,colorTarget,sampleTarget);
     changeImage(cmd,slot.depth.image,depthAspect,depthTarget,sampleTarget);
+    // Two in-flight slots share the histories on the graphics queue. Wait
+    // for the last frame's read before rendering into this slot again.
+    if(!historyValid)changeImage(cmd,slots[1-cursor].history.image,colorAspect,discard,sampleTarget);
+    changeImage(cmd,slot.history.image,colorAspect,historyValid?sampleTarget:discard,colorTarget);
+    beginPass(cmd,size,nullptr,slot.history.view);
+    pipeline(Temporal);vkCmdDraw(cmd,3,1,0,0);
+    vkCmdEndRendering(cmd);
+    changeImage(cmd,slot.history.image,colorAspect,colorTarget,sampleTarget);
+    historyValid=true;
     changeImage(cmd,target.image,colorAspect,discard,colorTarget);
     beginPass(cmd,size,nullptr,target.view);
     pipeline(Resolve);vkCmdDraw(cmd,3,1,0,0);
@@ -158,13 +213,24 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
 }
 void Renderer::Impl::saveFrame(FrameSlot& slot,const std::filesystem::path& path) {
     check(vkWaitForFences(device,1,&slot.fence,VK_TRUE,UINT64_MAX),"Wait for screenshot");
-    auto bytes=static_cast<std::uint8_t*>(slot.readback.host);
-    if(format==VK_FORMAT_B8G8R8A8_UNORM)
-        for(std::size_t i=0;i<slot.readback.size;i+=4) std::swap(bytes[i],bytes[i+2]);
-    if(path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
-    if(!stbi_write_png(path.string().c_str(),int(size.width),int(size.height),4,bytes,int(size.width)*4))
-        throw std::runtime_error("Could not save screenshot");
-    std::cout<<"Captured "<<path.string()<<std::endl;
+    // Copy once before permuting channels or filtering PNG scanlines. Both
+    // involve repeated reads that are expensive in mapped upload memory.
+    if(writing.valid())writing.get();
+    std::vector<std::uint8_t> copy(slot.readback.size);
+    std::memcpy(copy.data(),slot.readback.host,copy.size());
+    writing=std::async(std::launch::async,[path,bytes=std::move(copy),extent=size,swap=format==VK_FORMAT_B8G8R8A8_UNORM]() mutable {
+        if(swap)for(std::size_t i=0;i<bytes.size();i+=4)std::swap(bytes[i],bytes[i+2]);
+        if(path.has_parent_path())std::filesystem::create_directories(path.parent_path());
+        std::ofstream out(path,std::ios::binary);
+        auto write=[](void* file,void* data,int n) {
+            static_cast<std::ofstream*>(file)->write(static_cast<const char*>(data),n);
+        };
+        const int ok=stbi_write_png_to_func(write,&out,int(extent.width),int(extent.height),4,
+                                            bytes.data(),int(extent.width)*4);
+        out.close();
+        if(!ok || !out)throw std::runtime_error("Could not save screenshot");
+        std::cout<<"Captured "<<path.filename().string()<<std::endl;
+    });
 }
 bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
     if(changed&&!rebuild()) return false;
@@ -198,9 +264,11 @@ bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
 Renderer::Renderer(SDL_Window* window,const std::filesystem::path& data,const Scene& scene,const World& world,bool vsync)
 :impl(std::make_unique<Impl>()) {
     impl->pickups=world.pickups;
+    impl->footing=world;
     impl->init(window,data,scene,vsync);
 }
 Renderer::~Renderer()=default;
+void Renderer::finishCaptures(){if(impl->writing.valid())impl->writing.get();}
 void Renderer::resize(){
     int width=0,height=0;
     SDL_GetWindowSizeInPixels(impl->window,&width,&height);

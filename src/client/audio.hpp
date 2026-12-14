@@ -1,29 +1,22 @@
 #pragma once
 #include "view.hpp"
-#include <array>
-#include <cstdint>
+#include <memory>
+#include <filesystem>
 
 struct SDL_AudioStream;
 namespace undertow {
-// A short stereo stream keeps interactive cues local and responsive.
+class Mixer;
 class Sound {
 public:
-    explicit Sound(bool enabled);
+    Sound(const World&,const std::filesystem::path&,bool enabled);
     ~Sound();
     Sound(const Sound&)=delete;
     Sound& operator=(const Sound&)=delete;
-    void update(const View& view, bool inFocus);
+    void update(const View& view,bool inFocus);
 private:
     SDL_AudioStream* stream{};
-    std::uint32_t random{4421};
-    float noise();
-    struct Cue { float pitch{},tail{},age{100},pan{},gain{},chirp{},rough{}; };
-    std::array<Cue,16> notes{};
-    std::size_t next{};
-    void ring(float hz,float length,float gain,float pan=0,float chirp=0,float rough=0);
-    std::array<float,2> walking{},low{},mid{},wind{};
-    float volume{},phase{},gust{},focus{};
-    Match previous{};
-    bool started{};
+    std::unique_ptr<Mixer> mixer;
 };
+void renderAudio(const World&,const std::filesystem::path& data,const std::filesystem::path& replay,
+                 const std::filesystem::path& output,int seat,int firstTick);
 } // namespace undertow

@@ -6,6 +6,7 @@
 *.py text eol=lf
 *.jsonl text eol=lf
 *.json text eol=lf
+*.yml text eol=lf
 *.md text eol=lf
 *.txt text eol=lf
 *.cmake text eol=lf
@@ -14,3 +15,6 @@
 *.png binary
 *.glb binary
 *.blend binary
+*.jpg binary
+*.wav binary
+*.hdr binary

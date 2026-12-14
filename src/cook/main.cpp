@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -62,10 +63,13 @@ void collectCollision(World& w,const cgltf_node& node,std::string_view name) {
             case 'W': c.climb=-1;break;
             default: throw std::runtime_error("Unknown ramp orientation");
         }
+    } else if (name.starts_with("COL_BOX_handrail") || name.starts_with("COL_BOX_deck_edge_") ||
+               name.starts_with("COL_BOX_end")) {
+        c.shape=Shape::OpenRail;
     } else if (!name.starts_with("COL_BOX_")) throw std::runtime_error("Unknown collision shape");
     w.solids.push_back(c);
 }
-void appendMesh(Scene& target,const cgltf_node& n) {
+void appendMesh(Scene& target,const cgltf_node& n,int body) {
     const Matrix matrix(&n);
     for (std::size_t k=0;k<n.mesh->primitives_count;++k) {
         const auto& prim=n.mesh->primitives[k];
@@ -77,9 +81,58 @@ void appendMesh(Scene& target,const cgltf_node& n) {
         unsigned kind=0,rgb=0;
         if (std::sscanf(prim.material->name,"m%2u_%6x",&kind,&rgb)!=2)
             throw std::runtime_error("Material name must start with mNN_RRGGBB");
+        const auto joints=cgltf_find_accessor(&prim,cgltf_attribute_type_joints,0);
+        const auto weights=cgltf_find_accessor(&prim,cgltf_attribute_type_weights,0);
+        const auto uv=cgltf_find_accessor(&prim,cgltf_attribute_type_texcoord,0);
+        if(kind==32 && !uv)throw std::runtime_error("Foliage requires atlas coordinates");
+        const auto colors=cgltf_find_accessor(&prim,cgltf_attribute_type_color,0);
+        std::array<std::uint32_t,jointCount> palette{};
+        if(body>=0) {
+            if(!joints || !weights || !n.skin || n.skin->joints_count!=jointCount)
+                throw std::runtime_error("Hunter requires a complete armature and skin weights");
+            std::array<bool,jointCount> assigned{};
+            for(std::size_t j=0;j<jointCount;++j){
+                const auto node=n.skin->joints[j];unsigned id{};
+                if(!node || !node->name || std::sscanf(node->name,"UT%2u_",&id)!=1 ||
+                   id>=jointCount || assigned[id])throw std::runtime_error("Invalid rig hierarchy");
+                assigned[id]=true;
+                palette[j]=id;
+                target.bind[body][id]=Matrix(node).point();
+            }
+        }
         const auto base=static_cast<std::uint32_t>(target.vertices.size());
         for (std::size_t i=0;i<pos->count;i++) {
-            target.vertices.push_back({matrix.point(fetch(pos,i)),matrix.normal(fetch(norm,i)),rgb,kind});
+            Vertex v{matrix.point(fetch(pos,i)),matrix.normal(fetch(norm,i)),0xff000000u|rgb,kind};
+            if(uv) {
+                float point[2]{};
+                if(!cgltf_accessor_read_float(uv,i,point,2))throw std::runtime_error("Invalid texture coordinates");
+                for(int j=0;j<2;++j) {
+                    if(!std::isfinite(point[j]) || point[j]<-.0001f || point[j]>1.0001f)
+                        throw std::runtime_error("Atlas coordinate outside the unit square");
+                    v.uv[j]=std::uint16_t(std::round(std::clamp(point[j],0.f,1.f)*65535));
+                }
+            }
+            if(colors) {
+                float c[4]{0.f,0.f,0.f,1.f};
+                if(!cgltf_accessor_read_float(colors,i,c,4))throw std::runtime_error("Invalid painted color");
+                auto byte=[](float x){return static_cast<unsigned>(std::round(255*std::sqrt(std::clamp(x,0.f,1.f))));};
+                const auto ao=static_cast<unsigned>(std::round(255*std::clamp(c[3],0.f,1.f)));
+                v.color=ao<<24|byte(c[0])<<16|byte(c[1])<<8|byte(c[2]);
+            }
+            if(body>=0) {
+                cgltf_uint indices[4]{};
+                float blend[4]{};
+                if(!cgltf_accessor_read_uint(joints,i,indices,4) || !cgltf_accessor_read_float(weights,i,blend,4))
+                    throw std::runtime_error("Missing skin data");
+                for(int j=0;j<4;j++) {
+                    if(indices[j]>=jointCount || !(blend[j]>=0 && blend[j]<=1))
+                        throw std::runtime_error("Invalid joint or weight");
+                    v.joints|=palette[indices[j]]<<(8*j);
+                    v.weights|=std::uint32_t(std::round(255*blend[j]))<<(8*j);
+                }
+                if(!v.weights)throw std::runtime_error("Unbound character vertex");
+            }
+            target.vertices.push_back(v);
         }
         const std::size_t count=prim.indices?prim.indices->count:pos->count;
         for (std::size_t i=0;i<count;i++) {
@@ -132,7 +185,7 @@ void cook(const fs::path& input,const fs::path& out) {
     for(std::size_t g=0;g<AssetCount;g++){
         auto& d=scene.draws[g];
         d.first=static_cast<std::uint32_t>(scene.indices.size());
-        for(auto* node:groups[g]) appendMesh(scene,*node);
+        for(auto* node:groups[g]) appendMesh(scene,*node,g==CyborgBody?0:g==AlienBody?1:-1);
         d.count=static_cast<std::uint32_t>(scene.indices.size())-d.first;
     }
     auto hash=writeContent(out,w,scene);
@@ -140,7 +193,7 @@ void cook(const fs::path& input,const fs::path& out) {
     auto checked=readScene(out,loaded.fingerprint);
     auto manifest=out;manifest.replace_extension(".json");
     std::ofstream file(manifest);
-    file<<"{\n  \"map\": \"Tide Station\",\n  \"version\": 1,\n  \"fingerprint\": \""<<std::hex<<hash<<std::dec
+    file<<"{\n  \"map\": \"Tide Station\",\n  \"version\": 1,\n  \"fingerprint\": \""<<std::hex<<std::setfill('0')<<std::setw(16)<<hash<<"\",\n  \"map_id\": \""<<std::setw(16)<<loaded.mapId<<std::dec
         <<"\",\n  \"colliders\": "<<w.solids.size()<<",\n  \"vertices\": "<<checked.vertices.size()
         <<",\n  \"triangles\": "<<checked.indices.size()/3<<"\n}\n";
     file.close();

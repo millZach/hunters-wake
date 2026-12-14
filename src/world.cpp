@@ -11,7 +11,7 @@ namespace undertow {
 namespace {
 using Bytes = std::vector<std::byte>;
 namespace fs = std::filesystem;
-constexpr std::uint32_t worldId=0x31575455, sceneId=0x324d5455; // UTW1 / UTM2
+constexpr std::uint32_t worldId=0x31575455, sceneId=0x344d5455; // UTW1 / UTM4
 static_assert(std::endian::native==std::endian::little && sizeof(Collider)==32);
 struct Header { std::uint32_t magic, size; std::uint64_t otherHash; };
 static_assert(sizeof(Header)==16);
@@ -87,7 +87,7 @@ void validate(const World& w) {
     for (auto& c:w.solids) {
         require(valid(c.lo) && valid(c.hi) && c.hi.x>c.lo.x && c.hi.y>c.lo.y && c.hi.z>c.lo.z,
                 "Degenerate collision box");
-        require((c.shape==Shape::Solid && c.climb==0) ||
+        require(((c.shape==Shape::Solid || c.shape==Shape::OpenRail) && c.climb==0) ||
                 (c.shape==Shape::Ramp && c.climb!=0 && c.climb>=-2 && c.climb<=2),"Invalid slope");
     }
     auto checkFloor=[&](Vec3 p) {
@@ -113,7 +113,11 @@ void validate(const Scene& s) {
     }
     require(end==s.indices.size(),"Invalid geometry ranges");
     for (auto i:s.indices) require(i<s.vertices.size(),"Mesh index out of range");
+    for (const auto& body:s.bind) for(auto joint:body)
+        require(std::abs(joint.x)<3 && std::abs(joint.y)<3 && std::abs(joint.z)<3,"Invalid joint pivot");
     for (auto& v:s.vertices) {
+        for(unsigned shift=0;shift<32;shift+=8)
+            require(((v.joints>>shift)&255)<jointCount,"Skin index outside rig");
         auto finite=[](Vec3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);};
         require(finite(v.position)&&finite(v.normal)&&v.material<64,"Invalid mesh attribute");
     }
@@ -124,7 +128,7 @@ std::uint64_t writeContent(const std::filesystem::path& p, const World& w, const
     validate(w);validate(s);
     Bytes b,m;
     append(b,w.divideZ);append(b,w.spawns);append(b,w.pickups);appendList(b,w.solids);
-    append(m,s.draws);appendList(m,s.vertices);appendList(m,s.indices);
+    append(m,s.draws);append(m,s.bind);appendList(m,s.vertices);appendList(m,s.indices);
     const auto wh=hash(b),mh=hash(m),id=combined(wh,mh);
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
     save(meshPath(p),sceneId,m,wh,id);
@@ -132,7 +136,7 @@ std::uint64_t writeContent(const std::filesystem::path& p, const World& w, const
     return id;
 }
 World readWorld(const std::filesystem::path& p) {
-    World w;auto bytes=load(p,worldId,w.fingerprint); Reader r{bytes};
+    World w;auto bytes=load(p,worldId,w.fingerprint);w.mapId=hash(bytes); Reader r{bytes};
     w.divideZ=r.take<float>();w.spawns=r.take<decltype(w.spawns)>();w.pickups=r.take<decltype(w.pickups)>();
     r.list(w.solids,4096);require(r.data.empty(),"Unexpected bytes in world");
     validate(w);return w;
@@ -140,7 +144,7 @@ World readWorld(const std::filesystem::path& p) {
 Scene readScene(const std::filesystem::path& p,std::uint64_t fingerprint) {
     std::uint64_t id{};auto bytes=load(meshPath(p),sceneId,id);
     require(fingerprint==id,"World and visible geometry are from different builds");
-    Reader r{bytes}; Scene s;s.draws=r.take<decltype(s.draws)>();
+    Reader r{bytes}; Scene s;s.draws=r.take<decltype(s.draws)>();s.bind=r.take<decltype(s.bind)>();
     r.list(s.vertices,5000000);r.list(s.indices,18000000);
     require(r.data.empty(),"Unexpected bytes in scene");validate(s);return s;
 }

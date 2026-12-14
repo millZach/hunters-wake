@@ -1,5 +1,6 @@
 """Tide Station, with identical north and south access to the main deck."""
 from geometry import *
+from yard import glazing, hatch, service_islands
 
 
 def dish(at):
@@ -80,7 +81,7 @@ def room(x1,x2,z1,z2,roof,name):
             width=(end-start)/n
             x=start+(i+.5)*width
             box(METAL,(x,5.48,z+s*.155),(width,1.78,.12))
-            box(GLASS if i!=2 or x1<0 else (10,'746745'),(x,5.5,z+s*.225),(width-.096,1.55,.04))
+            glazing(x,z,width,s,(i==2 and x1>0) or (i==0 and x1<0))
             if (i+1)%3==0:
                 for row in range(5):
                     box((2,'605e4b'),(x,5.85-.088*row,z+s*.246),(width-.083,.023,.012))
@@ -92,8 +93,7 @@ def room(x1,x2,z1,z2,roof,name):
     for x,s in ((x1,-1),(x2,1)):
         box(DARK,(x+s*.041,4.93,-2),( .21,2.65,1.8))
         box((3,'536669'),(x+s*.17,4.91,-2),(.085,2.51,1.62))
-        for i in (-.35,.35):
-            box(GLASS,(x+s*.23,5.51,-2+i),(.046,.61,.56))
+        hatch(x,-2,s)
         box(AMBER,(x+s*.21,6.50,-2),(.11,.08,1.2))
 
 
@@ -109,6 +109,14 @@ def stairs(s):
         box(RUST if j%5 else YELLOW,(1.8,h+.008,z+.175*s),(3.53,.018,.046))
         for x in (.28,3.32):
             box(STEEL,(x,h+.012,z),(.074,.02,.24))
+            for off in (-.074,.074):
+                tube(METAL,(x,h+.012,z+off),(x,h+.032,z+off),.024,6)
+        for x in (.112,1.8,3.488):
+            bolt((x,h-.069,z+s*.213),s,.017)
+        for x in (.86,2.74):
+            box((33,'373a36'),(x,h+.013,z+.115*s),(.78,.016,.054))
+            for k in range(7):
+                box((33,'93845e'),(x+(k-3)*.105,h+.022,z+.116*s),(.025,.006,.042))
     for x in (.026,3.574):
         a=V((x,3.6,z0)); b=V((x,0,z1))
         beam(TREAD,a-V((0,.172,0)),b-V((0,.172,0)),.178,.33)
@@ -121,6 +129,9 @@ def stairs(s):
             p=a.lerp(b,j/7)
             box(METAL,p+V((0,.018,0)),(.18,.09,.18))
             tube(STEEL,p+V((0,.97,0)),p+V((0,1.04,0)),.058,10)
+            for sign in (-1,1):
+                foot=p+V((sign*.066,.039,sign*.063))
+                tube(STEEL,foot,foot+V((0,.046,0)),.023,6)
     for x in (-.025,3.625):
         collider("handrail"+str(s)+"_"+str(x),(x-.045,-.01,min(z0,z1)+.23),(x+.045,4.64,max(z0,z1)-.23))
 
@@ -181,19 +192,11 @@ def deck():
             box((19,'ba8b47'),(x,3.609,z),(2.23,.013,.075))
 
 
-def crate(x,z,y=0.0,w=1.55,h=1.25,d=1.3):
-    slab((3,'536359'),(x-w*.5,y,z-d*.5),(x+w*.5,y+h,z+d*.5),f'crate{x}_{z}')
-    for ox in (-w*.43,w*.43):
-        box(STEEL,(x+ox,y+h*.5,z),(.095,h+.045,d+.08))
-    for oy in (.13,h-.12):
-        box(DARK,(x,y+oy,z),(w+.035,.104,d+.087))
-    for s in (-1,1):
-        box((18,'c8a55a'),(x,y+h*.72,z+s*(d/2+.015)),(w*.43,.24,.065))
-        for j in range(4):
-            box(METAL,(x+(j-1.5)*w*.15,y+.46,z+s*(d/2+.015)),(.03,.45,.06))
+from outfitting import cargo as crate, bolt, registration, FILM, TRIM, MOUNT
 
 
 def details():
+    service_islands()
     for x,z,w,h in ((-7.3,5.7,2.21,1.47),(-9.47,5.7,1.8,.97),(12.4,8.8,2.15,1.62),
                     (14.25,8.66,1.33,1.22),(11.7,-13.1,2,1.42),(-7.8,-9.62,2.28,1.73),
                     (-9.94,-10.05,1.72,1.02),(16.4,-18,1.85,1.38)):

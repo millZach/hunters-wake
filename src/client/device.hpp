@@ -1,4 +1,5 @@
 #pragma once
+#include <future>
 #include <volk.h>
 #include "renderer.hpp"
 #include "overlay.hpp"
@@ -27,14 +28,16 @@ struct Image {
     VkFormat format{};
 };
 struct alignas(16) FrameData {
-    glm::mat4 viewProj,mirrorProj,sunProj,invViewProj;
-    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB;
+    glm::mat4 viewProj,mirrorProj,sunProj,invViewProj,previousViewProj;
+    glm::vec4 temporal;
+    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,interaction;
+    std::array<glm::mat4,2*jointCount> bones;
 };
 struct alignas(16) DrawData {
     glm::mat4 model{1};
     glm::vec4 animation{};
 };
-static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==368);
+static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==496+128*jointCount);
 struct FrameSlot {
     VkCommandPool pool{};
     VkCommandBuffer cmd{};
@@ -42,16 +45,17 @@ struct FrameSlot {
     VkSemaphore available{};
     VkDescriptorSet descriptor{};
     Buffer constants,overlay,readback;
-    Image depth,shadow,reflection,mirrorDepth,sceneColor;
+    Image depth,shadow,reflection,mirrorDepth,sceneColor,bed,bedDepth,history;
 };
 struct PresentImage {
     VkImage image{};
     VkImageView view{};
     VkSemaphore ready{};
 };
-enum Pipeline { Terrain, Reflected, Sun, Sky, Water, Rain, Resolve, Hud, PipelineCount };
+enum Pipeline { Terrain, Reflected, Sun, Sky, Water, Rain, Temporal, Resolve, Hud, PipelineCount };
 
 struct Renderer::Impl {
+    static constexpr VkFormat hdrFormat=VK_FORMAT_R16G16B16A16_SFLOAT;
     static constexpr VkFormat depthFormat=VK_FORMAT_D32_SFLOAT;
     static constexpr int maxUiVertices=32768;
     static constexpr VkExtent2D sunSize{2048,2048};
@@ -72,6 +76,10 @@ struct Renderer::Impl {
     bool changed{true}, vsync{true};
     std::array<FrameSlot,2> slots{};
     std::size_t cursor{};
+    std::uint32_t frameNumber{},historyRound{};
+    glm::mat4 lastViewProj{1};
+    glm::vec3 lastEye{};
+    bool historyValid{};
     VkDescriptorSetLayout setLayout{};
     VkDescriptorPool descriptorPool{};
     VkPipelineLayout layout{};
@@ -79,10 +87,14 @@ struct Renderer::Impl {
     VkCommandPool immediatePool{};
     std::array<VkPipeline,PipelineCount> pipes{};
     VkSampler repeat{},clamp{},nearest{};
-    Image noise,atlas;
+    Image noise,atlas,albedo,detail,horizon;
+    bool anisotropic{};
     Buffer vertices,indices;
     std::array<Draw,AssetCount> draws{};
     std::array<Vec3,3> pickups{};
+    std::array<BindPose,2> bind{};
+    World footing;
+    std::future<void> writing;
     Overlay ui;
 
     ~Impl();
@@ -94,8 +106,10 @@ struct Renderer::Impl {
     void releaseChain();
     std::uint32_t memoryType(std::uint32_t mask,VkMemoryPropertyFlags required) const;
     Buffer buffer(VkDeviceSize bytes,VkBufferUsageFlags usage,bool mapped);
-    Image image(VkExtent2D wh,VkFormat fmt,VkImageUsageFlags usage);
-    VkImageView imageView(VkImage handle,VkFormat fmt);
+    Image image(VkExtent2D wh,VkFormat fmt,VkImageUsageFlags usage,unsigned mips=1,unsigned layers=1);
+    VkImageView imageView(VkImage handle,VkFormat fmt,unsigned mips=1,unsigned layers=1);
+    Image tiles(std::span<const std::byte>,VkFormat);
+    void loadSurfaces();
     VkCommandBuffer beginUpload();
     void finishUpload(VkCommandBuffer cmd);
     Buffer upload(std::span<const std::byte>,VkBufferUsageFlags);

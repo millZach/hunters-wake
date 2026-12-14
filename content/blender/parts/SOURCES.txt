@@ -1,0 +1,22 @@
+Kestrel head and glove topology
+
+The face and glove vertex and polygon lists in kestrel.json are adaptations of
+the MakeHuman base mesh and adult morph data from the MPFB project. Only the
+head, neck and a curled hand are included. The rest of the design is authored
+in the Blender scripts.
+
+MakeHuman community, core assets under Creative Commons Zero 1.0.
+https://static.makehumancommunity.org/about/license.html
+https://creativecommons.org/publicdomain/zero/1.0/
+https://raw.githubusercontent.com/makehumancommunity/mpfb2/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data/3dobjs/base.obj
+https://raw.githubusercontent.com/makehumancommunity/mpfb2/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data/targets/macrodetails/african-female-young.target.gz
+https://raw.githubusercontent.com/makehumancommunity/mpfb2/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data/targets/macrodetails/african-female-old.target.gz
+
+The face color values were sampled onto vertices in Blender from the CC0
+middleage_african_female skin in the MakeHuman system pack. No full skin
+image is required by the game or the Blender rebuild.
+https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+
+The adult head is a blend of the two face shapes (86/14). The glove is
+reoriented from the wrist to the middle finger, curled towards the hip,
+and mirrored by the Blender builder for the opposite hand.

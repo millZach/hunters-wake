@@ -15,7 +15,7 @@ python tools/uw.py sim --describe
 
 A fresh checkout reports `ready: false` until the first build. `build --agent` fetches three hash-checked upstream archives and compiles the level cooker and agent. It uses MSVC on Windows and `c++` or `CXX` on Linux. Rebuild after editing native code or the level. Use `--offline` once dependencies are cached.
 
-`check` replays [first-cell](scenarios/first-cell.jsonl) twice. Expect a pickup at tick 81, shelter at 82, the hunt at 2700 and water at 0.75 m at tick 5100. A second fixture covers [the timer and role swap](scenarios/role-swap.jsonl). A failed expectation returns a nonzero status and identifies the command, tick, expected value and observation.
+`check` replays [first-cell](scenarios/first-cell.jsonl) twice. Expect a pickup at tick 81, shelter at 82, the hunt at 2700 and water at 0.75 m at tick 5100. Other fixtures cover [the timer and role swap](scenarios/role-swap.jsonl) and [a complete practice duel](scenarios/first-hunt.jsonl). A failed expectation returns a nonzero status and identifies the command, tick, expected value and observation.
 
 ## Choose an interface
 
@@ -35,6 +35,19 @@ with Session() as match:
 
 Use `Session(record="out/take.jsonl")` with a new filename to save inputs and digest checkpoints. Use one context manager per independent experiment. `EngineError.reply` holds a rejected request's response. A bad command leaves the match unchanged.
 
+To run a practice matchup, swap the starting roles and stop at the first result, use the following example. The seed controls navigation, reaction and starting tactics. It does not randomize human input.
+
+```python
+from tools.undertow import Session
+
+with Session() as match:
+    match.reset(seed=28, swapped=True, tactics=["ambush", "stalk"],
+                levels=["standard", "veteran"])
+    both = {"p0": {"bot": True}, "p1": {"bot": True}}
+    end = match.step(9900, until="result", **both)
+    print(end["winner"], end["tick"], end["digest"])
+```
+
 **JSON Lines** works from any language. Start `python tools/uw.py sim`, keep stdin open and flush one UTF-8 object per line. Stdout emits one response per command. An optional `id` is echoed. The native executable can be started directly using the path returned by `doctor`.
 
 ```jsonl
@@ -50,11 +63,12 @@ Use `Session(record="out/take.jsonl")` with a new filename to save inputs and di
 - Each command advances zero ticks unless it is a `step`. The range is 1–18000 ticks per step. Commands are limited to 64 KiB.
 - Coordinates are metres in `[x,y,z]`. Y points up. Yaw 0 faces −Z. Positive yaw turns right and positive pitch looks up. Supply absolute angles in degrees.
 - The `p0` and `p1` keys always refer to seats. Roles swap on rematch. The bot flag applies to one command. Do not combine it with manual controls on the same seat.
+- `reset` accepts an unsigned 32-bit seed, a boolean `swapped`, and two optional arrays in seat order. Choose tactics from `auto`, `stalk`, `rush`, `flank`, `ambush` and levels from `relaxed`, `standard`, `veteran`. Use a full step reply to see each pilot’s policy and intent.
 - Forward and strafe range from −1 to 1. Omitted movement axes stop input. Omitted angles preserve view. Sprint, crouch and focus are held. Interact, shelter, jump and ready pulse on the first tick.
 - Read `state.players[i].nearby`, `can_place`, `placement` and `sees_other_eye` before deciding what to do. The latter tests one sightline. A tag can also succeed on visible body regions.
 - `expect` takes a JSON pointer relative to `state`. Give numeric comparisons an absolute `tolerance` when appropriate. The [stairs fixture](scenarios/stairs.jsonl) covers a crouched reversal, crossing the upper deck and splashing on descent.
-- `events` reports interactions and phase transitions, including the round result when a long step crosses the finish.
-- A digest identifies the observable state and cooked map for regression checks on the same build. It is not a promise of identical floats across arbitrary compilers. For long-lived scenarios, assert the mechanics that matter.
+- `events` reports interactions and phase transitions, including tracking, escape, pulse, recall and the result. `"until":"result"` stops a step on the first result even if the bots would immediately start another round.
+- A digest identifies the observable state and map for regression checks on the same build. Floats may vary across compilers. For long-lived scenarios, assert the mechanics that matter.
 
 **MCP** is optional. Install `mcp==1.30.0` in your Python environment. Run `python tools/uw.py mcp --config` to print a configuration for this checkout. It does not edit client settings. The stdio server owns one private match, with `describe`, `level`, `observe`, `step`, `expect` and `reset`. After the Windows desktop build, add `--render` to the configuration command to enable `screenshot`. The server exposes no shell, path input or live player controls.
 
@@ -68,6 +82,22 @@ Use `Session(record="out/take.jsonl")` with a new filename to save inputs and di
 ```
 
 For a bad transition, shorten a replay to the last good command, reduce the next step's tick count and discard expectations that refer to later ticks. Capture both seats at the same tick. The capture path uses the native Vulkan renderer on Windows, so it needs a desktop session and a compatible graphics device even with a hidden window. The camera uses the simulated pose without network smoothing. The deterministic state is the regression signal. Pixels can vary with the driver.
+
+## Gather evidence
+
+```powershell
+.\uw.cmd sweep --pairs 4 --matrix --seed 251 --details
+.\uw.cmd bench --duel --impaired --seconds 6 --record out/network.jsonl
+.\uw.cmd check --file out/network.jsonl
+.\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 2700 --seat 1 --output out/views
+.\uw.cmd listen --replay scenarios/first-hunt.jsonl --from-tick 2490 --seat 0 --output out/hunt.wav
+```
+
+- `sweep` is portable. Each seed runs once per starting seat for Kestrel. The matrix repeats the pair for all 16 tactic matchups. Read the per-role, per-seat and per-tactic results together. This measures automated opponents only.
+- `bench` uses a dedicated server and actual Windows client processes. It runs without graphics by default. `--impaired` adds 32–48 ms each way and simulates 1% packet loss. `--render` enables Vulkan. Frame intervals in a capped run describe pacing at that cap. They do not measure uncapped throughput.
+- `--record` on the bench writes the commands the server accepted. Each `frames` block has a starting tick and map ID followed by a digest checkpoint. The bench replays the recording before reporting success. Use a fresh path for each take.
+- `gallery` accepts up to 24 increasing replay ticks or a list of named views, such as `low high tunnel bridge roost portrait mantle`. Use the same ticks from the opposite seat to inspect a sightline. `listen` uses the client mixer to save stereo audio at 48 kHz.
+- The top-level `map_id` identifies the playable layout. `content_id` additionally covers the exported model data. The desktop client and server verify the complete world fingerprint at connection. A recording can survive an art-only change if the playable map and simulated outcomes still match.
 
 ## Where changes belong
 
@@ -100,4 +130,4 @@ Omit `--offline` for the first desktop build. Use `capture --help` for the view 
 .\out\bin\undertow_local_pair.exe --map out/bin/data/station.utw --impaired
 ```
 
-For art changes, edit the Blender sources and run `./uw.cmd build --offline --reexport`. Keep the exported GLB together with its source changes. Use the generated Blender scene under `out/art` for inspection. A new GLB changes the map fingerprint. Rebuild any other active agent build and regenerate local recordings before comparing frames. Keep generated binaries, caches, captures and private references out of Git.
+For art changes, edit the Blender sources and run `./uw.cmd build --offline --reexport`. Keep the exported GLB together with its source changes. Use the generated Blender scene under `out/art` for inspection. Rebuild other active agent targets after a gameplay change. When both portable and desktop agents exist, the Python wrapper selects the most recently built executable for the current OS. Keep generated binaries, caches, captures and private references out of Git.

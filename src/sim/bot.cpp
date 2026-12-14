@@ -15,7 +15,7 @@ float turn(float yaw, float target) {
 
 // Two layers preserve both routes where the bridge crosses the underpass.
 // Build only for obstructed paths, using the current shelters as obstacles.
-Vec3 route(const World& w, const Match& m, int seat, Vec3 goal) {
+std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal) {
     auto start = m.players[seat].feet;
     if (std::abs(start.y-goal.y) < .2f) {
         const int samples = static_cast<int>(flatDistance(start,goal)/.25f)+1;
@@ -31,14 +31,14 @@ Vec3 route(const World& w, const Match& m, int seat, Vec3 goal) {
                 if (!supported) { clear = false; break; }
             }
         }
-        if (clear) return goal;
+        if (clear) return {goal};
     }
 
     auto base = bounds(w);
     constexpr float spacing = .75f;
     const int nx = static_cast<int>((base.hi.x-base.lo.x)/spacing);
     const int nz = static_cast<int>((base.hi.z-base.lo.z)/spacing);
-    if (nx <= 0 || nz <= 0 || nx > 256 || nz > 256) return goal;
+    if (nx <= 0 || nz <= 0 || nx > 256 || nz > 256) return {goal};
     struct Node { Vec3 feet{}; int prev{-1}; bool open{}; };
     std::vector<Node> grid(2*nx*nz);
     int root = -1;
@@ -63,7 +63,7 @@ Vec3 route(const World& w, const Match& m, int seat, Vec3 goal) {
             if (cost < best) { best = cost; root = id; }
         }
     }
-    if (root < 0) return goal;
+    if (root < 0) return {goal};
     std::vector<int> queue{root};
     grid[root].prev = root;
     int end = root;
@@ -85,73 +85,372 @@ Vec3 route(const World& w, const Match& m, int seat, Vec3 goal) {
             }
         }
     }
-    if (end == root) return goal;
-    while (grid[end].prev != root) end = grid[end].prev;
-    return grid[end].feet;
+    if (end == root) return {goal};
+    std::vector<Vec3> path;
+    if (distance(grid[end].feet,goal)<.72f) path.push_back(goal);
+    for (int id=end;id!=root;id=grid[id].prev) path.push_back(grid[id].feet);
+    std::reverse(path.begin(),path.end());
+    return path;
 }
-
-void steer(const World& w, const Match& m, int seat, Input& cmd, Vec3 target) {
-    const auto& p = m.players[seat];
-    if (flatDistance(p.feet,target) < .36f && std::abs(p.feet.y-target.y) < .5f) return;
-    const float dir = yawTo(p.feet,route(w,m,seat,target));
-    cmd.yaw = turn(p.yaw,dir);
-    cmd.forward = std::cos(dir-cmd.yaw);
-    cmd.strafe = std::sin(dir-cmd.yaw);
-    if (flatDistance(p.feet,target) > 2.f) cmd.buttons |= Sprint;
+} // namespace
+namespace {
+unsigned mix(unsigned x) {
+    x ^= x>>16; x *= 0x7feb352dU; x ^= x>>15; x *= 0x846ca68bU;
+    return x^(x>>16);
 }
-
+bool closeTo(Vec3 p, Vec3 b, float tolerance) {
+    return flatDistance(p,b) < tolerance && std::abs(p.y-b.y)<.53f;
+}
+float angleDelta(float x) {return std::remainder(x,2*std::numbers::pi_v<float>);}
+// Watch the current bearing. Body facing and travel direction are independent.
+void look(Input& cmd, const Hunter& p, Vec3 target, float ticks, float error=0.f) {
+    const float direction=std::atan2(cmd.strafe,cmd.forward)+cmd.yaw;
+    // Preserve movement direction while turning. Combining a full sidestep
+    // with retreat can exceed unit length before the view-space rotation.
+    const float amount=std::min(1.f,std::hypot(cmd.strafe,cmd.forward));
+    const float distance=flatDistance(p.feet,target);
+    const float yaw=yawTo(p.feet,target)+error;
+    const float pitch=std::atan2(target.y-eyes(p).y,distance);
+    const float limit=3.55f*dt*ticks;
+    cmd.yaw=angleDelta(p.yaw+std::clamp(angleDelta(yaw-p.yaw),-limit,limit));
+    cmd.pitch=p.pitch+std::clamp(pitch-p.pitch,-.65f*limit,.65f*limit);
+    cmd.forward=amount*std::cos(direction-cmd.yaw);
+    cmd.strafe=amount*std::sin(direction-cmd.yaw);
+}
+// A threatened pilot samples reachable points around its current stance.
+// Work from a remembered bearing. A hidden rival cannot steer this decision.
+bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide) {
+    auto start=m.players[seat].feet;
+    const auto base=bounds(w);
+    float best=1.e6f;
+    for(int i=0;i<16;++i) {
+        const float angle=i*std::numbers::pi_v<float>*.125f;
+        const float dx=std::sin(angle)*.59f,dz=std::cos(angle)*.59f;
+        Vec3 p=start;
+        for(int j=1;j<=12;++j) {
+            p.x+=dx;p.z+=dz;
+            if(!overlaps(base,p,-radius,-radius) || !fits(w,m,p,standing))break;
+            p.y+=supportOffset(w,m,p);
+            if(std::abs(p.y-start.y)>.64f)break;
+            if(j<2 || lineOfSight(w,m,above(threat,eyeStanding),above(p,eyeLow)))continue;
+            const bool tall=!lineOfSight(w,m,above(threat,eyeStanding),above(p,eyeStanding));
+            const float progress=flatDistance(p,threat)-flatDistance(start,threat);
+            const float cost=(tall?0.f:2.4f)+j*.54f+(m.players[seat].role==Role::Alien?.25f:-.61f)*progress;
+            if(cost<best){hide=p;best=cost;}
+            break;
+        }
+    }
+    return best<1.e5f;
+}
 } // namespace
 
-Input practiceInput(const World& w, const Match& m, int seat) {
-    if (seat < 0 || seat > 1) return {};
+void PracticePilot::reset(std::uint32_t variation,PracticePlan nextPlan) {
+    *this=PracticePilot{};
+    seed=variation;
+    plan=nextPlan;
+}
+
+void PracticePilot::steer(const World& w, const Match& m, int seat, Input& cmd, Vec3 target, bool sprint) {
     const auto& p = m.players[seat];
-    Input cmd{p.ack+1,0,0,p.yaw,0,0};
-    if (m.phase == Phase::Result) { cmd.buttons = Ready; return cmd; }
-    if (m.phase == Phase::Waiting || !p.active) return cmd;
-    if (m.phase == Phase::Prepare) {
-        if (!p.carrying && !p.deployed) {
-            float best = 1e6f;
+    if (closeTo(p.feet,target,.35f)) return;
+    if (m.tick>=nextPlan || !closeTo(goal,target,1.10f) || next>=path.size()) {
+        goal=target;
+        path=route(w,m,seat,target);
+        next=0;
+        nextPlan=m.tick+37;
+    }
+    while (next+1<path.size() && closeTo(p.feet,path[next],.38f)) ++next;
+    Vec3 point=next<path.size()?path[next]:target;
+    // Move through unobstructed runs of cells without stair-stepping the view.
+    for (std::size_t j=next+1; j<path.size() && j<=next+4; ++j) {
+        Vec3 d{path[j].x-p.feet.x,0,path[j].z-p.feet.z};
+        Vec3 e{point.x-p.feet.x,0,point.z-p.feet.z};
+        if (std::abs(e.x*d.z-e.z*d.x)>.16f) break;
+        point=path[j];
+    }
+    const float dir=yawTo(p.feet,point);
+    cmd.yaw=turn(p.yaw,dir);
+    cmd.forward=std::cos(dir-cmd.yaw);
+    cmd.strafe=std::sin(dir-cmd.yaw);
+    if (sprint && flatDistance(p.feet,target)>1.65f) cmd.buttons|=Sprint;
+}
+
+Input PracticePilot::sample(const World& w,const Match& m,int seat) {
+    if (seat<0 || seat>1) return {};
+    const auto& p=m.players[seat];
+    if (round!=m.round || last>m.tick || m.phase==Phase::Waiting || !p.active) {
+        reset(seed,plan);
+        round=m.round;
+        key=mix(seed^(m.round*0x82a2b175u)^(p.role==Role::Alien?0xdb64f113u:0x5ec2a6bbu));
+        routeId=key%4;
+        tactic=plan.tactic==Tactic::Auto?Tactic(1+mix(key^0xde73aa11u)%4):plan.tactic;
+        lastProgress=p.feet;
+        last=m.tick;
+    } else if (last==m.tick) return previous;
+    const auto ticks=std::clamp(m.tick-last,1u,5u);
+    last=m.tick;
+    Input cmd{p.ack+1,0,0,p.yaw,p.pitch*.91f,0};
+    auto done=[&](const char* what) { intent=what;previous=cmd;return cmd; };
+    if(m.phase==Phase::Result) {cmd.buttons=Ready;return done("ready");}
+    if(m.phase==Phase::Waiting || !p.active) return done("waiting");
+    const float sign=north(w,seat)?-1.f:1.f;
+    const bool alien=p.role==Role::Alien;
+    const bool rookie=plan.difficulty==Difficulty::Relaxed;
+    const bool veteran=plan.difficulty==Difficulty::Veteran;
+    const bool ambush=tactic==Tactic::Ambush;
+    const bool flanking=tactic==Tactic::Flank;
+    const bool rushing=tactic==Tactic::Rush;
+    const bool stalking=tactic==Tactic::Stalk;
+    auto yard=[&](float x,float depth,float y=0.f){return Vec3{x,y,w.divideZ+sign*depth};};
+    constexpr float lanes[]{-8.25f,7.5f,12.97f,1.8f};
+    float lane=lanes[routeId];
+
+    if(m.phase==Phase::Prepare) {
+        if(!p.deployed && !p.carrying) {
+            if(nearbyPickup(w,m,seat)>=0) {cmd.buttons=Interact;return done("collect");}
+            float best=1e6f;
             Vec3 target{};
-            for (int i = 0; i < 3; ++i) {
-                if (m.pickupOwner[i] != -1 || !homeSide(w,seat,w.pickups[i].z,0)) continue;
-                const float d = flatDistance(p.feet,w.pickups[i]);
-                if (d < best) { best = d; target = w.pickups[i]; }
+            for(int i=0;i<3;++i) {
+                if(m.pickupOwner[i]!=-1 || !homeSide(w,seat,w.pickups[i].z,.01f)) continue;
+                const float d=flatDistance(p.feet,w.pickups[i]);
+                if(d<best) {best=d;target=w.pickups[i];}
             }
-            if (best < 1e6f) {
-                if (best < reach-.12f) cmd.buttons |= Interact;
-                else steer(w,m,seat,cmd,target);
-                return cmd;
-            }
+            if(best<1e6f){steer(w,m,seat,cmd,target);return done("salvage");}
         }
-        const bool northSide = north(w,seat);
-        if (p.carrying) {
-            // Build beside the entrance and leave a lane to run around the end.
-            Vec3 build{northSide ? 8.65f : 6.3f,0,w.divideZ+(northSide ? -10.f : 10.f)};
-            if (flatDistance(p.feet,build) > .55f) steer(w,m,seat,cmd,build);
+        if(p.carrying) {
+            constexpr float buildX[]{-4.35f,6.12f,13.9f,-2.16f};
+            const Vec3 build=yard(buildX[routeId],routeId==2?9.f:11.9f);
+            if(!closeTo(p.feet,build,.50f)) steer(w,m,seat,cmd,build);
             else {
-                cmd.yaw = turn(p.yaw,northSide ? std::numbers::pi_v<float> : 0.f);
-                if (std::abs(std::sin(cmd.yaw)) < .08f) cmd.buttons |= Shelter;
+                const float face=sign<0?std::numbers::pi_v<float>:0.f;
+                cmd.yaw=turn(p.yaw,face);
+                Vec3 plant;
+                if(std::abs(angleDelta(cmd.yaw-face))<.045f) {
+                    if(canPlace(w,m,seat,plant)) cmd.buttons|=Shelter;
+                    else {routeId=(routeId+1)%4; nextPlan=0;}
+                }
             }
-        } else {
-            Vec3 staging{northSide ? 6.15f : 8.85f,0,w.divideZ+(northSide ? -5.1f : 5.1f)};
-            steer(w,m,seat,cmd,staging);
-            if (flatDistance(p.feet,staging) < .4f)
-                cmd.yaw = turn(p.yaw,northSide ? std::numbers::pi_v<float> : 0.f);
+            return done("build");
         }
-        return cmd;
+        if(p.deployed && m.players[1-seat].ready) {
+            cmd.buttons=Ready;
+            return done("ready");
+        }
+        // Scout inside the home half, then set up behind a chosen lane. Vary
+        // routes by round and role so swapping seats is consequential.
+        const int until=m.remaining;
+        const bool patrol=until>tickRate*9;
+        const auto index=patrol?((m.remaining/(tickRate*8)+routeId)%4):routeId;
+        Vec3 stage=yard(lanes[index],index==3?12.72f:7.40f);
+        if(index==1) stage.x=8.92f;
+        if(index==0) stage.x=-6.39f;
+        if(index==2) stage.x=15.96f;
+        if(!patrol) {
+            // Pick a deliberate approach. An ambusher trades map control for
+            // a view down a lane, with room to retreat into the next bay.
+            if(ambush) {
+                constexpr float watch[]{-12.11f,6.34f,16.62f,-2.36f};
+                stage=yard(watch[index],alien?10.96f:14.47f);
+            } else if(stalking) {
+                constexpr float shadow[]{-9.68f,5.72f,15.88f,-2.64f};
+                stage=yard(shadow[index],alien?12.64f:15.46f);
+            } else if(flanking) stage=yard(index%2?16.05f:-12.29f,16.4f);
+        }
+        if(!closeTo(p.feet,stage,.65f)) {
+            steer(w,m,seat,cmd,stage,until<tickRate*6);
+            return done("scout");
+        }
+        const float scan=.31f*std::sin(m.tick*.024f);
+        cmd.yaw=turn(p.yaw,(sign<0?std::numbers::pi_v<float>:0.f)+scan);
+        if(alien || !patrol)cmd.buttons|=Crouch;
+        return done("watch");
     }
 
-    if (huntTicks-m.remaining < 36) return cmd;
-    const auto& target = m.players[1-seat];
-    Vec3 aim = above(target.feet,height(target)*.68f);
-    if (p.role == Role::Cyborg && lineOfSight(w,m,eyes(p),aim)) {
-        cmd.yaw = turn(p.yaw,yawTo(p.feet,aim));
-        float pitch = std::atan2(aim.y-eyes(p).y,flatDistance(p.feet,aim));
-        cmd.pitch = p.pitch+std::clamp(pitch-p.pitch,-2.f*dt,2.f*dt);
-        cmd.buttons |= Focus;
-    } else {
-        steer(w,m,seat,cmd,target.feet);
+    const auto elapsed=huntTicks-m.remaining;
+    if(!began) {began=m.tick;nextPlan=0;nextScan=0;nextDecision=m.tick;}
+    // No position feeds into steering or aim without a sight or a sound.
+    // Hearing uses coarse cells with occlusion, a range limit and staleness.
+    if (p.escape) {
+        if (waypoint.z==0.f) {
+            stimulus=0;saw=false;seenTicks=0;routeId=(routeId+1+(key>>19)%3)%4;
+            nextPlan=0;leg=0;
+            waypoint=yard(p.feet.x<4.f?12.6f:-9.62f,14.7f);
+        }
+        steer(w,m,seat,cmd,waypoint);
+        return done("escape");
     }
-    return cmd;
+    const auto& other=m.players[1-seat];
+    const float bearing=angleDelta(yawTo(p.feet,other.feet)-p.yaw);
+    const float range=flatDistance(p.feet,other.feet);
+    const Vec3 chest=above(other.feet,height(other)*.70f);
+    const bool open=lineOfSight(w,m,eyes(p),chest);
+    const float sight=rookie?23.f:veteran?36.f:32.f;
+    const bool sees=range<sight && (std::abs(bearing)<(rookie?.85f:1.02f) || range<1.35f) &&
+        open; // The shimmer is visible. It prevents a tag, not observation.
+    const float speed=std::hypot(other.velocity.x,other.velocity.z);
+    const float audible=other.splashing?18.f:veiled(other)?14.f:
+        (!other.grounded||other.crouched||speed<1.f)?0.f:speed>4.5f?10.f:5.5f;
+    const unsigned reaction=(rookie?24u:veteran?9u:13u)+(key>>10)%(rookie?16u:veteran?9u:13u);
+    if(sees){
+        if(!saw)perceived=m.tick;
+        saw=true;
+        seenTicks=m.tick-perceived;
+        // A new glimpse is not actionable until the reaction delay expires.
+        // Even the fastest practice rival must visually reacquire a lost track.
+        if(seenTicks>=reaction) {
+            if(m.tick>=nextScan || seenTicks==reaction || heard || !stimulus) {
+                lastSample=memory=other.feet;
+                nextScan=m.tick+(rookie?9:veteran?3:4)+(key>>8)%5;
+            }
+            stimulus=m.tick;
+            heard=false;
+        }
+    } else {
+        saw=false;
+        seenTicks=0;
+        if(range<audible*(open?1.f:.51f)*(rookie?.71f:1.f) && m.tick>=nextScan) {
+            memory={2.f*std::round(other.feet.x*.5f),other.feet.y>2.75f?3.6f:0.f,
+                    2.f*std::round(other.feet.z*.5f)};
+            stimulus=m.tick;
+            heard=true;
+            nextScan=m.tick+23;
+        }
+    }
+    // Move into cover while a pulse is recovering. Let the other player
+    // pass, then check a different angle instead of chasing a stale position.
+    if(m.tick<concealUntil) {
+        if(sees && seenTicks>=reaction && range<(alien?4.9f:3.f)) {
+            concealUntil=0;
+        } else {
+            if(!closeTo(p.feet,refuge,.42f))steer(w,m,seat,cmd,refuge);
+            else cmd.buttons=Crouch;
+            if(alien)look(cmd,p,above(memory,1.37f),float(ticks));
+            return done("cover");
+        }
+    }
+    if(alien && !rookie && sees && seenTicks>=reaction && m.tick>=coverCheck && !rushing) {
+        const bool danger= range>11.9f && (other.focus>.10f || (p.pulse && !veiled(p)));
+        if(danger) {
+            coverCheck=m.tick+38;
+            if(nearbyHide(w,m,seat,lastSample,refuge)) {
+                concealUntil=m.tick+152u+(key%66);
+                coverCheck=concealUntil+197;
+                nextPlan=0;
+            }
+        }
+    }
+    const bool remembered=stimulus && m.tick-stimulus<(heard?125u:235u);
+    if(sees && seenTicks>=reaction) {
+        Vec3 aim=above(lastSample,height(other)*.70f);
+        const float error=std::sin((m.tick+key%201)*.091f)*(rookie?.071f:veteran?.009f:.025f+.003f*routeId);
+        if(!alien) {
+            // Preserve separation, particularly from a fast-moving shimmer.
+            const float retreat=veiled(other)?(rookie?5.1f:veteran?13.2f:9.5f):
+                                (rushing?5.2f:flanking?7.9f:6.9f);
+            if(range<retreat && p.grounded) {
+                cmd.forward=rookie?-.81f:-.882f;
+                cmd.strafe=std::sin(.045f*m.tick+routeId)*(flanking?.78f:.52f);
+                if(veiled(other) || range<3.f)cmd.buttons|=Sprint;
+                // Check the next half stride in body space before retreating
+                // into a crate. Prefer a clear shoulder when one is open.
+                auto clear=[&](float f,float s) {
+                    auto foot=p.feet;
+                    foot.x+=f*std::sin(p.yaw)+s*std::cos(p.yaw);
+                    foot.z+=s*std::sin(p.yaw)-f*std::cos(p.yaw);
+                    foot.y+=supportOffset(w,m,foot);
+                    return fits(w,m,foot,standing);
+                };
+                if(!rookie && !clear(-.77f,cmd.strafe*.24f)) {
+                    const float lateral=cmd.strafe<0?-1.f:1.f;
+                    cmd.forward=-.13f;
+                    cmd.strafe=clear(-.08f,lateral*.83f)?lateral:-lateral;
+                }
+            } else if(range>focusRange-.8f) steer(w,m,seat,cmd,lastSample,false);
+            look(cmd,p,aim,float(ticks),error);
+            if(!veiled(other) && range<=focusRange) cmd.buttons|=Focus;
+            return done(veiled(other)?"evade":"track");
+        }
+        steer(w,m,seat,cmd,lastSample);
+        // Pulse interrupts an incoming track. It prevents contact during the
+        // burst, so reserve it for closing a gap or crossing exposed ground.
+        if(!p.pulse && range>(rookie?7.1f:5.2f) &&
+           (other.focus>(rookie?.61f:veteran?.18f:.23f) || (range<(rushing?14.4f:12.72f) && range>8.f)))
+            cmd.buttons|=Focus;
+        if(flanking && range>6.8f && range<10.4f && veiled(p)) {
+            const float direction=std::atan2(cmd.strafe,cmd.forward)+(key&256?.28f:-.28f);
+            cmd.forward=std::cos(direction);cmd.strafe=std::sin(direction);
+        }
+        if(range<2.f) {cmd.forward=1;cmd.strafe=0;cmd.yaw=yawTo(p.feet,lastSample);}
+        look(cmd,p,aim,float(ticks));
+        return done(veiled(p)?"surge":"chase");
+    }
+    if(remembered && !closeTo(p.feet,memory,1.0f)) {
+        if(!alien && heard && flatDistance(p.feet,memory)<7.f) {
+            // Face a sound from cover before exposing the previous position.
+            cmd.buttons=Crouch;
+            look(cmd,p,above(memory,1.28f),float(ticks));
+            return done("listen");
+        }
+        steer(w,m,seat,cmd,memory,alien && !heard);
+        if(flatDistance(p.feet,memory)<6.5f)look(cmd,p,above(memory,1.33f),float(ticks));
+        return done(heard?"listen":"investigate");
+    }
+
+    // Sweep from cover before committing to a crossing. Approach the
+    // opposite flank from the outside so a rush and a flank take distinct paths.
+    if(!stimulus && !rushing && elapsed<tickRate*33) {
+        const auto hold=stalking?4u+(key>>17)%7:ambush?9u+(key>>13)%12:0u;
+        if(elapsed<hold*tickRate) {
+            const float base=sign<0?std::numbers::pi_v<float>:0.f;
+            float sweep=std::sin(.021f*elapsed+.008f*float(key%159))*(ambush?.47f:.88f);
+            if(p.feet.x<-9)sweep+=sign*.37f;
+            if(p.feet.x>11)sweep-=sign*.42f;
+            cmd.yaw=turn(p.yaw,base+sweep);
+            if((elapsed/tickRate)%6<4)cmd.buttons|=Crouch;
+            return done(ambush?"ambush":"listen");
+        }
+        if(flanking && !crossing && leg==0 && elapsed<tickRate*11) {
+            auto route=yard(routeId%2?-12.43f:16.23f,14.55f);
+            if(!closeTo(p.feet,route,1.2f)) {
+                steer(w,m,seat,cmd,route,false);
+                look(cmd,p,above(yard(2,-7),1.38f),float(ticks));
+                return done("flank");
+            }
+            routeId=routeId%2?0:2;crossing=true;
+            nextPlan=0;
+        }
+    }
+
+    // Search a complete circuit, including the elevated crossing, when all
+    // information is stale. Choose a fresh angle after a failed approach.
+    lane=lanes[routeId];
+    const Vec3 enemyHome=w.spawns[1-seat].feet;
+    const Vec3 routeBook[]{
+        yard(lane,routeId==3?0.f:-5.55f,routeId==3?3.6f:0.f),
+        yard(flanking?lanes[(routeId+2)%4]:lane,-12.91f),enemyHome,
+        yard(1.8f,-12.82f), yard(1.8f,.15f,3.6f),
+        yard(1.8f,12.75f),yard(7.5f,7.1f),yard(7.55f,-7.3f),
+        yard(-3.13f,-11.7f),yard(-3.13f,9.3f),yard(16.53f,9.3f),yard(16.53f,-9.3f)};
+    const unsigned count=unsigned(std::size(routeBook));
+    if(m.tick>=nextDecision){
+        if(closeTo(p.feet,lastProgress,.42f)) ++failures;
+        else failures=0;
+        lastProgress=p.feet;
+        nextDecision=m.tick+60;
+    }
+    if(closeTo(p.feet,routeBook[leg%count],.83f)||failures>=3) {
+        ++leg;failures=0;nextPlan=0;
+        if(leg%count==0)routeId=(routeId+1)%4;
+    }
+    const Vec3 point=routeBook[leg%count];
+    const bool quiet=!rushing && ((alien && leg%3==0) || (stalking && leg%4<2)) && elapsed<34*tickRate;
+    steer(w,m,seat,cmd,point,!quiet && (rushing || elapsed>34*tickRate));
+    if(quiet) cmd.buttons|=Crouch;
+    if(std::hypot(cmd.forward,cmd.strafe)>.1f){
+        const float dir=cmd.yaw+std::atan2(cmd.strafe,cmd.forward);
+        const float scan=std::sin(.043f*m.tick+routeId)*.56f+dir;
+        look(cmd,p,above({p.feet.x+std::sin(scan)*5.f,p.feet.y,p.feet.z-std::cos(scan)*5.f},1.34f),float(ticks));
+    }
+    return done(quiet?"stalk":"sweep");
 }
 } // namespace undertow

@@ -4,6 +4,9 @@
 #include <iostream>
 #include <limits>
 #include <random>
+#include <fstream>
+#include <bit>
+#include "undertow/surfaces.hpp"
 
 namespace undertow {
 namespace {
@@ -97,6 +100,11 @@ void Renderer::Impl::initDevice() {
     f13.synchronization2=VK_TRUE;f13.dynamicRendering=VK_TRUE;
     VkDeviceCreateInfo dc{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     const char* extensions[]={VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkPhysicalDeviceFeatures available{},enabled{};
+    vkGetPhysicalDeviceFeatures(physical,&available);
+    enabled.samplerAnisotropy=available.samplerAnisotropy;
+    anisotropic=enabled.samplerAnisotropy!=0;
+    dc.pEnabledFeatures=&enabled;
     dc.pNext=&f13;dc.pQueueCreateInfos=&q;dc.queueCreateInfoCount=1;
     dc.enabledExtensionCount=1;dc.ppEnabledExtensionNames=extensions;
     check(vkCreateDevice(physical,&dc,nullptr,&device),"vkCreateDevice");
@@ -138,26 +146,37 @@ Buffer Renderer::Impl::buffer(VkDeviceSize bytes,VkBufferUsageFlags usage,bool m
         alloc.allocationSize=r.size;
         alloc.memoryTypeIndex=memoryType(r.memoryTypeBits,mapped?
             (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT):VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        // Upload memory is often write-combined. Use cacheable host memory
+        // for readback when available, keeping the coherent fallback above.
+        if(mapped && usage==VK_BUFFER_USAGE_TRANSFER_DST_BIT) {
+            constexpr auto required=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT|
+                                    VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+            for(std::uint32_t i=0;i<memoryProperties.memoryTypeCount;++i) {
+                if((r.memoryTypeBits&(1u<<i)) && (memoryProperties.memoryTypes[i].propertyFlags&required)==required){
+                    alloc.memoryTypeIndex=i;break;
+                }
+            }
+        }
         check(vkAllocateMemory(device,&alloc,nullptr,&b.memory),"Buffer memory");
         check(vkBindBufferMemory(device,b.buffer,b.memory,0),"Bind buffer");
         if(mapped) check(vkMapMemory(device,b.memory,0,bytes,0,&b.host),"Map buffer");
     } catch(...) {destroy(b);throw;}
     return b;
 }
-VkImageView Renderer::Impl::imageView(VkImage handle,VkFormat fmt) {
+VkImageView Renderer::Impl::imageView(VkImage handle,VkFormat fmt,unsigned mips,unsigned layers) {
     VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    view.image=handle;view.viewType=VK_IMAGE_VIEW_TYPE_2D;view.format=fmt;
+    view.image=handle;view.viewType=layers>1?VK_IMAGE_VIEW_TYPE_2D_ARRAY:VK_IMAGE_VIEW_TYPE_2D;view.format=fmt;
     const VkImageAspectFlags aspect=fmt==depthFormat?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT;
-    view.subresourceRange={aspect,0,1,0,1};
+    view.subresourceRange={aspect,0,mips,0,layers};
     VkImageView result{};
     check(vkCreateImageView(device,&view,nullptr,&result),"Image view");
     return result;
 }
-Image Renderer::Impl::image(VkExtent2D size,VkFormat fmt,VkImageUsageFlags usage) {
+Image Renderer::Impl::image(VkExtent2D size,VkFormat fmt,VkImageUsageFlags usage,unsigned mips,unsigned layers) {
     Image i{}; i.extent=size;i.format=fmt;
     VkImageCreateInfo desc{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     desc.imageType=VK_IMAGE_TYPE_2D;desc.extent={size.width,size.height,1};
-    desc.mipLevels=1;desc.arrayLayers=1;desc.format=fmt;desc.samples=VK_SAMPLE_COUNT_1_BIT;
+    desc.mipLevels=mips;desc.arrayLayers=layers;desc.format=fmt;desc.samples=VK_SAMPLE_COUNT_1_BIT;
     desc.tiling=VK_IMAGE_TILING_OPTIMAL;desc.usage=usage;
     check(vkCreateImage(device,&desc,nullptr,&i.image),"Image creation");
     try {
@@ -167,7 +186,7 @@ Image Renderer::Impl::image(VkExtent2D size,VkFormat fmt,VkImageUsageFlags usage
         alloc.memoryTypeIndex=memoryType(r.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         check(vkAllocateMemory(device,&alloc,nullptr,&i.memory),"Image memory");
         check(vkBindImageMemory(device,i.image,i.memory,0),"Bind image");
-        i.view=imageView(i.image,fmt);
+        i.view=imageView(i.image,fmt,mips,layers);
     } catch(...) {destroy(i);throw;}
     return i;
 }
@@ -224,8 +243,77 @@ Image Renderer::Impl::texture(std::span<const std::byte> data,VkExtent2D wh,VkFo
     destroy(b);return out;
 }
 
+Image Renderer::Impl::tiles(std::span<const std::byte> source,VkFormat format) {
+    using namespace surfaces;
+    constexpr std::uint32_t levels=std::bit_width(side);
+    Image dst{};
+    Buffer staging=buffer(source.size(),VK_BUFFER_USAGE_TRANSFER_SRC_BIT,true);
+    try {
+        std::memcpy(staging.host,source.data(),source.size());
+        dst=image({side,side},format,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|
+                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT,levels,layers);
+        auto c=beginUpload();
+        auto transition=[&](unsigned first,unsigned count,VkImageLayout from,VkImageLayout to) {
+            VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+            const auto a=dependency(from),b=dependency(to);
+            barrier.srcStageMask=a.stage;barrier.srcAccessMask=a.access;
+            barrier.dstStageMask=b.stage;barrier.dstAccessMask=b.access;
+            barrier.oldLayout=from;barrier.newLayout=to;
+            barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            barrier.image=dst.image;
+            barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,first,count,0,layers};
+            VkDependencyInfo info{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            info.imageMemoryBarrierCount=1;info.pImageMemoryBarriers=&barrier;
+            vkCmdPipelineBarrier2(c,&info);
+        };
+        constexpr auto write=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        constexpr auto read=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        constexpr auto sample=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        transition(0,levels,VK_IMAGE_LAYOUT_UNDEFINED,write);
+        VkBufferImageCopy copy{};
+        copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,layers};
+        copy.imageExtent={side,side,1};
+        vkCmdCopyBufferToImage(c,staging.buffer,dst.image,write,1,&copy);
+        for(unsigned n=1;n<levels;++n) {
+            transition(n-1,1,write,read);
+            const int size=int(side>>n);
+            VkImageBlit blit{};
+            blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,n-1,0,layers};
+            blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,n,0,layers};
+            blit.srcOffsets[1]={2*size,2*size,1};
+            blit.dstOffsets[1]={size,size,1};
+            vkCmdBlitImage(c,dst.image,read,dst.image,write,1,&blit,VK_FILTER_LINEAR);
+        }
+        transition(0,levels-1,read,sample);
+        transition(levels-1,1,write,sample);
+        finishUpload(c);
+    } catch (...) {destroy(staging);destroy(dst);throw;}
+    destroy(staging);
+    return dst;
+}
+
+void Renderer::Impl::loadSurfaces() {
+    using namespace surfaces;
+    std::ifstream input(data/"station.usf",std::ios::binary);
+    auto id=header;
+    auto read=[&](void* where,std::size_t bytes) {
+        if(!input.read(static_cast<char*>(where),bytes))
+            throw std::runtime_error("Missing or incomplete surface data. Rebuild undertow_materials.");
+    };
+    read(id.data(),sizeof(id));
+    if(id!=header)throw std::runtime_error("Unexpected station.usf version");
+    std::vector<std::byte> pixels(planeBytes);
+    read(pixels.data(),planeBytes);
+    albedo=tiles(pixels,VK_FORMAT_R8G8B8A8_SRGB);
+    read(pixels.data(),planeBytes);
+    detail=tiles(pixels,VK_FORMAT_R8G8B8A8_UNORM);
+    pixels.resize(skyBytes);
+    read(pixels.data(),skyBytes);
+    horizon=texture(pixels,{panoramaW,panoramaH},VK_FORMAT_R16G16B16A16_SFLOAT);
+}
+
 void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,const Scene& scene,bool sync) {
-    window=win;data=root;vsync=sync;draws=scene.draws;
+    window=win;data=root;vsync=sync;draws=scene.draws;bind=scene.bind;
     initDevice();
     initDescriptors();
     vertices=upload(std::as_bytes(std::span(scene.vertices)),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -235,6 +323,7 @@ void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,cons
     for(auto& x:random) x=generator();
     noise=texture(std::as_bytes(std::span(random)),{256,256},VK_FORMAT_R8G8B8A8_UNORM);
     atlas=texture(std::as_bytes(std::span(ui.pixels())),{Overlay::side,Overlay::side},VK_FORMAT_R8_UNORM);
+    loadSurfaces();
     initSlots();
     rebuild();
 }

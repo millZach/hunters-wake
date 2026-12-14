@@ -1,0 +1,27 @@
+Tide Station surface scans and environment lighting
+Source files from Poly Haven, supplied under CC0 1.0.
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+0  https://polyhaven.com/a/concrete_wall_009
+1  https://polyhaven.com/a/dirty_concrete
+2  https://polyhaven.com/a/seaside_rock
+3  https://polyhaven.com/a/metal_plate_02
+4  https://polyhaven.com/a/rusty_metal_02
+5  https://polyhaven.com/a/terlenka
+6  https://polyhaven.com/a/fabric_leather_02
+7  https://polyhaven.com/a/pine_bark
+8  https://polyhaven.com/a/concrete_layers
+
+Diffuse, OpenGL normal and AO/roughness/metalness maps are the 1K JPEG downloads.
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{asset}/{asset}_{diff|nor_gl|arm}_1k.jpg
+
+The overcast environment is the original 2K HDR panorama.
+https://polyhaven.com/a/cannon
+https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/cannon_2k.hdr
+
+9  Pine Tree 01, twig diffuse, alpha, OpenGL normal and AO/roughness/metalness.
+   Rico Cilliers and Rob Tuytel, https://polyhaven.com/a/pine_tree_01
+   https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_twig_{diff|alpha|nor_gl|arm}_1k.jpg
+
+The CC0 dedication covers these source assets only.

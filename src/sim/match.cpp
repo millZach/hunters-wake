@@ -47,6 +47,7 @@ bool canPlace(const World& w, const Match& m, int seat, Vec3& position) {
 bool sim::focused(const World& w, const Match& m, const Hunter& c, const Hunter& a) {
     const Vec3 from = eyes(c);
     const float range = flatDistance(from,a.feet);
+    if (range > focusRange || veiled(a)) return false;
     Vec3 target = a.feet;
     target.y += std::clamp(from.y+range*std::tan(c.pitch)-a.feet.y,.35f,height(a)-.05f);
     const float dx = target.x-from.x, dy = target.y-from.y, dz = target.z-from.z;
@@ -60,7 +61,7 @@ bool sim::focused(const World& w, const Match& m, const Hunter& c, const Hunter&
 int nearbyPickup(const World& w, const Match& m, int seat) {
     if (seat < 0 || seat > 1 || (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt)) return -1;
     const auto& p = m.players[seat];
-    if (!p.active || p.carrying || p.deployed) return -1;
+    if (!p.active || p.carrying || p.deployed || p.recalled) return -1;
     float best = reach*reach;
     int id = -1;
     for (int i = 0; i < 3; ++i) {
@@ -101,11 +102,30 @@ void finish(Match& m, int winner) {
     if (winner >= 0) ++m.score[winner];
     for (auto& p : m.players) {
         p.velocity = {};
+        p.aiming = false;
         p.splashing = false;
         p.ready = false;
     }
 }
 
+void tag(Match& m,int winner) {
+    auto& victim=m.players[1-winner];
+    if (!victim.deployed || victim.recalled) {
+        finish(m,winner);
+        return;
+    }
+    // A shelter is a one-use anchor. Its own volume has already passed the
+    // placement, support and overlap tests. Consume it before returning there.
+    victim.deployed=false;
+    victim.recalled=true;
+    victim.feet=victim.shelter;
+    victim.velocity={};
+    victim.grounded=true;
+    victim.splashing=false;
+    victim.escape=escapeWindow;
+    victim.jumpWindow=victim.groundWindow=0;
+    for(auto& p:m.players) {p.focus=0;p.grace=0;}
+}
 void reset(const World& w, Match& m, bool rematch) {
     Match next = newMatch(w);
     next.tick = m.tick;
@@ -146,13 +166,23 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
         if (m.players[0].ready && m.players[1].ready) reset(w,m,true);
         return;
     }
-    for (int i = 0; i < 2; ++i) predict(w,m,i,m.players[i],inputs[i]);
+    // Use the same starting positions for both contact constraints.
+    const Match before=m;
+    for (int i = 0; i < 2; ++i) predict(w,before,i,m.players[i],inputs[i]);
     // Alternate priority on simultaneous attempts to collect the same item.
     const int first = static_cast<int>(m.tick & 1u);
     interact(w,m,first,inputs[first].buttons);
     interact(w,m,1-first,inputs[1-first].buttons);
     if (m.phase == Phase::Prepare) {
-        if (--m.remaining == 0) {
+        const bool equipped=m.players[0].deployed && m.players[1].deployed;
+        bool agreed=true;
+        for(int i=0;i<2;++i) {
+            auto& p=m.players[i];
+            if(equipped && (inputs[i].buttons & Ready))p.ready=true;
+            agreed=agreed && p.ready;
+        }
+        if (--m.remaining == 0 || agreed) {
+            for(auto& p:m.players)p.ready=false;
             m.phase = Phase::Hunt;
             m.remaining = huntTicks;
         }
@@ -161,18 +191,31 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
     const int cyborg = m.players[0].role == Role::Cyborg ? 0 : 1;
     auto& c = m.players[cyborg];
     const auto& a = m.players[1-cyborg];
-    if (flatDistance(c.feet,a.feet) <= 1.05f &&
+    const bool live=!a.escape && !c.escape;
+    if (live && !recovering(a) && flatDistance(c.feet,a.feet) <= 1.05f &&
         a.feet.y < c.feet.y+height(c) && c.feet.y < a.feet.y+height(a) &&
         lineOfSight(w,m,above(c.feet,.5f*height(c)),above(a.feet,.5f*height(a)))) {
-        finish(m,1-cyborg);
-        return;
+        tag(m,1-cyborg);
+        if(m.phase==Phase::Result)return;
     }
-    const bool locked = (inputs[cyborg].buttons & Focus) && focused(w,m,c,a);
-    c.focus = locked ? std::min(1.f,c.focus+1.f/(.8f*tickRate)) : 0.f;
+    const bool locked = !a.escape && !c.escape && (inputs[cyborg].buttons & Focus) && focused(w,m,c,a);
+    if (locked) {
+        c.focus = std::min(1.f,c.focus+1.f/focusDuration);
+        c.grace = focusGrace;
+    } else if (c.grace && (inputs[cyborg].buttons & Focus) && !veiled(a) &&
+               flatDistance(c.feet,a.feet) <= focusRange &&
+               lineOfSight(w,m,eyes(c),above(a.feet,height(a)*.68f))) {
+        // A few frames of aim jitter do not cost an entire track. Hard cover,
+        // dropping the input and a mantle pulse still sever it immediately.
+        --c.grace;
+    } else {
+        c.focus = 0;
+        c.grace = 0;
+    }
     if (c.focus >= 1.f-eps) {
         c.focus = 1.f;
-        finish(m,cyborg);
-        return;
+        tag(m,cyborg);
+        if(m.phase==Phase::Result)return;
     }
     --m.remaining;
     m.water = -.25f+std::min(1.f,(huntTicks-m.remaining)/(40.f*tickRate));

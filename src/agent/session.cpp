@@ -41,6 +41,18 @@ const char* phase(Phase p) {
     }
     return "invalid";
 }
+constexpr std::array tactics{"auto","stalk","rush","flank","ambush"};
+constexpr std::array levels{"relaxed","standard","veteran"};
+template<std::size_t N> unsigned option(const Json& j,const char* name,int seat,
+                                       const std::array<const char*,N>& values,unsigned fallback) {
+    if(!j.contains(name))return fallback;
+    const auto& pair=j.at(name);
+    if(!pair.is_array() || pair.size()!=2 || !pair[seat].is_string())
+        throw std::invalid_argument(std::string(name)+" expects one name per seat");
+    const auto index=std::find(values.begin(),values.end(),pair[seat].get<std::string>());
+    if(index==values.end())throw std::invalid_argument(std::string("Unknown ")+name+" value");
+    return unsigned(index-values.begin());
+}
 Json actions() {
     return {{"sprint",int(Sprint)},{"crouch",int(Crouch)},{"interact",int(Interact)},
         {"shelter",int(Shelter)},{"focus",int(Focus)},{"jump",int(Jump)},{"ready",int(Ready)}};
@@ -67,6 +79,16 @@ Controls controls(const Json& s,const Hunter& p) {
     }
     return c;
 }
+Input recorded(const Json& row) {
+    if(!row.is_array() || row.size()!=5)throw std::invalid_argument("Expected five fields per recorded seat");
+    for(int i=0;i<4;++i)
+        if(!row[i].is_number() || !std::isfinite(row[i].get<float>()) || std::abs(row[i].get<float>())>1e6f)
+            throw std::invalid_argument("Invalid recorded axis");
+    if(!row[4].is_number_integer() || row[4]<0 || row[4]>127)
+        throw std::invalid_argument("Invalid recorded button mask");
+    return {0,row[0].get<float>(),row[1].get<float>(),row[2].get<float>(),row[3].get<float>(),
+            row[4].get<std::uint16_t>()};
+}
 Json snapshot(const World& w, const Match& m) {
     Json players=Json::array(),pickups=Json::array();
     for(int i=0;i<2;i++){
@@ -83,13 +105,19 @@ Json snapshot(const World& w, const Match& m) {
             {"yaw",p.yaw/radians},{"pitch",p.pitch/radians},{"grounded",p.grounded},{"crouched",p.crouched},
             {"carrying",p.carrying},{"shelter",p.deployed?vec(p.shelter):Json(nullptr)},
             {"can_place",canBuild},{"placement",canBuild?vec(prospective):Json(nullptr)},
-            {"splashing",p.splashing},{"focus",p.focus},{"ready",p.ready},{"nearby",near},
+            {"splashing",p.splashing},{"focus",p.focus},{"focus_grace",p.grace},{"aiming",p.aiming},
+            {"veil_ticks",std::max(0,int(p.pulse)-veilCycle+veilDuration)},
+            {"recovery_ticks",std::max(0,int(p.pulse)-veilCycle+veilDuration+veilRecovery)},
+            {"pulse_cooldown",p.pulse},{"recalled",p.recalled},{"escape_ticks",p.escape},
+            {"can_tag",p.role==Role::Alien && m.phase==Phase::Hunt && !recovering(p) &&
+                !p.escape && !m.players[1-i].escape},{"ready",p.ready},{"nearby",near},
             {"sees_other_eye",lineOfSight(w,m,view,target)}});
     }
     for(int i=0;i<3;i++) pickups.push_back({{"id",i},{"feet",vec(w.pickups[i])},{"owner",int(m.pickupOwner[i])}});
     Json result={{"tick",m.tick},{"round",m.round},{"remaining",m.remaining},{"phase",phase(m.phase)},
         {"water",m.water},{"winner",int(m.winner)},{"score",m.score},{"players",players},{"pickups",pickups}};
-    std::uint64_t h=w.fingerprint;
+    // Cosmetics must not invalidate a deterministic physics recording.
+    std::uint64_t h=w.mapId;
     for(unsigned char c:result.dump()) {h^=c;h*=1099511628211ull;}
     result["digest"]=hexId(h);
     return result;
@@ -97,29 +125,59 @@ Json snapshot(const World& w, const Match& m) {
 Json level(const World& w) {
     Json boxes=Json::array();
     for(auto& b:w.solids) boxes.push_back({{"lo",vec(b.lo)},{"hi",vec(b.hi)},
-         {"kind",b.shape==Shape::Solid?"box":"ramp"},{"climb",b.climb}});
+         {"kind",b.shape==Shape::Solid?"box":b.shape==Shape::OpenRail?"open_rail":"ramp"},{"climb",b.climb}});
     return {{"name","Tide Station"},{"divide_z",w.divideZ},{"colliders",boxes},
         {"spawns",Json::array({vec(w.spawns[0].feet),vec(w.spawns[1].feet)})},
         {"ramp_axes","+1 east, -1 west, +2 south, -2 north"}};
 }
 Json info(){
-    return {{"commands",{"describe","map","reset","observe","step","expect"}},
+    return {{"commands",{"describe","map","reset","observe","step","expect","frames"}},
         {"ticks_per_second",tickRate},{"prepare_ticks",prepTicks},{"hunt_ticks",huntTicks},
         {"coordinates","metres [x,y,z], +Y up, zero yaw faces -Z, positive yaw turns right, pitch up is positive"},
         {"inputs",{{"yaw","absolute degrees, -360 to 360"},{"pitch","absolute degrees, -89 to 89"},
             {"forward","-1 to 1"},{"strafe","-1 to 1, positive right"},{"buttons",actions()},
             {"bot","true delegates the seat to the practice policy"}}},
-        {"step","1 to 18000 ticks. Missing inputs stop movement and preserve view. Interact, shelter, jump and ready pulse once."},
+        {"role_rules",{{"cyborg","Hold focus on a visible opponent. Cover or a mantle pulse breaks the track."},
+            {"alien","Contact wins. Focus starts a speed and evasion pulse that temporarily disables contact."},
+            {"shelter","One recall to the shelter on first tag. Neither hunter can score during escape."},
+            {"ready","With both shelters built, both players can ready to open early. Ready at result swaps roles."},
+            {"escape_ticks",escapeWindow},{"focus_range_m",focusRange},{"focus_ticks",focusDuration},{"jitter_grace_ticks",focusGrace},
+            {"pulse_ticks",veilDuration},{"recovery_ticks",veilRecovery},{"cooldown_ticks",veilCycle}}},
+        {"practice",{{"tactics",tactics},{"levels",levels},
+            {"example",{{"op","reset"},{"seed",32},{"swapped",true},{"tactics",{"flank","ambush"}},
+                        {"levels",{"standard","veteran"}}}}}},
+        {"frames","Raw authoritative inputs from --record. Preserve the map ID, start tick and digest assertions."},
+        {"reset","Optional uint32 seed selects repeatable practice decisions. swapped=true exchanges starting roles. tick sets a recording origin."},
+        {"step","1 to 18000 ticks. until=result stops on the first result. Missing inputs stop movement and preserve view. Interact, shelter, jump and ready pulse once."},
         {"state",{{"remaining","ticks in phase"},{"water","surface elevation in metres"},
             {"winner","seat, or -1 for a draw or unfinished round"},{"nearby","nearest reachable supply ID, or []"},
-            {"digest","same-build fingerprint of this map and observable state"}}},
+            {"digest","same-simulation fingerprint of the playable map and observable state"}}},
         {"expect",{{"op","expect"},{"path","/players/0/carrying"},{"equals",true}}},
         {"example",{{"op","step"},{"ticks",60},{"p0",{{"forward",1}}},{"p1",{{"bot",true}}}}}};
 }
 } // namespace
 
+std::string encodeRecording(const World& w,const Match& end,const std::vector<FrameInputs>& inputs,bool first) {
+    if(inputs.empty() || inputs.size()>tickRate)throw std::invalid_argument("Invalid recording block");
+    const auto start=end.tick-std::uint32_t(inputs.size());
+    Json frames=Json::array();
+    for(const auto& frame:inputs) {
+        Json pair=Json::array();
+        for(const auto& u:frame)
+            pair.push_back(Json::array({u.forward,u.strafe,u.yaw,u.pitch,u.buttons}));
+        frames.push_back(std::move(pair));
+    }
+    std::string out;
+    if(first)out=Json{{"op","reset"},{"tick",start},
+        {"swapped",(end.players[0].role==Role::Alien)!=(end.round%2==0)}}.dump()+"\n";
+    out+=Json{{"op","frames"},{"map_id",hexId(w.mapId)},{"start",start},{"inputs",std::move(frames)}}.dump()+"\n";
+    out+=Json{{"op","expect"},{"path","/digest"},{"equals",snapshot(w,end).at("digest")}}.dump()+"\n";
+    return out;
+}
 Session::Session(const World& w):world(w){reset();}
-void Session::reset(){
+void Session::reset(std::uint32_t variation){
+    seed=variation;
+    for(auto& bot:pilots)bot.reset(seed);
     state=newMatch(world);state.players[0].active=state.players[1].active=true;
     state.phase=Phase::Prepare;state.remaining=prepTicks;
 }
@@ -127,28 +185,48 @@ std::string Session::execute(std::string_view line) {
     if(line.size()>65536)throw std::invalid_argument("JSON command exceeds 64 KiB");
     auto j=Json::parse(line);
     const auto op=j.at("op").get<std::string>();
-    Json out={{"protocol",format},{"ok",true},{"op",op},{"map_id",hexId(world.fingerprint)}};
+    Json out={{"protocol",format},{"ok",true},{"op",op},{"map_id",hexId(world.mapId)},{"content_id",hexId(world.fingerprint)}};
     if(j.contains("id"))out["id"]=j.at("id");
-    if(op=="step"){
-        checkFields(j,{"op","id","ticks","p0","p1"});
+    if(op=="step" || op=="frames"){
+        const bool replayBlock=op=="frames";
+        std::vector<FrameInputs> frames;
+        if(replayBlock) {
+            checkFields(j,{"op","id","start","map_id","inputs"});
+            if(j.at("map_id")!=hexId(world.mapId))throw std::invalid_argument("Recording requires a different map");
+            if(!j.at("start").is_number_integer() || j.at("start")!=state.tick)
+                throw std::invalid_argument("Recording block is out of sequence");
+            const auto& list=j.at("inputs");
+            if(!list.is_array() || list.empty() || list.size()>tickRate)
+                throw std::invalid_argument("Expected 1..60 input pairs");
+            for(const auto& pair:list) {
+                if(!pair.is_array() || pair.size()!=2)throw std::invalid_argument("Expected two recorded seats");
+                frames.push_back({recorded(pair.at(0)),recorded(pair.at(1))});
+            }
+        } else checkFields(j,{"op","id","ticks","p0","p1","until"});
+        if(j.contains("until") && j.at("until")!="result")throw std::invalid_argument("until expects result");
+        const bool until=j.contains("until");
         if(j.contains("ticks")&&!j.at("ticks").is_number_integer())
             throw std::invalid_argument("ticks must be an integer");
-        const auto count=axis(j,"ticks",1,1,18000);
+        const auto count=replayBlock?int(frames.size()):int(axis(j,"ticks",1,1,18000));
         std::array<Controls,2> inputs{
             controls(j.value("p0",Json::object()),state.players[0]),
             controls(j.value("p1",Json::object()),state.players[1])};
         auto m=state;
         Json events=Json::array();
-        for(int t=0;t<int(count);t++){
+        for(int t=0;t<int(count) && !(until && m.phase==Phase::Result);t++){
             std::array<Input,2> commands;
             for(int i=0;i<2;i++){
                 auto& u=commands[i];
-                u=inputs[i].automatic?practiceInput(world,m,i):inputs[i].input;
-                if(t&&!inputs[i].automatic)u.buttons&=~(Interact|Shelter|Jump|Ready);
+                if(replayBlock)u=frames[t][i];
+                else {
+                    u=inputs[i].automatic?pilots[i].sample(world,m,i):inputs[i].input;
+                    if(t&&!inputs[i].automatic)u.buttons&=~(Interact|Shelter|Jump|Ready);
+                }
                 u.seq=m.tick+1;
             }
             const auto old=m;
             step(world,m,commands);
+            if(onTick)onTick(m);
             if(old.phase!=m.phase) {
                 Json event={{"tick",m.tick},{"phase",phase(m.phase)},{"round",m.round}};
                 if(m.phase==Phase::Result) {
@@ -159,11 +237,24 @@ std::string Session::execute(std::string_view line) {
                 events.push_back(event);
             }
             for(int i=0;i<2;i++){
+                if(!old.players[i].ready && m.players[i].ready)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","ready"}});
+                if(!old.players[i].recalled&&m.players[i].recalled)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","recall"},{"feet",vec(m.players[i].feet)}});
+                if(!veiled(old.players[i])&&veiled(m.players[i]))
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","pulse"}});
+                if(old.players[i].focus==0 && m.players[i].focus>0)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","tracking"}});
+                if(old.players[i].focus>0 && m.players[i].focus==0 && m.phase==Phase::Hunt)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","escaped"}});
                 if(!old.players[i].carrying&&m.players[i].carrying)events.push_back({{"tick",m.tick},{"seat",i},{"action","pickup"}});
                 if(!old.players[i].deployed&&m.players[i].deployed)events.push_back({{"tick",m.tick},{"seat",i},{"action","shelter"}});
             }
         }
         state=m;out["events"]=events;
+        for(int seat=0;seat<2;++seat)if(inputs[seat].automatic)
+            out["pilots"][seat]={{"policy",tactics[unsigned(pilots[seat].policy())]},
+                                {"intent",pilots[seat].activity()}};
     } else if(op=="expect"){
         checkFields(j,{"op","id","path","equals","tolerance"});
         const auto snap=snapshot(world,state);
@@ -183,13 +274,31 @@ std::string Session::execute(std::string_view line) {
             throw std::runtime_error("Expectation failed at "+path+" on tick "+std::to_string(state.tick)+
                 " (expected "+expected.dump()+(j.contains("tolerance")?" +/- "+j.at("tolerance").dump():"")+
                 ", observed "+(exists?snap.at(ptr).dump():"missing")+")");
+    } else if(op=="reset"){
+        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels"});
+        std::array<PracticePlan,2> plans;
+        for(int seat=0;seat<2;++seat) {
+            plans[seat].tactic=Tactic(option(j,"tactics",seat,tactics,0));
+            plans[seat].difficulty=Difficulty(option(j,"levels",seat,levels,1));
+        }
+        const auto origin=j.contains("tick")?j.at("tick"):Json(0);
+        if(!origin.is_number_integer() || origin<0 || origin>4294967295ull)
+            throw std::invalid_argument("tick must be an unsigned 32-bit integer");
+        const bool swap=j.value("swapped",false);
+        const auto value=j.contains("seed")?j.at("seed"):Json(1);
+        if(!value.is_number_integer() || value<0 || value>4294967295ull)
+            throw std::invalid_argument("seed must be an unsigned 32-bit integer");
+        reset(value.get<std::uint32_t>());
+        state.tick=origin.get<std::uint32_t>();
+        for(int seat=0;seat<2;++seat)pilots[seat].reset(seed,plans[seat]);
+        if(swap)std::swap(state.players[0].role,state.players[1].role);
     } else {
         checkFields(j,{"op","id"});
         if(op=="describe")out["capabilities"]=info();
-        else if(op=="reset")reset();
         else if(op=="map")out["map"]=level(world);
         else if(op!="observe")throw std::invalid_argument("Unknown op. Send {\"op\":\"describe\"}.");
     }
+    out["seed"]=seed;
     out["state"]=snapshot(world,state);
     return out.dump();
 }

@@ -8,14 +8,19 @@ namespace undertow {
 struct Vertex {
     Vec3 position, normal;
     std::uint32_t color, material;
+    std::uint32_t joints{}, weights{};  // Four uint8 rig indices and normalized weights
+    std::array<std::uint16_t,2> uv{};  // Authored atlas coordinates, UNORM16
 };
-static_assert(sizeof(Vertex) == 32);
+static_assert(sizeof(Vertex) == 44);
+inline constexpr unsigned jointCount=21;
+using BindPose=std::array<Vec3,jointCount>;
 enum Asset : std::uint32_t { Station, CyborgBody, AlienBody, Supply, Cover, Barrier, AssetCount };
 struct Draw { std::uint32_t first{}, count{}; };
 struct Scene {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
     std::array<Draw, AssetCount> draws{};
+    std::array<BindPose,2> bind{};
 };
 std::uint64_t writeContent(const std::filesystem::path& path, const World&, const Scene&);
 Scene readScene(const std::filesystem::path& path, std::uint64_t fingerprint);

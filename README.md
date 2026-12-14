@@ -2,11 +2,16 @@
 
 A first-person survival duel at Tide Station, built on **Undertow**, a custom C++20 and Vulkan engine.
 
-![Tide Station at high water, captured in the Vulkan client with the HUD off](docs/tide-station.png)
+![Looking from the upper walk towards the shell settlement at high water, captured in the Vulkan client with the HUD off](docs/tide-station.png)
 
-Two hunters start on opposite sides of the station. There are 45 seconds to salvage a yellow cell, choose a route and put up cover. The striped barriers then fold away and the hunt lasts up to two minutes. Water rises over the lower apron and slows a crossing through the service tunnel. The upper walkway stays dry and exposed.
+Two hunters start on opposite sides of the station. There are 45 seconds to salvage a yellow cell, choose a route and put up cover. Your shelter blocks sight and brings you back once. If you both build one, you can both ready up to start early.
 
-**Kestrel**, the cyborg, scores by keeping the other hunter in clear view while holding focus for 0.8 seconds. **Mantle**, the alien, scores by making close contact. A timeout is a draw. Ready up to trade roles and play another round.
+When the barriers drop, the hunt lasts up to two minutes. The lower yard floods over the first 40 seconds. Mantle moves through deep water more easily. Kestrel can stay dry and keep a long sightline on the exposed upper walk.
+
+- **Kestrel**, the cyborg, needs 1.15 seconds of focus within 25 metres. You can correct a brief slip in aim. Solid cover and Mantle’s pulse break the track immediately.
+- **Mantle**, the alien, tags by closing to just over a metre. Pulse to break a track and sprint through open ground. You can’t tag during the 1.4-second pulse or the following third of a second. The pulse recharges after eight seconds.
+
+A first tag consumes the victim’s shelter and gives both sides four seconds to separate. A tag without a shelter wins. A timeout is a draw. Ready up to trade roles and play another round.
 
 This first playable build covers the station, a practice opponent and local multiplayer. The shell settlement across the water is a landmark. The larger island, wildlife and final character art are still in development.
 
@@ -16,34 +21,40 @@ Use x64 Windows with a Vulkan 1.3 driver, Python 3.10+ and Visual Studio 2022 wi
 
 ```powershell
 .\uw.cmd play
+.\uw.cmd play --role mantle --difficulty veteran --seed 27
 .\uw.cmd play --duel
 ```
 
-The first command runs solo practice. The second starts one dedicated server and two side-by-side clients on the same PC. Click a window to capture the mouse. Both clients share the local keyboard and mouse. Close either window to end a duel launched this way. Add `--bot` to let the practice policy drive the local seats.
+Practice starts as Kestrel against a standard opponent. Change your role, choose `relaxed`, `standard` or `veteran` and use a seed to repeat the same opening.
+
+`--duel` starts one dedicated server and two side-by-side clients on the same PC. Click the left window for keyboard and mouse. The right player uses the first connected controller, even while the left window has focus. Closing either window ends the session. Add `--bot` to watch both seats play.
 
 For a double-click launch, use **Play Solo.cmd** or **Play Duel.cmd**. After a build, `out/bin/HuntersWake.exe` also starts solo practice directly.
 
-The server listens only on the loopback interface. To start processes separately, run the server below, then run the client command once in each of two terminals.
+The server listens only on loopback. For separate processes, run each command in its own terminal.
 
 ```powershell
 .\out\bin\undertow_server.exe --map out/bin/data/station.utw
-.\out\bin\HuntersWake.exe --join
+.\out\bin\HuntersWake.exe --join --side left
+.\out\bin\HuntersWake.exe --join --side right
 ```
 
 ### Controls
 
 Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker or the alien's amber arcs. Press it again for a clear view. The countdown chimes and moving barriers signal the hunt even when the overlay is off.
 
-| Input | Action |
-| --- | --- |
-| WASD and mouse | Move and look |
-| Left Shift, Left Ctrl or C, Space | Sprint, crouch, jump |
-| E, Q | Gather a nearby cell, place cover ahead |
-| Hold left mouse | Focus as Kestrel |
-| Enter | Ready for a role swap after a result |
-| F1, F3 | Controls, frame and network diagnostics |
-| F11, F12 | Fullscreen, save a PNG under `out/bin/captures` |
-| Esc | Dismiss help, release the mouse or close when released |
+| Action | Keyboard and mouse | Controller |
+| --- | --- | --- |
+| Move and look | WASD and mouse | Left and right sticks |
+| Sprint | Left Shift | Left shoulder or press left stick |
+| Crouch, jump | Left Ctrl or C, Space | B, A |
+| Gather a nearby cell, place shelter | E, Q | X, Y |
+| Hold focus or trigger pulse | Left mouse | Right trigger |
+| Start early or swap roles at the result | Enter | D-pad up |
+| Toggle senses | H | Back |
+| Guide, then options | F1, then Tab | Start, then Y |
+
+Use the arrows or D-pad to adjust sensitivity, field of view, volume, display scale, contrast and vertical inversion. Keyboard bindings are editable in Options. Settings are saved locally. F3 shows diagnostics, F11 toggles fullscreen and F12 saves a PNG under `out/bin/captures`. Esc closes the guide, releases the mouse or exits when released.
 
 ## Drive the match from code
 
@@ -71,7 +82,9 @@ with Session() as match:
 ```powershell
 .\uw.cmd build
 .\uw.cmd build --offline
-.\uw.cmd capture --replay scenarios/first-cell.jsonl --seat 1 --output out/north.png
+.\uw.cmd gallery low bridge roost portrait mantle --output out/views
+.\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 2700 --seat 1 --output out/match
+.\uw.cmd listen --replay scenarios/first-hunt.jsonl --seat 0 --output out/round.wav
 ```
 
 The first command builds the desktop targets. After dependencies have been installed, use the offline command for local iteration. Use `build --headless` for the Windows server and agent. Set `UNDERTOW_CACHE` to share the vcpkg binary cache between checkouts.
@@ -84,7 +97,7 @@ The first command builds the desktop targets. After dependencies have been insta
 | [Agent](src/agent) | Isolated sessions, state queries, assertions and replay |
 | [Cooker](src/cook) | Validate Blender markers, collision and geometry, then produce matching server and client data |
 
-The game uses GameNetworkingSockets for local transport and Jolt for ray queries. The client compiles HLSL to SPIR-V at build time. Its render passes cover shadows, planar reflections, weather, water, contact shading, edge smoothing and the optional overlay.
+The game uses GameNetworkingSockets for local transport and Jolt for ray queries. The client compiles HLSL to SPIR-V at build time. Its render passes cover shadows, planar reflections, weather, water, contact shading, temporal antialiasing and the optional overlay.
 
 ## Tide Station
 
@@ -92,4 +105,11 @@ The game uses GameNetworkingSockets for local transport and Jolt for ray queries
 | --- | --- |
 | ![Raised barriers and rain on the concrete apron](docs/low-tide.png) | ![The causeway and vaulted shell entrance across the inlet](docs/causeway.png) |
 
+| Kestrel | Mantle |
+| --- | --- |
+| ![Kestrel in the station yard](docs/kestrel.png) | ![Mantle in the station yard](docs/mantle.png) |
+
 All screenshots above come from the game. The [Blender sources](content/blender) generate [the level export](content/tide-station.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`.
+
+
+Source and license notes cover the [surface maps and sky](content/scans/SOURCES.txt), [character geometry and skin](content/blender/parts/SOURCES.txt) and [field recordings and footsteps](content/audio/CREDITS.txt). Keep the audio credits with distributed builds.

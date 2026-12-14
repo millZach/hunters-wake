@@ -12,12 +12,27 @@ bool stopping() { return stopRequested != 0; }
 
 int wmain(int argc, wchar_t** argv) try {
     undertow::NetworkOptions options;
-    std::filesystem::path map;
+    std::filesystem::path map,recording;
     bool exitWhenEmpty = false;
     for (int i=1; i<argc; ++i) {
         std::wstring_view arg(argv[i]);
         if (arg == L"--map" && i+1<argc) map = argv[++i];
-        else if (arg == L"--port" && i+1<argc) {
+        else if (arg == L"--record" && i+1<argc) recording=argv[++i];
+        else if(arg==L"--role" && i+1<argc) {
+            const std::wstring_view role(argv[++i]);
+            if(role!=L"kestrel" && role!=L"mantle")throw std::runtime_error("Expected kestrel or mantle");
+            options.startAlien=role==L"mantle";
+        } else if(arg==L"--difficulty" && i+1<argc) {
+            const std::wstring_view mode(argv[++i]);
+            if(mode==L"relaxed")options.difficulty=undertow::Difficulty::Relaxed;
+            else if(mode==L"veteran")options.difficulty=undertow::Difficulty::Veteran;
+            else if(mode!=L"standard")throw std::runtime_error("Expected relaxed, standard or veteran");
+        } else if(arg==L"--seed" && i+1<argc) {
+            const std::wstring seed(argv[++i]);
+            if(seed.empty()||seed.size()>10||seed.find_first_not_of(L"0123456789")!=seed.npos||
+               std::stoull(seed)>4294967295ull)throw std::runtime_error("Expected an unsigned 32-bit seed");
+            options.seed=std::uint32_t(std::stoull(seed));
+        } else if (arg == L"--port" && i+1<argc) {
             std::wstring_view value(argv[++i]);
             if (value.empty() || value.size()>5 || value.find_first_not_of(L"0123456789") != value.npos)
                 throw std::runtime_error("Invalid --port");
@@ -27,13 +42,13 @@ int wmain(int argc, wchar_t** argv) try {
         } else if (arg == L"--practice") options.practice = true;
         else if (arg == L"--impaired") options.impaired = true;
         else if (arg == L"--exit-when-empty") exitWhenEmpty = true;
-        else throw std::runtime_error("Expected --map <path> [--port N] [--practice] [--impaired] [--exit-when-empty]");
+        else throw std::runtime_error("Expected --map <path> [--port N] [--practice] [--impaired] [--record path.jsonl] [--exit-when-empty]");
     }
     if (map.empty()) throw std::runtime_error("--map <path> is required");
     const auto world = undertow::readWorld(map);
     std::signal(SIGINT,stop);
     std::signal(SIGTERM,stop);
-    return undertow::net::runServer(world,options,exitWhenEmpty,stopping);
+    return undertow::net::runServer(world,options,exitWhenEmpty,stopping,recording);
 } catch (const std::exception& e) {
     std::cerr << "Undertow server: " << e.what() << '\n';
     return 1;

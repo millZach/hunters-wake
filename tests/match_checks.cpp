@@ -88,6 +88,19 @@ void movement(const World& w) {
     predict(low,m,0,p,{0,0,1,0,0,Sprint});
     predict(low,m,0,p,{0,0,1,0,0,Sprint});
     check(p.splashing,"sprint splash");
+    auto pace=[&](Role role,float water) {
+        Hunter h{};
+        h.active=h.grounded=true;
+        h.feet={7.5f,0,10};
+        h.role=role;
+        m.water=water;
+        for(int i=0;i<22;++i)predict(w,m,0,h,{0,1,0,0,0,Sprint});
+        return -h.velocity.z;
+    };
+    const float dry=pace(Role::Cyborg,-.25f);
+    check(std::abs(dry-pace(Role::Alien,-.25f))<.001f,"dry sprint should be even");
+    const float flooded=pace(Role::Alien,.75f);
+    check(flooded<dry && flooded>pace(Role::Cyborg,.75f)+1.f,"high tide traction");
 }
 
 void roundRules(const World& w) {
@@ -158,33 +171,137 @@ void gear(const World& w) {
     auto focus = [&](int count, float yaw) {
         for (int i=0;i<count;++i) step(w,m,{Input{0,0,0,yaw,0,Focus},Input{}});
     };
-    focus(45,0);
+    focus(focusDuration-3,0);
     check(p.focus>.9f && m.phase == Phase::Hunt,"focus build");
+    focus(focusGrace,.17f);
+    check(p.focus>.9f,"brief aiming jitter");
     focus(1,.17f);
     check(p.focus==0,"focus reset");
-    focus(47,0);
+    focus(focusDuration-1,0);
     check(m.phase == Phase::Hunt,"focus too early");
     focus(1,0);
     check(m.winner == 0 && m.score[0] == 1,"cyborg tag");
 }
 
+void counterplay() {
+    auto w=fixture();
+    auto m=live(w);
+    auto& c=m.players[0];
+    auto& a=m.players[1];
+    c.feet={7.5f,0,5};a.feet={7.5f,0,-10};
+    const Input track{0,0,0,0,0,Focus};
+    for(int i=0;i<focusDuration-1;++i)step(w,m,{track,Input{}});
+    step(w,m,{track,track});
+    check(c.focus==0 && veiled(a) && m.winner<0,"last tick pulse must interrupt a track");
+    a.feet={7.5f,0,4.1f};
+    for(int i=1;i<veilDuration+veilRecovery;++i) {
+        step(w,m,{Input{},track});
+        check(veiled(a)==(i<veilDuration) && recovering(a) && m.phase==Phase::Hunt,
+              "pulse duration or contact lockout");
+    }
+    step(w,m,{});
+    check(m.winner==1 && !recovering(a),"contact did not resume after recovery");
+
+    // A pulse disables scoring, but the two players still occupy space. A
+    // head-on rush must stop short of the rival's first-person camera.
+    m=live(w);
+    c.feet={7.5f,0,1};a.feet={7.5f,0,-1};
+    std::array<Input,2> rush{Input{0,1,0,0,0,Sprint},Input{0,1,0,pi,0,Sprint|Focus}};
+    for(int i=0;i<48;++i) {
+        auto first=c,second=a;
+        predict(w,m,0,first,rush[0]); predict(w,m,1,second,rush[1]);
+        step(w,m,rush);
+        check(c.feet.z-a.feet.z>=.779f,"players crossed during pulse");
+        check(first.feet.z==c.feet.z && second.feet.z==a.feet.z,"contact used seat order");
+    }
+    check(c.feet.z-a.feet.z<1.05f,"body separation prevented a legal tag");
+    const auto x=c.feet.x;
+    for(int i=0;i<10;++i)step(w,m,{Input{0,0,1,0,0,0},Input{}});
+    check(c.feet.x>x+.3f,"lost sideways motion upon contact");
+    m=live(w);
+    c.deployed=true;c.shelter={7.5f,0,1};a.feet=c.feet;
+    step(w,m,{});
+    check(c.recalled && !c.deployed && c.feet.z==1 && c.escape==escapeWindow &&
+          m.winner<0 && !m.score[1],"one-use shelter return");
+    a.feet=c.feet;
+    for(int i=1;i<escapeWindow;++i)step(w,m,{track,Input{}});
+    check(m.phase==Phase::Hunt && !c.focus && c.escape==1,"escape protection");
+    step(w,m,{});
+    check(m.winner==1 && m.score[1]==1,"no second recall");
+    m=live(w);
+    c.feet={7.5f,0,5};a.feet={7.5f,0,-10};
+    w.solids.push_back({{6,0,0},{9,3,.07f},Shape::OpenRail});
+    step(w,m,{track,Input{}});
+    check(c.focus>0,"invisible guardrail blocked tracking");
+    w.solids.back().shape=Shape::Solid;
+    step(w,m,{track,Input{}});
+    check(!c.focus && !c.grace,"hard cover allowed tracking grace");
+    PracticePilot first,second;
+    auto alternate=m;alternate.players[1].feet={6.95f,0,-9};
+    for(int i=0;i<30;++i) {
+        auto x=first.sample(w,m,0),y=second.sample(w,alternate,0);
+        check(x.yaw==y.yaw && x.pitch==y.pitch && x.forward==y.forward &&
+              x.strafe==y.strafe && x.buttons==y.buttons,"bot tracked a silent hidden opponent");
+        ++m.tick;++alternate.tick;
+    }
+    m=live(w,Phase::Prepare);
+    const Input ready{0,0,0,0,0,Ready};
+    step(w,m,{ready,ready});
+    check(m.phase==Phase::Prepare && !a.ready && !c.ready,"early start without shelters");
+    c.shelter={-5,0,9};a.shelter={-5,0,-12};c.deployed=a.deployed=true;
+    step(w,m,{ready,Input{}});
+    check(m.phase==Phase::Prepare && c.ready && !a.ready,"one-sided early start");
+    PracticePilot bot;
+    step(w,m,{Input{},bot.sample(w,m,1)});
+    check(m.phase==Phase::Hunt && !a.ready && !c.ready && m.remaining==huntTicks,"agreed early release");
+    m=live(w);
+    c.grounded=false;c.feet.y=.025f;c.velocity.y=-3;
+    predict(w,m,0,c,{0,0,0,0,0,Jump});predict(w,m,0,c,{});
+    check(!c.grounded && c.velocity.y>0 && !c.jumpWindow,"jump immediately before landing was lost");
+    const auto up=c.velocity.y;
+    predict(w,m,0,c,{0,0,0,0,0,Jump});
+    check(c.velocity.y<up,"mid-air double jump");
+    c.feet.y=.9f;c.groundWindow=3;c.velocity.y=-.15f;
+    predict(w,m,0,c,{0,0,0,0,0,Jump});
+    check(c.velocity.y>0 && !c.groundWindow,"late jump after a ledge");
+}
+
+void boundedRetreat(const World& w) {
+    // Backed against the sea wall, turn towards a close opponent while
+    // strafing at full speed. Test both sides of the blocked retreat.
+    for(int sign:{-1,1}) {
+        auto m=live(w);PracticePilot pilot;
+        pilot.reset(4,{Tactic::Flank,Difficulty::Standard});
+        m.players[0].feet={-3,0,19.49f};
+        m.players[1].feet={-3+.62f*sign,0,14.45f};
+        bool moved=false;
+        for(m.tick=2701;m.tick<2901;++m.tick) {
+            auto in=pilot.sample(w,m,0);
+            moved|=std::abs(in.strafe)>.85f;
+            check(std::abs(in.forward)<=1.001f && std::abs(in.strafe)<=1.001f,
+                  "turning in a blocked retreat produced a command outside the network range");
+        }
+        check(moved,"pilot did not try a sidestep at the sea wall");
+    }
+}
 void botRound(const World& w, int bot, Vec3 opponent, Role role) {
     auto m = live(w,Phase::Prepare);
+    PracticePilot pilot;
     auto& p = m.players[bot];
     p.role = role;
     m.players[1-bot].role = role == Role::Cyborg ? Role::Alien : Role::Cyborg;
     std::array<Input,2> in{};
     for (int t=0;t<prepTicks+tickRate*28 && m.phase != Phase::Result;++t) {
         if (t==prepTicks) m.players[1-bot].feet = opponent;
-        in[bot] = practiceInput(w,m,bot);
+        in[bot] = pilot.sample(w,m,bot);
         step(w,m,in);
     }
     if (!p.deployed || m.winner != bot) {
         std::cerr << "bot " << bot << " final feet " << p.feet.x << ' ' << p.feet.y << ' '
-                  << p.feet.z << " carrying " << p.carrying << " built " << p.deployed << '\n';
+                  << p.feet.z << " carrying " << p.carrying << " built " << p.deployed << " " << pilot.activity() << '\n';
         throw std::runtime_error("practice route or tag");
     }
-    in[bot] = practiceInput(w,m,bot);
+    in[bot] = pilot.sample(w,m,bot);
     in[1-bot].buttons = Ready;
     step(w,m,in);
     check(m.round == 2 && m.phase == Phase::Prepare,"practice retry");
@@ -198,11 +315,13 @@ int main(int argc, char** argv) try {
     movement(map);
     roundRules(map);
     gear(map);
+    counterplay();
+    boundedRetreat(fixture());
     botRound(map,1,map.spawns[0].feet,Role::Alien);
     botRound(map,1,map.spawns[0].feet,Role::Cyborg);
     botRound(map,0,map.spawns[1].feet,Role::Alien);
     botRound(map,1,{1.8f,3.6f,-1.f},Role::Alien);
-    std::cout << "Movement, rounds, shelter, focus and practice checks passed.\n";
+    std::cout << "Movement, rounds, pulse, recall, sightlines, early start and practice checks passed.\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << "Match check failed: " << e.what() << '\n';

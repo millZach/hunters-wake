@@ -9,6 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from undertow import BIN, Session
 
 
+Tactic = Literal["auto", "stalk", "rush", "flank", "ambush"]
+Level = Literal["relaxed", "standard", "veteran"]
+
+
 class Input(BaseModel):
     """A single seat's controls. Omitted axes stop movement. Omitted angles preserve the view."""
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -49,19 +53,23 @@ def serve(render, capture):
                     return sim.observe()
 
             @server.tool()
-            def reset() -> dict[str, Any]:
-                """Start the private match again at tick zero, clearing scores and cover."""
+            def reset(seed: int = 1, swapped: bool = False, tactics: tuple[Tactic, Tactic] | None = None,
+                      levels: tuple[Level, Level] | None = None) -> dict[str, Any]:
+                """Start at tick zero. Optional tactics and levels use seat order. swapped puts the alien first."""
                 with lock:
+                    if not 0 <= seed <= 4294967295:
+                        raise ValueError("Seed must fit uint32")
                     if sim.log:
                         sim.log.seek(0)
                         sim.log.truncate()
-                    return sim.reset()
+                    return sim.reset(seed, swapped=swapped, tactics=tactics, levels=levels)
 
             @server.tool()
-            def step(ticks: int = 1, p0: Input | None = None, p1: Input | None = None) -> dict[str, Any]:
+            def step(ticks: int = 1, p0: Input | None = None, p1: Input | None = None,
+                     until: Literal["result"] | None = None) -> dict[str, Any]:
                 """Advance 1–18000 ticks. Seat 0 starts cyborg, 1 alien. Returns events and state."""
                 with lock:
-                    return sim.request("step", ticks=ticks,
+                    return sim.request("step", ticks=ticks, **({"until": until} if until else {}),
                         p0=p0.model_dump(exclude_none=True) if p0 else {},
                         p1=p1.model_dump(exclude_none=True) if p1 else {})
 

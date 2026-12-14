@@ -34,7 +34,10 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
         {0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,position)},
         {1,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,normal)},
         {2,0,VK_FORMAT_R32_UINT,offsetof(Vertex,color)},
-        {3,0,VK_FORMAT_R32_UINT,offsetof(Vertex,material)}
+        {3,0,VK_FORMAT_R32_UINT,offsetof(Vertex,material)},
+        {4,0,VK_FORMAT_R8G8B8A8_UINT,offsetof(Vertex,joints)},
+        {5,0,VK_FORMAT_R8G8B8A8_UNORM,offsetof(Vertex,weights)},
+        {6,0,VK_FORMAT_R16G16_UNORM,offsetof(Vertex,uv)}
     };
     const VkVertexInputAttributeDescription uiAttrs[]={
         {0,0,VK_FORMAT_R32G32_SFLOAT,offsetof(UiVertex,pos)},
@@ -44,7 +47,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     VkPipelineVertexInputStateCreateInfo vertex{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     if(mesh||pass==Hud) {
         vertex.vertexBindingDescriptionCount=1;vertex.pVertexBindingDescriptions=&binding;
-        vertex.vertexAttributeDescriptionCount=pass==Hud?3:pass==Sun?1:4;
+        vertex.vertexAttributeDescriptionCount=pass==Hud?3:7;
         vertex.pVertexAttributeDescriptions=pass==Hud?uiAttrs:geo;
     }
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -58,7 +61,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     samples.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-    depth.depthTestEnable=pass!=Hud && pass!=Resolve;
+    depth.depthTestEnable=pass!=Hud && pass!=Resolve && pass!=Temporal;
     depth.depthWriteEnable=mesh||pass==Water;
     depth.depthCompareOp=pass==Sky?VK_COMPARE_OP_LESS_OR_EQUAL:VK_COMPARE_OP_LESS;
     VkPipelineColorBlendAttachmentState attach{};
@@ -76,7 +79,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dynamic.dynamicStateCount=2;dynamic.pDynamicStates=dyn;
     VkPipelineRenderingCreateInfo targets{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    targets.colorAttachmentCount=pass==Sun?0:1;targets.pColorAttachmentFormats=&format;
+    targets.colorAttachmentCount=pass==Sun?0:1;targets.pColorAttachmentFormats=pass==Hud||pass==Resolve?&format:&hdrFormat;
     targets.depthAttachmentFormat=depth.depthTestEnable?depthFormat:VK_FORMAT_UNDEFINED;
     VkGraphicsPipelineCreateInfo pc{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     pc.pNext=&targets;pc.layout=layout;pc.pStages=stages;pc.stageCount=frag?2:1;
@@ -90,12 +93,13 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
 
 void Renderer::Impl::makePipelines() {
     for(auto& p:pipes) if(p){vkDestroyPipeline(device,p,nullptr);p={};}
-    pipes[Sun]=makePipeline(Sun,"shadowVS",nullptr);
+    pipes[Sun]=makePipeline(Sun,"shadowVS","shadowPS");
     pipes[Terrain]=makePipeline(Terrain,"sceneVS","scenePS");
     pipes[Reflected]=makePipeline(Reflected,"sceneVS","mirrorPS");
     pipes[Sky]=makePipeline(Sky,"skyVS","skyPS");
     pipes[Water]=makePipeline(Water,"waterVS","waterPS");
     pipes[Rain]=makePipeline(Rain,"rainVS","rainPS");
+    pipes[Temporal]=makePipeline(Temporal,"resolveVS","temporalPS");
     pipes[Resolve]=makePipeline(Resolve,"resolveVS","resolvePS");
     pipes[Hud]=makePipeline(Hud,"overlayVS","overlayPS");
 }

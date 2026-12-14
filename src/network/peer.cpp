@@ -8,7 +8,8 @@ struct Peer::Impl {
     HSteamNetConnection connection{k_HSteamNetConnection_Invalid};
     Hello hello;
     Command cmd{};
-    Clock::time_point lastReceive{Clock::now()}, lastSend{};
+    CommandBatch history;
+    Clock::time_point lastReceive{Clock::now()};
     std::string state{"Connecting to localhost"};
     std::uint32_t tick{}, ack{};
     int seat{-1};
@@ -37,10 +38,7 @@ struct Peer::Impl {
 
     void flush() {
         if (closed || seat < 0 || !dirty) return;
-        const auto now = Clock::now();
-        if (!edge && now-lastSend < 8ms) return;
-        if (runtime->transmit(connection,encode(cmd),edge)) {
-            lastSend = now;
+        if (runtime->transmit(connection,encode(history),edge)) {
             dirty = edge = false;
         }
     }
@@ -53,6 +51,7 @@ struct Peer::Impl {
             }
         }
         cmd.input = input;
+        history.append(cmd);
         dirty = sampled = true;
         flush();
     }

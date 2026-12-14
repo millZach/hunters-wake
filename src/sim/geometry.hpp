@@ -14,7 +14,7 @@ inline Vec3 above(Vec3 v, float h) { v.y += h; return v; }
 inline Vec3 eyes(const Hunter& p) { return above(p.feet, p.crouched ? eyeLow : eyeStanding); }
 inline float flatDistance(Vec3 a, Vec3 b) { return std::hypot(a.x-b.x, a.z-b.z); }
 inline float top(const Collider& b, Vec3 p) {
-    if (b.shape == Shape::Solid) return b.hi.y;
+    if (b.shape != Shape::Ramp) return b.hi.y;
     const bool x = std::abs(b.climb) == 1;
     float t = x ? (p.x-b.lo.x)/(b.hi.x-b.lo.x) : (p.z-b.lo.z)/(b.hi.z-b.lo.z);
     if (b.climb < 0) t = 1-t;

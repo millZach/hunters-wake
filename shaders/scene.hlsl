@@ -5,41 +5,226 @@ struct InVertex {
     [[vk::location(1)]] float3 n:NORMAL;
     [[vk::location(2)]] uint rgb:COLOR0;
     [[vk::location(3)]] uint kind:TEXCOORD0;
+    [[vk::location(4)]] uint4 joints:BLENDINDICES0;
+    [[vk::location(5)]] float4 weights:BLENDWEIGHT0;
+    [[vk::location(6)]] float2 uv:TEXCOORD1;
 };
 struct Surface {
     float4 h:SV_Position;
     float3 pos:TEXCOORD0;
     float3 normal:TEXCOORD1;
-    nointerpolation float3 color:COLOR0;
+    float3 rest:TEXCOORD3;
+    float3 restNormal:TEXCOORD4;
+    float2 uv:TEXCOORD5;
+    float3 color:COLOR0;
+    float openness:TEXCOORD6;
     nointerpolation uint kind:TEXCOORD2;
 };
-float3 worldPoint(float3 p) {
-    if (item.animation.y==1 || item.animation.y==2) {
-        float cycle=sin(item.animation.w)*item.animation.z;
-        float lift=abs(cos(item.animation.w))*.044*item.animation.z;
-        float leg=1-smoothstep(.53,.955,p.y);
-        float arm=smoothstep(.20,.314,abs(p.x))*smoothstep(.54,.85,p.y)*(1-smoothstep(.92,1.41,p.y));
-        p.z+=sign(p.x)*(.305*leg-.254*arm)*cycle;
-        p.y+=lift*(1-leg)+leg*.13*max(0,sign(p.x)*cos(item.animation.w))*item.animation.z;
-        p.y+=.005*sin(f.eyeTime.w*3.9)*smoothstep(.88,1.43,p.y);
+void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights) {
+    if(item.animation.y!=1 && item.animation.y!=2)return;
+    if(item.animation.z<0)joints+=21;
+    weights/=max(1.e-6,dot(weights,1.));
+    float4x4 blend=f.bones[joints.x]*weights.x+f.bones[joints.y]*weights.y
+                  +f.bones[joints.z]*weights.z+f.bones[joints.w]*weights.w;
+    p=mul(blend,float4(p,1)).xyz;
+    n=mul((float3x3)blend,n);
+}
+void bend(inout float3 p,InVertex v) {
+    if(v.kind!=32)return;
+    float gust=sin(f.eyeTime.w*1.56+p.x*.42+p.z*.32)+.4*sin(f.eyeTime.w*2.34+p.y*1.85+p.z);
+    float tip=saturate((.44-v.uv.y)*2.45);
+    p.xz+=float2(.022,-.013)*gust*tip;
+}
+// Blink over the existing eyelid topology. The glint and iris travel with
+// the cornea, and the lips follow the breathing cycle by less than a millimetre.
+void expression(inout float3 p, uint kind) {
+    if(item.animation.y!=1||p.y<1.544||p.z>-.106)return;
+    float clock=f.eyeTime.w;
+    float blinkPhase=fmod(clock+1.751,9.44);
+    float span=min(abs(blinkPhase-1.91),abs(blinkPhase-6.17));
+    float blink=1.-smoothstep(.019,.118,span);
+    float2 eye=float2(abs(p.x)-.0312,p.y-1.6332);
+    float thickness=1.-smoothstep(.009,.017,abs(eye.x));
+    if(kind==27||kind==28) {
+        // Tiny saccades separate inspection of the horizon from looking at a target.
+        float gaze=tanh(3.*sin(clock*1.41+.23*sin(clock*4.17)));
+        p.x+=gaze*.00088;
+        p.y+=.0003*sin(2.42*clock);
+        p.z+=.0091*blink;
+    } else if(kind==26) {
+        p.z+=.0089*blink;
+    } else if(kind==24||kind==25) {
+        float upper=smoothstep(-.001,.0024,eye.y)*(1.-smoothstep(.005,.015,eye.y));
+        float lower=(1.-smoothstep(-.004,-.001,eye.y))*smoothstep(-.014,-.004,eye.y);
+        p.y+=(-.0086*upper+.00162*lower)*blink*thickness;
+        p.z-=.0016*upper*blink*thickness;
+        float lowerLip=(1.-smoothstep(.01,.027,abs(p.x)))*(1.-smoothstep(1.563,1.569,p.y));
+        p.y-=.00072*lowerLip*(.5+.5*sin(2.91*clock));
     }
-    return mul(item.model,float4(p,1)).xyz;
 }
 Surface sceneVS(InVertex v) {
     Surface o;
-    o.pos=worldPoint(v.p);
+    float3 p=v.p,n=v.n;
+    expression(p,v.kind);
+    skin(p,n,v.joints,v.weights);
+    bend(p,v);
+    o.pos=mul(item.model,float4(p,1)).xyz;
     o.h=mul(item.animation.x>.5 ? f.mirrorProj:f.viewProj,float4(o.pos,1));
-    o.normal=normalize(mul((float3x3)item.model,v.n));
+    o.normal=normalize(mul((float3x3)item.model,n));
     o.color=float3((v.rgb>>16)&255,(v.rgb>>8)&255,v.rgb&255)/255.;
-    o.kind=v.kind;
+    o.openness=(v.rgb>>24)/255.;
+    o.kind=v.kind;o.uv=v.uv;o.rest=v.p;o.restNormal=v.n;
     return o;
 }
-float4 shadowVS(InVertex v):SV_Position {
-    return mul(f.sunProj,float4(worldPoint(v.p),1));
+struct ShadowVertex {
+    float4 h:SV_Position;
+    float2 uv:TEXCOORD0;
+    nointerpolation uint kind:TEXCOORD1;
+};
+ShadowVertex shadowVS(InVertex v) {
+    float3 p=v.p,n=v.n;
+    expression(p,v.kind);
+    skin(p,n,v.joints,v.weights);
+    bend(p,v);
+    ShadowVertex o;
+    o.h=mul(f.sunProj,mul(item.model,float4(p,1)));
+    o.uv=v.uv;o.kind=v.kind;
+    return o;
+}
+float4 needles(float2 uv) {
+    // Larger mips would mix unrelated islands of the twig atlas.
+    float2 dx=ddx(uv),dy=ddy(uv);
+    float footprint=max(length(dx),length(dy))*1024.;
+    float limit=min(1.,23./max(footprint,.01));
+    float4 twig=albedoMap.SampleGrad(wrapSampler,float3(uv,9),dx*limit,dy*limit);
+    float axial=saturate((uv.y-.03)*2.36);
+    float edge=abs(uv.x-.126)*9.4;
+    float shape=smoothstep(.0,.18,axial)*(1.-smoothstep(.63,1.02,edge));
+    clip(twig.a*shape-lerp(.38,.101,smoothstep(1,32,footprint)));
+    return twig;
+}
+void shadowPS(ShadowVertex i) {
+    if(i.kind==32)needles(i.uv);
 }
 float coverShade(float3 p,float4 q) {
     float2 edge=max(abs(p.xz-q.xz)-float2(1.16,.34),0);
     return (1-.57*q.w*exp(-4*length(edge)-abs(p.y-q.y)*3));
+}
+struct Finish {
+    float3 color;
+    float3 normal;
+    float occlusion;
+    float roughness;
+    float metal;
+};
+float3 unitOr(float3 v,float3 fallback) {
+    return dot(v,v)<1.e-12?fallback:normalize(v);
+}
+// Rest-space triplanar detail across rounded or skinned surfaces. Project
+// each normal through the deformed tangent frame before mixing directions.
+void projectedLayer(float2 t,float2 dx,float2 dy,float3 px,float3 py,float layer,float amount,
+                    inout float4 albedo,inout float4 detail,inout float3 bump) {
+    if(amount<.004)return;
+    float4 tint=albedoMap.SampleGrad(wrapSampler,float3(t,layer),dx,dy);
+    float4 micro=reliefMap.SampleGrad(wrapSampler,float3(t,layer),dx,dy);
+    albedo+=amount*tint;
+    detail+=amount*micro;
+    float handed=dx.x*dy.y-dy.x*dx.y<0?-1:1;
+    float3 T=unitOr((px*dy.y-py*dx.y)*handed,float3(1,0,0));
+    float3 B=unitOr((px*dy.x-py*dx.x)*handed,float3(0,0,1));
+    bump+=amount*(T*(2.*micro.x-1.)+B*(2.*micro.y-1.));
+}
+Finish scanned(Surface i,float3 n,float wetness,float depth) {
+    uint k=i.kind;
+    bool cloth=k==17, leather=k==16||k==22||k==31||k==30;
+    bool rock=k==4||k==15||k==29||k==35||k==36||k==37;
+    bool plate=k==33||k==3||k==2||k==6||k==13||k==20||k==18;
+    float3 a=abs(normalize(i.restNormal));
+    bool horizontal=a.y>=max(a.x,a.z);
+    bool floor=k==0 && horizontal && (i.pos.y<.25 || abs(i.pos.y-3.60)<.03);
+    bool wall=k==0 && !floor && i.pos.y>2.3;
+    float slice=floor?1:wall?8:rock?2:plate?3:k==1?4:cloth?5:leather?6:k==5?7:0;
+    float scale=floor?.337:wall?.384:rock?.193:plate?1.23:k==1?1.17:cloth?3.3:leather?2.55:k==5?.61:.405;
+    if(k==29)scale=2.36;
+    if(k==35||k==36||k==37)scale=.469;
+    if(k==30||k==31)scale=1.34;
+    float3 q=i.rest;
+    float2 uv=horizontal?q.xz:float2(a.x>a.z?q.z:q.x,-q.y);
+    uv=uv*scale;
+    // Object-space projection stays attached to rigid and deforming surfaces.
+    // The derivatives recover a tangent frame for each projected face.
+    float2 ux=ddx(uv),uy=ddy(uv);
+    float3 px=ddx(i.pos),py=ddy(i.pos);
+    float4 base=0,tex=0;
+    float3 bump=0;
+    float3 coord=i.rest*float3(1,-1,1)*scale;
+    float3 dx=ddx(coord),dy=ddy(coord);
+    if((cloth||leather||k==29||rock||k==1)&&depth<87.) {
+        float3 weights=a*a;weights*=weights;
+        weights/=max(.00001,dot(weights,1.));
+        projectedLayer(coord.zy,dx.zy,dy.zy,px,py,slice,weights.x,base,tex,bump);
+        projectedLayer(coord.xz,dx.xz,dy.xz,px,py,slice,weights.y,base,tex,bump);
+        projectedLayer(coord.xy,dx.xy,dy.xy,px,py,slice,weights.z,base,tex,bump);
+    } else {
+        projectedLayer(uv,ux,uy,px,py,slice,1.,base,tex,bump);
+    }
+    // A second, rotated scale breaks the repeat on continuous concrete and rock.
+    if((k==0 || rock) && depth<95.) {
+        float phase=smoothstep(.23,.76,bandNoise(q.xz*.24+q.y*.29));
+        float2x2 rot=float2x2(.473,-.56,.56,.473);
+        float4 alt=albedoMap.SampleGrad(wrapSampler,float3(mul(rot,uv)+.412,slice),mul(rot,ux),mul(rot,uy));
+        base=lerp(base,alt,.46*phase);
+    }
+    float3 perceptual=toDisplay(base.rgb);
+    float lum=dot(float3(.23,.66,.11),perceptual);
+    float avg=floor?.49:wall?.376:rock?.236:plate?.267:k==1?.52:cloth?.66:leather?.288:k==5?.302:.572;
+    float gain=clamp((lum+.055)/(avg+.055),.34,1.86);
+    Finish o;
+    o.color=i.color*lerp(1.,gain,cloth?.88:leather?.56:plate?.57:.92);
+    if(k==0||rock||k==1) o.color*=lerp(1.,perceptual/(lum+.015),k==1?.22:.36);
+    o.occlusion=lerp(1.,base.a,leather?.38:.77);
+    float strength=rock?1.1:plate?.82:k==1?.48:cloth?.85:leather?.46:.98;
+    strength*=1.-.72*wetness;
+    o.normal=normalize(n+strength*bump);
+    o.roughness=clamp(tex.b*(1.-.55*wetness),.13,.94);
+    o.metal=plate?tex.a*(k==3||k==20?.14:.84):k==1?.23:0;
+    return o;
+}
+// A sealed room reflected behind streaked glass. Intersect a virtual
+// ceiling and back wall along the eye ray for correct motion parallax.
+float3 roomGlass(float3 p,float3 n,float3 v,float3 reflected,float3 tint,float streak,float depth) {
+    bool side=abs(n.x)>.68;
+    float2 anchor=float2(side?p.z:p.x,p.y);
+    float2 slope=-float2(side?v.z:v.x,v.y)/max(.15,abs(dot(n,v)));
+    float2 panel=anchor+slope*2.42;
+    float3 inside=float3(.071,.102,.111);
+    float bay=abs(frac(panel.x*.384)-.5);
+    float ceiling=(6.45-p.y)/max(.003,slope.y);
+    float2 above=float2(anchor.x+slope.x*ceiling,ceiling);
+    float stripe=abs(frac(above.x/2.6)-.5);
+    float fixture=(1.-smoothstep(.037,.067,abs(ceiling-1.06)))*(1.-smoothstep(.29,.33,stripe));
+    float warm=step(tint.b,tint.r);
+    float3 emission=lerp(float3(.64,.884,.965),float3(1.04,.71,.373),warm);
+    float band=smoothstep(.51,.89,bandNoise(panel*float2(1.5,.76)));
+    inside+=float3(.06,.081,.09)*band;
+    inside*=.68+.32*smoothstep(.01,.024,bay);
+    inside+=emission*(.054+.14*warm)*saturate((panel.y-4.)*.68);
+    float pipes=abs(frac(panel.x/1.76-.08)-.5);
+    inside*=1.-.47*(1.-smoothstep(.05,.065,pipes));
+    float soffit=smoothstep(6.32,6.47,panel.y);
+    inside=lerp(inside,float3(.123,.143,.133)+emission*(.043+.21*warm+.91*fixture),soffit);
+    float runoff=bandNoise(anchor*float2(51.,1.32)+.1*sin(anchor.y*22.));
+    float4 drops=grain4(anchor*147.);
+    float dust=.52*streak+.31*runoff+.17*drops.x;
+    float3 R=normalize(reflected+(drops.yzw-.5)*.064);
+    float horizon=.035*bandNoise(R.xz*27.);
+    float3 outside=lerp(float3(.053,.104,.091),toDisplay(radiance(R)),smoothstep(.17+horizon,.22+horizon,R.y));
+    float mu=abs(dot(n,v));
+    float blend=.187+.67*pow(1.-mu,3)+.113*runoff;
+    float3 window=lerp(inside,outside,blend);
+    window+=.189*smoothstep(.57,.82,dust);
+    window+=.092*smoothstep(.74,.89,drops.z)*smoothstep(.41,.79,runoff)*(1.-smoothstep(7.,23.,depth));
+    return window;
 }
 float3 illuminate(Surface i, bool mirror) {
     float3 p=i.pos;
@@ -47,105 +232,254 @@ float3 illuminate(Surface i, bool mirror) {
     if(mirror) eye.y=2*f.screen.w-eye.y;
     float3 view=normalize(eye-p);
     float depth=length(eye-p);
+    if(i.kind==32) {
+        float4 sprig=needles(i.uv);
+        float4 tex=reliefMap.Sample(wrapSampler,float3(i.uv,9));
+        float light=.69+.24*tex.y+.18*tex.x;
+        float3 needlesColor=lerp(i.color,toDisplay(sprig.rgb)*float3(.64,.79,.74),.43)*light;
+        float thin=pow(saturate(dot(f.sun.xyz,-view)),4);
+        needlesColor+=float3(.067,.082,.035)*thin;
+        return fogAt(p,needlesColor*(.69+.31*visibility(p,float3(0,1,0))),depth);
+    }
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
     float up=saturate(n.y);
-    float3 c=i.color;
-    float2 plane=abs(n.y)>.66 ? p.xz:float2(abs(n.x)>.68?p.z:p.x,p.y);
-    float2 key=plane+float2(p.x+p.z,p.y)*.17;
-    float4 fine=grain4(key*49.);
+    float2 plane=abs(n.y)>.66?i.rest.xz:float2(abs(n.x)>.68?i.rest.z:i.rest.x,i.rest.y);
+    if(item.animation.y==1||item.animation.y==2)
+        plane=i.rest.xy+float2(.71,-.26)*i.rest.z;
+    float2 key=plane+float2(i.rest.x+i.rest.z,i.rest.y)*.17;
+    float4 fine=grain4(key*48.);
     float4 flake=grain4(key*8.);
     float4 rock=grain4(key*.61);
     float patch=bandNoise(key*1.09);
+    float large=bandNoise(float2(plane.x*6.8,plane.y*.48)+i.rest.xz*.08);
     float dark=indoor(p);
     float shadow=visibility(p,n);
-    float rough=.63;
-    float glint=.12;
-    float stain=0;
-    float large=bandNoise(float2(plane.x*6.8,plane.y*.48)+p.xz*.08);
-    float surfaceAO=1;
-    float emissive=0;
     float ripple=0;
-    if(i.kind==0 || i.kind==3 || i.kind==20 || i.kind==19) {
-        float runoff=smoothstep(.33,.78,large*.68+rock.z*.32);
-        float pores=smoothstep(.52,.81,flake.a)*smoothstep(.53,.87,fine.a);
-        c*=.64+.36*rock.y+.21*flake.x+.13*fine.y;
-        c*=1-.48*pores;
-        float wear=(1-up)*runoff;
-        c=lerp(c,float3(.36,.218,.118),wear*smoothstep(.48,.81,rock.a)*.92);
-        c*=1-.42*wear;
-        if(i.kind==0) {
-            float2 seam=abs(frac(plane/float2(3.6,2.35)+.5)-.5);
-            float joint=1-smoothstep(.001,.006,min(seam.x,seam.y));
-            c*=1-joint*.51*(1-smoothstep(20,49,depth));
-            stain=(1-smoothstep(.10,1.56,p.y+.37*(patch-.5)))*(1-up);
-            c=lerp(c,float3(.134,.175,.12)+flake.g*.063,stain*.84);
-            float chipped=smoothstep(.62,.79,flake.b)*fine.z;
-            c*=1-.27*chipped;
-            if(up>.92 && p.y<.05){
-                float wet=bandNoise(p.xz*.69+.35*rock.xy)+.092*flake.y+.032*fine.x;
-                ripple=.12+.88*smoothstep(.51,.655,wet);
-                c*=(.59+.33*patch)*(1-.15*ripple);
-            }
+    if(up>.92 && p.y<.05 && i.kind==0) {
+        float wet=bandNoise(p.xz*.69+.35*rock.xy)+.092*flake.y+.032*fine.x;
+        ripple=.08+.92*smoothstep(.50,.66,wet);
+    }
+    float rain=(1.-dark)*(.18+.48*up);
+    float soaked=max(max(rain,ripple),1.-smoothstep(.02,.56,p.y-f.screen.z+.13*patch));
+    Finish mat=scanned(i,n,soaked,depth);
+    float3 c=mat.color;
+    float emissive=0,surfaceAO=1;
+    float rough=mat.roughness;
+    if(i.kind==0) {
+        float runoff=smoothstep(.42,.74,large*.66+rock.z*.34);
+        float2 seam=abs(frac(plane/float2(3.6,2.35)+.5)-.5);
+        float joint=(1-smoothstep(.0006,.004,min(seam.x,seam.y)))*(1-smoothstep(13,33,depth));
+        c*=1-joint*.43;
+        c*=1-.30*runoff*(1-up);
+        float stain=(1-smoothstep(.11,1.25,p.y+.63*(patch-.5)))*(1-up);
+        c=lerp(c,float3(.136,.166,.115)+.094*flake.g,.7*stain);
+        if(p.y<.05 && up>.92)c*=.73+.25*patch;
+        if(abs(p.y-3.6)<.04 && up>.7) {
+            c*=float3(.63,.685,.733)*(.72+.32*patch);
+            rough=lerp(rough,.23,smoothstep(.34,.73,patch));
         }
-        if(i.kind==19) c*=.7+.36*fine.r;
-        rough=.48-.19*ripple;
-        glint=.23+.55*ripple;
-    } else if(i.kind==1 || i.kind==2 || i.kind==6 || i.kind==13 || i.kind==18) {
-        float wear=saturate(large*.46+flake.g*.32+fine.b*.22);
-        float rust=smoothstep(.42,.65,wear);
-        if(i.kind==1){
-            c=lerp(c,float3(.299,.167,.092),rust*.85);
-            c=lerp(c,float3(.43,.45,.405),smoothstep(.66,.77,fine.a*.43+flake.x*.57)*.81);
-        } else {
-            c=lerp(c,float3(.437,.218,.107),.64*rust*rust);
-        }
+    } else if(i.kind==1||i.kind==2||i.kind==6||i.kind==13||i.kind==18||i.kind==20||i.kind==3){
+        float rust=smoothstep(.55,.758,large*.46+flake.g*.32+fine.b*.22);
+        if(i.kind==1) {
+            float salt=bandNoise(float2(p.x*5.17+p.z*3.83,p.y*7.66)+.17*flake.xy);
+            float pits=smoothstep(.58,.79,salt*.41+fine.a*.33+flake.y*.26);
+            float coat=smoothstep(.22,.71,salt*.37+large*.21+patch*.42);
+            c=lerp(i.color*.87,c,.19+.58*coat);
+            float abrasion=max(pits,smoothstep(.58,.81,up*.31+fine.a*.25+flake.x*.44));
+            c=lerp(c,float3(.226,.109,.061),.76*rust);
+            c=lerp(c,float3(.58,.557,.482)*(.53+.54*flake.r),abrasion);
+            mat.metal=lerp(.14,.81,abrasion);
+            rough=.32+.35*rust-.17*abrasion;
+            mat.normal=normalize(mat.normal+.169*(fine.rgb-.5)*pits);
+        } else c=lerp(c,float3(.42,.211,.126),rust*.4);
         if(i.kind==13){
             float2 grid=abs(frac(plane*float2(19.,8.4))-.5);
-            c*=.35+.68*smoothstep(.26,.45,max(grid.x,grid.y));
+            c*=.43+.58*smoothstep(.26,.45,max(grid.x,grid.y));
         }
-        if(i.kind==18) c*=lerp(.24,1.,step(.5,frac((p.y+p.x*.4+p.z*.5)*3.6)));
-        c*=.64+.38*fine.x+.23*flake.b;
-        rough=.33+.27*rust;glint=.51;
+        if(i.kind==18)c*=lerp(.24,1.,step(.5,frac((p.y+p.x*.4+p.z*.5)*3.6)));
     } else if(i.kind==4 || i.kind==15) {
         float tm=bandNoise(p.xz*.09+p.y*.14+flake.xy*.025);
         float bands=bandNoise(float2(plane.x*.51,plane.y*2.83+.21*plane.x+tm*2.));
-        c*=.28+tm*.76+.31*flake.r+.34*bands;
-        c=lerp(c,float3(.135,.184,.098)*(.73+.61*flake.r),smoothstep(.31,.77,patch)*saturate(n.y*1.62));
+        float cut=bandNoise(i.rest.xz*float2(.24,.38)+float2(i.rest.y*.47,-.12*i.rest.y));
+        float grit=abs(2*grain4(plane*2.27).z-1);
+        c*=(.24+tm*.71+.35*bands)*(.68+.64*cut+.15*grit);
+        mat.normal=normalize(mat.normal+(.135+.17*cut)*(flake.rgb-.5));
+        float moss=saturate((up*.7+cut*.62+large*.23-.50)*2.3);
+        c=lerp(c,c*float3(.88,1.12,.69),moss);
+        c*=.53+.47*smoothstep(-.15,1.2,p.y-f.screen.z+cut*.64);
+        c=lerp(c,c*float3(.82,1.13,.73),smoothstep(.24,.74,patch)*up);
         float snow=smoothstep(50,71,p.y+21*(tm-.5))*smoothstep(.49,.89,n.y+tm*.22);
         c=lerp(c,float3(.695,.754,.78),snow);
-        rough=.64;
-    } else if (i.kind==5 || i.kind==9) {
-        c*=(.58+.41*flake.g+.29*fine.b)*(.68+.48*patch);
-        glint=.04;
-    } else if (i.kind==7 || i.kind==8 || i.kind==23) {
-        if (i.kind==8) c=lerp(c,float3(.33,.91,.86),f.state.x);
-        emissive=i.kind==23 ? .93+.16*sin(f.eyeTime.w*4):1.;
-    } else if (i.kind==10) {
-        rough=.21;glint=.72;
-        c*=.58+.42*large;
-    } else if (i.kind==16) {
-        glint=.68;rough=.36;
-        c*=float3(.89,.93,.98)+.21*sin(67*plane.y+flake.y*3.);
-    } else if(i.kind==17) {
-        c*=.78+.34*fine.x;
-        rough=.83;
-    } else {
-        c*=.78+.21*fine.r+.12*flake.y;
+    } else if(i.kind==5 || i.kind==9) {
+        c*=(.69+.61*flake.r)*(.74+.41*patch);
+        rough=.75;
+    } else if(i.kind==7||i.kind==8||i.kind==23){
+        c=i.color;
+        if(i.kind==8)c=lerp(c,float3(.33,.91,.86),f.state.x);
+        emissive=i.kind==23?1.0+.18*sin(f.eyeTime.w*4):1.;
+    } else if(i.kind==29) {
+        float3 q=i.rest;
+        float axis=length(float2(q.x*.76,q.z-.045));
+        float rings=axis*187.+q.y*254.+4.51*patch+.66*sin(q.y*107.+q.x*63.);
+        float striae=sin(rings+.35*sin(rings*3.1))*.5+.5;
+        float growth=grain4(float2(axis*385.+q.y*18.,rings*2.8)).g;
+        float scar=smoothstep(.46,.75,patch)*smoothstep(.55,.78,flake.g);
+        float flint=smoothstep(.24,.82,.48*flake.r+.52*patch);
+        c=lerp(c,i.color,.71)*(.89+.095*striae+.26*flint+.12*(growth-.5));
+        c=lerp(c,float3(.353,.221,.148),scar*.42);
+        c+=float3(.05,.088,.12)*pow(1.-saturate(dot(n,view)),2.);
+        mat.normal=normalize(n+(mat.normal-n)*.42+(fine.rga-.5)*.167);
+        mat.occlusion=lerp(1.,mat.occlusion,.27);
+        rough=.19+.22*patch+.08*growth;
+    } else if(i.kind==30||i.kind==31) {
+        float2 ridgeUV=plane*float2(129.,54.)+flake.zx*1.61;
+        float tissue=bandNoise(ridgeUV);
+        float grains=grain4(plane*541.).g;
+        float fleck=smoothstep(.625,.85,flake.r*.47+fine.b*.26+tissue*.27);
+        c=lerp(c,i.color,.69)*(.36+.62*rock.a+.36*flake.x+.41*tissue+.11*grains);
+        c+=float3(.32,.28,.19)*fleck*(.49+.51*patch);
+        c+=i.kind==31?float3(.024,.017,.009)*smoothstep(.4,.7,tissue):float3(.003,.025,.024);
+        mat.normal=normalize(mat.normal+(grain4(ridgeUV).rgb-.5)*.28+(fine.rgb-.5)*.19);
+        mat.occlusion*=.79+.21*patch;
+        rough=.18+.24*flake.b+.092*grains;
+    } else if(i.kind==24) {
+        float2 lip=float2(i.rest.x/.030,(i.rest.y-1.568)/.0101);
+        float lips=(1-smoothstep(.57,1.07,length(lip)))*(1.-smoothstep(-.154,-.145,i.rest.z));
+        float2 eyeDelta=float2(abs(i.rest.x)-.031,i.rest.y-1.637);
+        float orbit=exp(-dot(eyeDelta/float2(.025,.013),eyeDelta/float2(.025,.013)));
+        float cheek=smoothstep(.025,.064,abs(i.rest.x))*(1.-smoothstep(.025,.055,abs(i.rest.y-1.616)));
+        c=lerp(i.color,float3(.484,.208,.178),lips*.58);
+        float2 alar=float2(abs(i.rest.x)-.0113,i.rest.y-1.591);
+        float nostril=1.-smoothstep(.28,1.04,length(alar/float2(.0055,.00295)));
+        c*=1.-.52*nostril*(1.-smoothstep(-.165,-.149,i.rest.z));
+        float2 uv=(i.rest.xy+float2(.48,-.31)*i.rest.z)*float2(1220,1460);
+        float4 pore=grain4(uv);
+        c*=.91+.097*pore.g+.11*grain4(uv*.19).x;
+        float fleck=smoothstep(.73,.94,grain4(uv*.43).b)*smoothstep(.48,.79,pore.r);
+        c*=1.-.47*fleck*cheek;
+        c*=1.+.064*cheek-.31*orbit+.095*(fine.r-.5);
+        float pigment=bandNoise(uv*.024);
+        c*=lerp(float3(.926,.896,.86),float3(1.079,1.042,1.038),pigment);
+        float grain=grain4(float2(i.rest.x*770.+i.rest.z*278.,i.rest.y*69.)).x;
+        c*=1.+.26*(grain-.5)*lips;
+        float2 philtrum=float2(i.rest.x/.0044,(i.rest.y-1.584)*228.);
+        c*=1.-.103*exp(-dot(philtrum,philtrum));
+        mat.occlusion=1.;
+        // Use continuous head space, including at the side of the face.
+        mat.normal=normalize(n+(pore.xyz-.5)*.057);
+        float jaw=smoothstep(.036,.073,abs(i.rest.x))*(1-smoothstep(1.583,1.643,i.rest.y));
+        c*=1.-jaw*.082;
+        c*=float3(1.037,.967,.91);
+        rough=.392-.14*lips-.05*cheek+.083*pore.y;
+    } else if(i.kind>=25 && i.kind<=28) {
+        c=i.color;
+        mat.normal=n;mat.occlusion=1.;rough=i.kind==25?.52:.23;
+        if(i.kind==25) {
+            float fiber=grain4(float2(i.rest.x*1860.,(i.rest.y+i.rest.z)*174.)).x;
+            rough=.42+.31*fiber;
+            c*=.76+.41*fiber;
+            mat.normal=normalize(n+(fine.gbr-.5)*.091);
+            mat.occlusion=.79;
+        }
+        if(item.animation.y==1&&i.kind==27) {
+            float2 delta=float2(abs(i.rest.x)-.0312,i.rest.y-1.634);
+            float iris=length(delta);
+            float spoke=grain4(float2(atan2(delta.y,delta.x)*25.,iris*214.)).y;
+            c*=.72+.64*spoke;
+            c*=1.-.73*smoothstep(.0046,.0061,iris);
+            c+=float3(.111,.09,.082)*smoothstep(.0002,.0045,delta.y);
+            rough=.126;
+        }
+        if(i.kind==28)emissive=.875;
+    } else if(i.kind==35||i.kind==36||i.kind==37) {
+        float3 q=i.rest;
+        float fall=bandNoise(float2(q.x*.45+q.z*1.29,q.y*.3)+.2*flake.rg);
+        float salt=bandNoise(float2(q.z*3.5,q.y*.75)+q.x*.79);
+        float crust=smoothstep(.28,.79,fall*.68+salt*.32);
+        float moss=smoothstep(.46,.77,.49*fall+.24*patch+.21*up+.18*flake.b);
+        if(i.kind==36)moss=.95;
+        c=lerp(i.color,c,.74)*(.53+.77*crust+.16*fine.g);
+        float3 lichen=lerp(float3(.067,.117,.068),float3(.374,.362,.145),.49*patch+.51*flake.b);
+        c=lerp(c,lichen,moss*.92);
+        mat.normal=normalize(mat.normal+.26*(fine.gra-.5));
+        rough=.19+.38*patch+.23*moss;
+        if(i.kind==37)c*=.48+.25*up;
+    } else if(i.kind==38) {
+        c=float3(1.26,.734,.302)*(.934+.066*sin(4.11*f.eyeTime.w+.8*i.rest.z));
+        emissive=1.;
+    } else if(i.kind==33) {
+        float wear=smoothstep(.63,.86,flake.y*.58+fine.r*.42);
+        c=lerp(i.color,c,.37);
+        c*=.87+large*.17+fine.g*.06;
+        c=lerp(c,float3(.52,.5,.46),wear);
+        mat.metal=lerp(.065,.81,wear);
+        rough=.49-.17*soaked+.1*large;
+    } else if(i.kind==34) {
+        c=i.color*(.85+fine.r*.16);
+        rough=.59;
+        mat.metal=.02;
+        mat.normal=n;
+    } else if(i.kind==10)rough=.16;
+    c*=1.-soaked*.105;
+    if(i.kind==17) {
+        // Layered cloth has a fine cross-weave, with larger pressure folds
+        // around the shoulders, belt, knees and elbows.
+        float2 clothUV=plane*float2(9.5,37.5);
+        float crease=bandNoise(clothUV+sin(plane.y*14.+plane.x*21.)*1.23);
+        float micro=grain4(plane*672.).x;
+        float abrasion=smoothstep(.593,.78,crease*.5+fine.b*.31+micro*.19);
+        c*=.57+.57*crease+.22*micro+.14*patch;
+        c+=float3(.207,.177,.132)*abrasion;
+        mat.normal=normalize(mat.normal+.24*(grain4(clothUV*2).xyz-.5)+.092*(fine.rgb-.5));
+        rough=.496+.23*micro+.107*crease-.139*soaked;
     }
-    // Fine wet relief is strongest within arm's reach.
-    float relief=(i.kind==0?.115:.069)*saturate(1.-depth/43.);
-    float3 bumpy=normalize(n+relief*(fine.xyz-.5)+relief*.79*(flake.yzw-.5));
-    float3 sky=lerp(float3(.305,.355,.37),float3(.70,.795,.885),saturate(bumpy.y*.52+.48));
-    float3 direct=light*saturate(dot(bumpy,f.sun.xyz))*shadow*.45;
-    float3 H=normalize(view+f.sun.xyz);
-    float spec=pow(saturate(dot(bumpy,H)),lerp(97,8,rough))*shadow;
-    float fr=pow(1-saturate(dot(view,bumpy)),4);
+    float3 N=mat.normal;
+    float3 L=f.sun.xyz;
+    float3 H=normalize(L+view);
+    float nv=max(.05,saturate(dot(N,view)));
+    float nl=saturate(dot(N,L));
+    float nh=saturate(dot(N,H));
+    float vh=saturate(dot(view,H));
+    float3 R=reflect(-view,N);
+    float3 base=toLinear(c);
+    float metal=mat.metal;
+    float3 F0=lerp(float3(.036,.036,.036),base,metal);
+    float3 F=F0+(1-F0)*pow(1-vh,5);
+    float a2=max(.015,rough*rough*rough*rough);
+    float d=nh*nh*(a2-1)+1;
+    float D=a2/(3.14159*d*d);
+    float k=(rough+1)*(rough+1)*.125;
+    float G=(nv/(nv*(1-k)+k))*(nl/(nl*(1-k)+k));
+    float3 ggx=D*G*F/max(.001,4*nl*nv);
+    float3 environment=lerp(float3(.092,.118,.127),float3(.56,.66,.725),saturate(N.y*.54+.46));
+    float occluded=lerp(1.,.257,dark);
+    float3 sunLight=light*lerp(.243,.12,dark)*shadow*nl;
+    float3 skyColor=lerp(float3(.054,.073,.079),radiance(R),smoothstep(-.14,.32,R.y));
+    float fr=pow(1.-nv,4);
+    float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
+    float3 linearLight=base*(1.-metal*.64)*(environment*occluded+sunLight)
+                     +indirectSpec*occluded+ggx*sunLight;
+    if(item.animation.y==1||item.animation.y==2) {
+        // Broad, overcast backlight along wet silhouettes. Softer on fabric
+        // than polished nacre. Use the environment in every camera.
+        float reflectance=i.kind==29?.58:i.kind==31||i.kind==30?.39:i.kind==24?.14:.124;
+        float skyExposure=pow(saturate(dot(N,normalize(float3(.79,.48,-.32)))),3.);
+        linearLight+=reflectance*float3(.66,.77,.88)*(.32*skyExposure+.64*fr)*occluded;
+        if(i.kind==29)linearLight+=base*(.14+.33*up)*occluded;
+    }
+    if(i.kind==24) {
+        float wrap=saturate((dot(N,L)+.46)/1.46);
+        linearLight+=base*float3(.172,.059,.026)*saturate(1.-nl);
+        linearLight+=base*float3(.174,.118,.064)*wrap*occluded;
+    }
+    // Nearby seams and scales shield the diffuse sky even when the
+    // moving silhouette is smaller than a sun-shadow texel.
+    float contact=lerp(1.,i.openness,i.kind==24?.55:.92);
+    float3 surf=toDisplay(linearLight*mat.occlusion*contact);
     float wet=saturate(up*.83+.035);
-    float3 surf=c*(sky+direct)*lerp(1,.392,dark);
-    float3 skyColor=lerp(float3(.19,.24,.26),float3(.69,.773,.84),saturate(reflect(-view,bumpy).y*1.15+.37));
-    surf+=glint*((.24*spec+.06)*light+.34*skyColor*fr)*(1-.86*dark);
-    if(i.kind==10) surf=lerp(surf,skyColor*(.68+large*.15),.42+fr*.47);
+    if(i.kind==10)surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);
+    if(i.kind==39)surf=roomGlass(p,n,view,R,i.color,large,depth);
     if(up>.92 && p.y<.04 && i.kind==0) {
         float2 dx=abs(p.xz-f.contact.xz);
         surfaceAO=1-.73*exp(-dot(dx,dx)*2.7)*f.contact.w*exp(-abs(f.contact.y-p.y));
@@ -162,21 +496,35 @@ float3 illuminate(Surface i, bool mirror) {
             float age=frac(f.eyeTime.w*1.46+seed.z);
             float impact=(1.-age)*exp(-abs(length(d)-.29*age)*101);
             float2 delta=(flake.rg-.5)*.009+(fine.rb-.5)*.004+impact*d*.17;
-            float3 ref=reflectionMap.SampleLevel(clampSampler,uv+delta,0).rgb;
+            float3 ref=toDisplay(reflectionMap.SampleLevel(clampSampler,uv+delta,0).rgb);
             surf=lerp(surf,ref*.94,saturate(ripple*(.39+.66*fr)));
             surf+=.22*impact*ripple;
         }
     }
     surf*=surfaceAO;
     surf+=lamps(p)*(.18+.26*wet)*(.46+c);
-    if(item.animation.y==3) surf+=float3(.13,.055,.005)*(.8+.2*sin(f.eyeTime.w*4));
+    if(p.x < -32 && i.kind!=38) {
+        float corridor=abs(p.z-6.6);
+        float z=abs(corridor-3.03);
+        float inner=exp(-.35*z*z-.12*abs(p.x+42.7)-.37*abs(p.y-5.24));
+        float side=abs(frac((corridor-6.62)/4.82)-.5)*4.82;
+        float tier=abs(frac((p.y-3.36)*.244)-.5)*4.1;
+        float halo=exp(-.82*side*side-.77*tier*tier-.5*abs(p.x+38.51))*smoothstep(5.,8.,corridor);
+        surf+=float3(.78,.361,.113)*(inner+.78*halo)*(.32+c);
+    }
+    if(item.animation.y==3) surf+=float3(.044,.018,.002)*(.8+.2*sin(f.eyeTime.w*4));
     surf=lerp(surf,c*(1.2+.13*emissive),saturate(emissive));
+    if(item.animation.y==2 && f.state.w>.5) {
+        float rim=pow(1.-nv,2.8);
+        surf=lerp(surf,float3(.24,.58,.56),.28)+float3(.45,.81,.77)*rim;
+    }
     return fogAt(p,surf,depth);
 }
 float4 scenePS(Surface i):SV_Target {
-    return float4(sceneTint(illuminate(i,false),i.h.xy/f.screen.xy),1);
+    if(item.animation.z<0 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
+    return float4(toLinear(sceneTint(illuminate(i,false),i.h.xy/f.screen.xy)),1);
 }
 float4 mirrorPS(Surface i):SV_Target {
     clip(i.pos.y-f.screen.w-.012);
-    return float4(saturate(illuminate(i,true)),1);
+    return float4(toLinear(illuminate(i,true)),1);
 }

@@ -3,6 +3,8 @@ struct Frame {
     column_major float4x4 mirrorProj;
     column_major float4x4 sunProj;
     column_major float4x4 invViewProj;
+    column_major float4x4 previousViewProj;
+    float4 temporal; // history weight, fixed camera, enabled, sample index
     float4 eyeTime;
     float4 screen;  // width, height, water line, reflected plane
     float4 sun;     // point towards the sun, rain intensity
@@ -10,6 +12,10 @@ struct Frame {
     float4 contact; // opponent ground position, visible
     float4 coverA;
     float4 coverB;
+    float4 flow;
+    float4 localFlow;
+    float4 interaction;
+    column_major float4x4 bones[42];
 };
 struct Instance {
     column_major float4x4 model;
@@ -24,6 +30,23 @@ struct Instance {
 [[vk::binding(5,0)]] SamplerState wrapSampler;
 [[vk::binding(6,0)]] SamplerState clampSampler;
 [[vk::binding(7,0)]] SamplerState pointSampler;
+[[vk::binding(10,0)]] Texture2DArray<float4> albedoMap;
+[[vk::binding(11,0)]] Texture2DArray<float4> reliefMap;
+[[vk::binding(12,0)]] Texture2D<float4> horizonMap;
+[[vk::binding(13,0)]] Texture2D<float4> bedColor;
+[[vk::binding(14,0)]] Texture2D<float> bedDepth;
+
+float3 radiance(float3 v) {
+    // Only the cloud vault is used. The entire landscape is real scene geometry.
+    float h=max(.082,v.y);
+    float2 uv=float2(atan2(v.z,v.x)*.15915494+.27+f.eyeTime.w*.00042,
+                     .5-asin(min(.9999,h))*.31830989);
+    float3 sky=horizonMap.SampleLevel(wrapSampler,uv,0).rgb;
+    float3 light=pow(max(.001,sky*.86),1.18)*float3(.43,.52,.61);
+    return lerp(float3(.383,.462,.516),light,smoothstep(.06,.36,v.y));
+}
+float3 toLinear(float3 c) {return max(0,c)*max(0,c);}
+float3 toDisplay(float3 c) {return sqrt(max(c,0));}
 static const float3 cold = float3(.41,.52,.57);
 static const float3 cloud = float3(.78,.83,.85);
 static const float3 light = float3(1.0,.92,.79);
@@ -39,13 +62,16 @@ float bandNoise(float2 p) {
     return n+.065*noise(mul(m,p));
 }
 float3 fogAt(float3 p,float3 color,float depth) {
-    float density=.0044+.006*exp(-max(p.y,0)*.18);
+    float density=.0041+.00555*exp(-max(p.y,0)*.18);
     float mist=1-exp(-density*max(depth-8,0));
     float bank=saturate(.5+(.6-bandNoise(float2(p.x+p.z*.77,p.y*2.3)*.064+f.eyeTime.w*.018))*2.7);
     float ribbon=exp(-abs(p.y-12)*.16)*smoothstep(29,112,depth)*bank;
-    float high=smoothstep(97,194,depth)*(1-smoothstep(0,18,abs(p.y-46-8*bank)));
+    float high=smoothstep(97,194,depth)*(1-smoothstep(0,17,abs(p.y-46-8*bank)));
+    float spray=smoothstep(18,38,depth)*exp(-abs(p.y-1.18-.94*bank)*.56)*smoothstep(.21,.9,bank);
+    float coast=smoothstep(23,65,-p.x)*(1.-smoothstep(8,34,abs(p.z-6.6)));
+    mist*=1.-.46*coast;
     float3 fog=lerp(float3(.36,.458,.51),float3(.668,.72,.752),.5+.47*bank);
-    return lerp(color,fog,saturate(mist+.39*ribbon+.32*high*bank));
+    return lerp(color,fog,saturate(mist+.28*ribbon+.19*high*bank+.187*spray));
 }
 float visibility(float3 p,float3 n) {
     float3 q=mul(f.sunProj,float4(p+n*.018,1)).xyz;
@@ -83,5 +109,5 @@ float3 sceneTint(float3 col,float2 uv) {
     col*=1-.39*dot(q,q);
     col=(col-.34)*1.083+.34;
     col=lerp(col,col*float3(.89,.984,1.01),.26);
-    return saturate(col+f.state.z*float3(.042,.068,.064));
+    return max(.0,col+f.state.z*float3(.042,.068,.064));
 }

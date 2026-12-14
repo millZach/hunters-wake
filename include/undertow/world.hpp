@@ -9,7 +9,7 @@ namespace undertow {
 // Metres. Y is up. Yaw 0 faces -Z, increasing clockwise towards +X. Pitch up is positive.
 struct Vec3 { float x{}, y{}, z{}; };
 struct Spawn { Vec3 feet{}; float yaw{}; };
-enum class Shape : std::uint32_t { Solid, Ramp };
+enum class Shape : std::uint32_t { Solid, Ramp, OpenRail };
 struct Collider {
     Vec3 lo{}, hi{};
     Shape shape{Shape::Solid};
@@ -18,7 +18,8 @@ struct Collider {
     std::int32_t climb{};
 };
 struct World {
-    std::uint64_t fingerprint{};
+    std::uint64_t fingerprint{}; // Full content pair, including the visible scene.
+    std::uint64_t mapId{};       // Playable geometry and markers, independent of cosmetics.
     float divideZ{-2.0f};
     std::array<Spawn, 2> spawns{};
     std::array<Vec3, 3> pickups{};

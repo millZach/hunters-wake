@@ -1,12 +1,13 @@
 #pragma once
 #include "view.hpp"
+#include "telemetry.hpp"
 #include "undertow/network.hpp"
 #include <deque>
 
 namespace undertow {
 class Play {
 public:
-    Play(const World&,NetworkOptions);
+    Play(const World&,NetworkOptions,Telemetry* = nullptr);
     void turn(float dx,float dy);
     void update(float realSeconds, Input input, View&);
     bool connected() const {return joined;}
@@ -15,6 +16,7 @@ public:
 private:
     const World& world;
     Peer peer;
+    Telemetry* stats{};
     Match state;
     Hunter predicted{};
     struct Remote {Hunter pose;float seconds;};

@@ -9,13 +9,18 @@ void Renderer::Impl::initDescriptors() {
         VkSamplerCreateInfo s{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         s.addressModeU=s.addressModeV=s.addressModeW=mode;
         s.minFilter=s.magFilter=filter;
-        s.mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        s.mipmapMode=filter==VK_FILTER_LINEAR?VK_SAMPLER_MIPMAP_MODE_LINEAR:VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        if(mode==VK_SAMPLER_ADDRESS_MODE_REPEAT) {
+            s.maxLod=VK_LOD_CLAMP_NONE;
+            s.anisotropyEnable=anisotropic;
+            s.maxAnisotropy=std::min(8.f,properties.limits.maxSamplerAnisotropy);
+        }
         check(vkCreateSampler(device,&s,nullptr,&dst),"Create sampler");
     };
     makeSampler(VK_FILTER_LINEAR,VK_SAMPLER_ADDRESS_MODE_REPEAT,repeat);
     makeSampler(VK_FILTER_LINEAR,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,clamp);
     makeSampler(VK_FILTER_NEAREST,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,nearest);
-    std::array<VkDescriptorSetLayoutBinding,10> bindings{};
+    std::array<VkDescriptorSetLayoutBinding,17> bindings{};
     bindings[0]={0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
     for(uint32_t n=1;n<bindings.size();n++)
         bindings[n]={n,n<5||n>=8?VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:VK_DESCRIPTOR_TYPE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
@@ -27,7 +32,7 @@ void Renderer::Impl::initDescriptors() {
     pc.setLayoutCount=1;pc.pSetLayouts=&setLayout;pc.pushConstantRangeCount=1;pc.pPushConstantRanges=&range;
     check(vkCreatePipelineLayout(device,&pc,nullptr,&layout),"Pipeline layout");
     constexpr uint32_t count=2;
-    VkDescriptorPoolSize counts[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,count},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,count*6},
+    VkDescriptorPoolSize counts[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,count},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,count*13},
                                    {VK_DESCRIPTOR_TYPE_SAMPLER,count*3}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets=count;dp.poolSizeCount=3;dp.pPoolSizes=counts;
@@ -58,10 +63,11 @@ void Renderer::Impl::initSlots() {
 void Renderer::Impl::writeDescriptors(FrameSlot& slot) {
     const VkDescriptorBufferInfo ubo{slot.constants.buffer,0,sizeof(FrameData)};
     const VkImageView views[]={slot.shadow.view,slot.reflection.view,noise.view,atlas.view,
-                               slot.sceneColor.view,slot.depth.view};
+                               slot.sceneColor.view,slot.depth.view,albedo.view,detail.view,horizon.view,
+                               slot.bed.view,slot.bedDepth.view,slots[&slot==&slots[0]?1:0].history.view,slot.history.view};
     const VkSampler samplers[]={repeat,clamp,nearest};
-    VkDescriptorImageInfo ii[9]{};
-    VkWriteDescriptorSet writes[10]{};
+    VkDescriptorImageInfo ii[16]{};
+    VkWriteDescriptorSet writes[17]{};
     for(std::uint32_t i=0;i<std::size(writes);i++) {
         auto& w=writes[i];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w.dstSet=slot.descriptor;w.dstBinding=i;w.descriptorCount=1;
@@ -80,7 +86,8 @@ void Renderer::Impl::writeDescriptors(FrameSlot& slot) {
 void Renderer::Impl::releaseChain() {
     for(auto& slot:slots) {
         destroy(slot.depth);destroy(slot.reflection);destroy(slot.mirrorDepth);destroy(slot.readback);
-        destroy(slot.sceneColor);
+        destroy(slot.history);
+        destroy(slot.sceneColor);destroy(slot.bed);destroy(slot.bedDepth);
     }
     for(auto& i:images) {
         if(i.view) vkDestroyImageView(device,i.view,nullptr);
@@ -144,12 +151,18 @@ bool Renderer::Impl::rebuild() {
     }
     const VkExtent2D half{(size.width+1)/2,(size.height+1)/2};
     for(auto& slot:slots) {
-        slot.depth=image(size,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
-        slot.sceneColor=image(size,format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
-        slot.reflection=image(half,format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        constexpr auto readable=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
+        constexpr auto snapshot=VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
+        slot.bed=image(size,hdrFormat,snapshot);
+        slot.bedDepth=image(size,depthFormat,snapshot);
+        slot.depth=image(size,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|readable);
+        slot.sceneColor=image(size,hdrFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|readable);
+        slot.reflection=image(half,hdrFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
         slot.mirrorDepth=image(half,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
-        writeDescriptors(slot);
+        slot.history=image(size,hdrFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
     }
+    for(auto& slot:slots)writeDescriptors(slot);
+    historyValid=false;
     if(prev!=format || !pipes[Terrain]) makePipelines();
     std::cout<<"Surface "<<size.width<<" x "<<size.height<<" / "<<images.size()<<" buffers, "
              <<(present==VK_PRESENT_MODE_FIFO_KHR?"FIFO":present==VK_PRESENT_MODE_MAILBOX_KHR?"mailbox":"immediate")<<std::endl;
@@ -172,6 +185,7 @@ Renderer::Impl::~Impl() {
         if(layout) vkDestroyPipelineLayout(device,layout,nullptr);
         if(setLayout) vkDestroyDescriptorSetLayout(device,setLayout,nullptr);
         for(auto s:{repeat,clamp,nearest}) if(s) vkDestroySampler(device,s,nullptr);
+        destroy(albedo);destroy(detail);destroy(horizon);
         destroy(noise);destroy(atlas);destroy(vertices);destroy(indices);
         vkDestroyDevice(device,nullptr);
     }

@@ -183,8 +183,15 @@ def rails(a,b,n,mat=RAIL,thick=.033,height=1.04,mid=True):
     up=V((0,height,0))
     for i in range(n+1):
         p=a.lerp(b,i/n)
-        tube(mat,p,p+up,thick,7)
-        tube(METAL,p,p+up*.095,thick*1.65,7)
-    tube(mat,a+up,b+up,thick*1.18,9)
+        tube(mat,p,p+up,thick,13)
+        tube(METAL,p,p+up*.095,thick*1.65,10)
+        if mat==RAIL:
+            # Cast sleeves and a worn reducer around the welded junctions.
+            tangent=(b-a).normalized()
+            for y in (1.,.52) if mid else (1.,):
+                u=p+up*y
+                tube((33,'765239'),u-.071*tangent,u+.071*tangent,thick*(1.36 if y==1 else 1.08),13)
+            tube((6,'605548'),p+up*.88,p+up*.922,thick*1.19,11)
+    tube(mat,a+up,b+up,thick*1.18,16)
     if mid:
         tube(mat,a+.52*up,b+.52*up,thick*.76,6)

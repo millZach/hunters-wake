@@ -26,4 +26,4 @@ Rain rainVS(uint n:SV_VertexID) {
     o.a*=step(f.screen.z,p.y)*f.sun.w;
     return o;
 }
-float4 rainPS(Rain i):SV_Target {return float4(.73,.824,.88,i.a);}
+float4 rainPS(Rain i):SV_Target {return float4(.51,.653,.79,i.a*.83);}
