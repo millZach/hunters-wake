@@ -10,9 +10,15 @@ struct Batch {
     Draw indices{};
     std::uint32_t firstCaster{},pastCaster{};
 };
+// A continuous range of screen rows in the tide reflection, including
+// the displacement of the two water samples and the wet apron.
+struct TideRows {
+    float top=0,bottom=1;
+};
+TideRows tideRows(const glm::mat4& inverse,glm::vec3 eye,const World&,float water);
 struct Frustum {
     std::array<glm::vec4,6> planes{};
-    explicit Frustum(const glm::mat4& viewProjection);
+    explicit Frustum(const glm::mat4& viewProjection,TideRows rows={});
     bool sees(glm::vec3 center,glm::vec3 extent) const;
 };
 // First-person geometry is clustered in its original triangle order, so

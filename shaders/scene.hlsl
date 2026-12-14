@@ -298,9 +298,9 @@ void projectedLayer(float2 t,float2 dx,float2 dy,float3 px,float3 py,float layer
 #include "maritime.hlsli"
 #include "groom.hlsli"
 
-Finish scanned(Surface i,float3 n,float wetness,float depth) {
+Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
     uint k=i.kind;
-    if(k==42||k==43) {
+    if(!hunter && (k==42||k==43)) {
         float3 tangent=0;
         float4 base=0,micro=0;
         projectedLayer(i.uv,ddx(i.uv),ddy(i.uv),ddx(i.pos),ddy(i.pos),
@@ -315,11 +315,11 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
         stone.metal=0.;
         return stone;
     }
-    if((k>=24 && k<=28)||(k>=50 && k<=54)) {
+    if((hunter && k>=24 && k<=28)||(!hunter && k>=50 && k<=54)) {
         Finish tissue;
         tissue.normal=n;tissue.color=i.color;tissue.metal=0;
         tissue.occlusion=1.;tissue.roughness=.4;
-        if(k==24 && i.uv.x>.003) {
+        if(hunter && k==24 && i.uv.x>.003) {
             // The original UV island follows the eyelids and lip topography.
             float4 pigment=0,relief=0;
             float3 ridge=0;
@@ -336,9 +336,9 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
     bool plate=k==33||k==3||k==2||k==6||k==13||k==20||k==18;
     float3 a=abs(normalize(i.restNormal));
     bool horizontal=a.y>=max(a.x,a.z);
-    bool floor=k==0 && horizontal && (i.pos.y<.25 || abs(i.pos.y-3.60)<.03);
-    bool wall=k==0 && !floor;
-    bool dockSteel=k==48||k==49;
+    bool floor=!hunter && k==0 && horizontal && (i.pos.y<.25 || abs(i.pos.y-3.60)<.03);
+    bool wall=!hunter && k==0 && !floor;
+    bool dockSteel=!hunter && (k==48||k==49);
     float slice=dockSteel?4:floor?1:wall?8:rock?2:plate?3:k==1?4:cloth?5:leather?6:k==5?7:0;
     float scale=floor?.337:wall?.384:rock?.193:plate?1.23:k==1?1.17:cloth?3.3:leather?2.55:k==5?.61:.405;
     if(dockSteel)scale=1.878;
@@ -474,7 +474,7 @@ float3 greenery(Surface i, bool mirror) {
 
 // Specialise at compile time. Scenery and floating equipment never need
 // skin, lashes, muscle response or the hunters' contact effects.
-float3 illuminate(Surface i, bool mirror, bool hunter) {
+float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 p=i.pos;
     float3 eye=f.eyeTime.xyz;
     if(mirror) eye.y=2*mirrorPlane()-eye.y;
@@ -483,7 +483,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
     if(hunter && (i.kind==55||i.kind==56)) {
-        if(item.animation.z>1.5)discard;
+        if(dissolves && item.animation.z>1.5)discard;
         // Wet edge beads have a convex sky reflection above a refracted
         // image of the darker surface. Fresnel brightens their silhouette.
         float facing=saturate(dot(n,view));
@@ -510,23 +510,23 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     float dark=indoor(p);
     float shadow=visibility(p,n);
     float ripple=0;
-    if(up>.92 && (p.y<.05||abs(p.y-f.beacon.y)<.021) && i.kind==0) {
+    if(!hunter && up>.92 && (p.y<.05||abs(p.y-f.beacon.y)<.021) && i.kind==0) {
         float wet=bandNoise(p.xz*.69+.35*rock.xy)+.092*flake.y+.032*fine.x;
         ripple=.19+.81*smoothstep(.475,.677,wet);
     }
     float rain=(1.-dark)*(.18+.48*up);
     float soaked=max(max(rain,ripple),1.-smoothstep(.02,.56,p.y-f.screen.z+.13*patch));
-    Finish mat=scanned(i,n,soaked,depth);
+    Finish mat=scanned(i,n,soaked,depth,hunter);
     float3 c=mat.color;
     float emissive=0,surfaceAO=1;
     float rough=mat.roughness;
-    if(i.kind==0) {
+    if(!hunter && i.kind==0) {
         saltConcrete(i,n,plane,fine,flake,patch,large,depth,soaked,mat);
         c=mat.color;rough=mat.roughness;
-    } else if(i.kind==54||i.kind==48||i.kind==49) {
+    } else if(!hunter && (i.kind==54||i.kind==48||i.kind==49)) {
         marineCoating(i,n,plane,patch,large,fine,flake,soaked,mat);
         c=mat.color;rough=mat.roughness;
-    } else if(i.kind==50) {
+    } else if(!hunter && i.kind==50) {
         // Calcite on the rim catches more sky than the eroded cone wall.
         float rim=step(.77,i.color.r);
         float4 grit=grainAt(i.rest*244.);
@@ -535,10 +535,10 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         rough=.27+.42*grit.g;
         mat.occlusion=.73+.22*rim;
         mat.normal=normalize(n+.46*(grit.rgb-.5));
-    } else if(i.kind>=51 && i.kind<=53) {
+    } else if(!hunter && i.kind>=51 && i.kind<=53) {
         shoreFinish(i,n,soaked,mat);
         c=mat.color;rough=mat.roughness;
-    } else if(i.kind==47) {
+    } else if(!hunter && i.kind==47) {
         c=bulkheadGlow(p,n,view,fine);
         rough=.169;emissive=.92;
     } else if(i.kind==1||i.kind==2||i.kind==6||i.kind==13||i.kind==18||i.kind==20||i.kind==3){
@@ -560,7 +560,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             c*=.43+.58*smoothstep(.26,.45,max(grid.x,grid.y));
         }
         if(i.kind==18)c*=lerp(.24,1.,step(.5,frac((p.y+p.x*.4+p.z*.5)*3.6)));
-    } else if(i.kind==4 || i.kind==15 || i.kind==42 || i.kind==43) {
+    } else if(!hunter && (i.kind==4 || i.kind==15 || i.kind==42 || i.kind==43)) {
         float tm=bandNoise(p.xz*.09+p.y*.14+flake.xy*.025);
         float bands=bandNoise(float2(plane.x*.51,plane.y*2.83+.21*plane.x+tm*2.));
         float cut=bandNoise(i.rest.xz*float2(.24,.38)+float2(i.rest.y*.47,-.12*i.rest.y));
@@ -596,10 +596,10 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         rough=lerp(.19,rough,waterMark);
         float snow=smoothstep(50,71,p.y+21*(tm-.5))*smoothstep(.49,.89,n.y+tm*.22);
         c=lerp(c,float3(.695,.754,.78),snow);
-    } else if(i.kind==5 || i.kind==9) {
+    } else if(!hunter && (i.kind==5 || i.kind==9)) {
         c*=(.69+.61*flake.r)*(.74+.41*patch);
         rough=.75;
-    } else if(i.kind==46) {
+    } else if(!hunter && i.kind==46) {
         float pulse=.5+.5*cos(f.eyeTime.w*(f.beacon.w==4.?9.1:3.6));
         float3 signal=f.beacon.w==2.?float3(.23,1.,.96):f.beacon.w==3.?float3(1.,.41,.097):
                       f.beacon.w==4.?float3(1.,.28,.095):float3(.95,.87,.63);
@@ -992,7 +992,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             mat.normal=normalize(n+.008*(fine.rgb-.5));
         }
         if(i.kind==28)emissive=item.animation.y==2?.52:.815;
-    } else if(i.kind==35||i.kind==36||i.kind==37) {
+    } else if(!hunter && (i.kind==35||i.kind==36||i.kind==37)) {
         float3 q=i.rest;
         float fall=bandNoise(float2(q.x*.45+q.z*1.29,q.y*.3)+.2*flake.rg);
         float salt=bandNoise(float2(q.z*3.5,q.y*.75)+q.x*.79);
@@ -1017,7 +1017,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             c*=.72+.38*minerals+.072*fine.b;
             rough=lerp(rough,.135+.083*fine.r,ledge*(1.-.65*moss));
         }
-    } else if(i.kind==38) {
+    } else if(!hunter && i.kind==38) {
         // The thin centre transmits warm light. Layered edges thicken
         // toward the calyx and branching veins absorb some of the glow.
         float2 uv=i.uv;
@@ -1037,19 +1037,19 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         if(i.color.g<.79)c=float3(.797,.438,.135);
         emissive=.78+.19*shell;
         rough=.197;
-    } else if(i.kind==33) {
+    } else if(!hunter && i.kind==33) {
         float wear=smoothstep(.63,.86,flake.y*.58+fine.r*.42);
         c=lerp(i.color,c,.37);
         c*=.87+large*.17+fine.g*.06;
         c=lerp(c,float3(.52,.5,.46),wear);
         mat.metal=lerp(.065,.81,wear);
         rough=.49-.17*soaked+.1*large;
-    } else if(i.kind==34) {
+    } else if(!hunter && i.kind==34) {
         c=i.color*(.85+fine.r*.16);
         rough=.59;
         mat.metal=.02;
         mat.normal=n;
-    } else if(i.kind==10)rough=.16;
+    } else if(!hunter && i.kind==10)rough=.16;
     if(hunter&&item.animation.y==1&&i.kind==6) {
         // Brushed, rain-polished brass on the coat and harness. Coarse
         // steel maps hide the rolled edges of these millimetre-scale parts.
@@ -1259,7 +1259,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
     float3 linearLight=base*(1.-metal*.64)*(environment*occluded+sunLight)
                      +indirectSpec*occluded+ggx*sunLight;
-    if(i.kind==35||i.kind==36) {
+    if(!hunter && (i.kind==35||i.kind==36)) {
         float wetEdge=pow(saturate(1.-abs(R.y-.38)),6.);
         float entry=smoothstep(-40.6,-37.2,p.x);
         float pool=.23+.61*smoothstep(.21,.78,patch*.74+.26*flake.r);
@@ -1267,7 +1267,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         linearLight+=skyColor*wet*(.17+.65*fr+.52*wetEdge)*(.131+.869*shadow);
         if(i.kind==36)linearLight+=base*float3(.25,.28,.189)*saturate(-dot(N,L));
     }
-    if(i.kind==51) {
+    if(!hunter && i.kind==51) {
         float ridge=pow(saturate(1.-abs(R.y-.32)),27.);
         float3 reflection=skyColor*(.029+.372*fr)*smoothstep(.127,.64,R.y);
         float rim=pow(saturate(dot(N,normalize(view+float3(.16,.872,-.481)))),57.);
@@ -1275,7 +1275,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float3 gleam=float3(.784,.867,.946)*(.286*ridge+.126*rim+.317*drop);
         linearLight=linearLight*.75+(reflection+gleam)*(.34+.66*occluded)*(.26+.74*up);
     }
-    if(i.kind==0||i.kind==48||i.kind==49||i.kind==53||i.kind==54) {
+    if(!hunter && (i.kind==0||i.kind==48||i.kind==49||i.kind==53||i.kind==54)) {
         // The top of wet steel picks up a strip of pale sky. The flatter
         // the reflected angle, the more of the horizon reaches the eye.
         float gleam=pow(saturate(1.-abs(R.y-.34)),8.4);
@@ -1609,11 +1609,11 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     }
     float3 surf=toDisplay(linearLight*mat.occlusion*contact);
     float wet=saturate(up*.83+.035);
-    if(i.kind==10)surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);
-    if(i.kind==39)surf=roomGlass(p,n,view,R,i.color,large,depth);
+    if(!hunter && i.kind==10)surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);
+    if(!hunter && i.kind==39)surf=roomGlass(p,n,view,R,i.color,large,depth);
     // Receiver metalwork and the strip lights sit slightly proud of the slab.
     bool receiver=!hunter&&abs(p.y-f.beacon.y)<.036&&length(p.xz-f.beacon.xz)<2.5;
-    bool concrete=i.kind==0&&(abs(p.y)<.021||abs(p.y-f.beacon.y)<.021);
+    bool concrete=!hunter&&i.kind==0&&(abs(p.y)<.021||abs(p.y-f.beacon.y)<.021);
     if(up>.93&&(receiver||concrete)) {
         bool upper=p.y>2.;
         if(!upper) {
@@ -1722,7 +1722,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             float3 halo=item.animation.y==1?float3(.21,.83,.85):float3(1.,.61,.24);
             surf+=halo*(edge*(.19+.23*pulse)+.04)*smoothstep(0.,.09,grace);
         }
-        if(item.animation.z>1.5) {
+        if(dissolves && item.animation.z>1.5) {
             // The silhouette pulls apart from the feet up at the original
             // point of contact. Use a stable bind-space field on both GPUs.
             float age=item.animation.w;
@@ -1737,14 +1737,24 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     }
     return fogAt(p,surf,depth);
 }
-float4 scenePS(Surface i):SV_Target {
-    if(item.animation.z<0 && item.animation.z>-1.5 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
+float4 hunterColor(Surface i,bool canDissolve) {
     float skin=1.;
     if(i.kind==24&&item.animation.y==1&&item.animation.z<=1.5) {
         // Opaque HDR alpha carries the material mask until reconstruction.
         skin=2.-undercoat(i.rest);
     }
-    return float4(toLinear(sceneTint(illuminate(i,false,true),i.h.xy/f.screen.xy)),skin);
+    return float4(toLinear(sceneTint(illuminate(i,false,true,canDissolve),i.h.xy/f.screen.xy)),skin);
+}
+// Test the visible hunter before shading the hundreds of thousands of
+// overlapping layers in the plaits, jacket and gills. The first-person
+// cutaway and the dissolving recall echo still need late depth writes.
+[earlydepthstencil]
+float4 actorPS(Surface i):SV_Target {
+    return hunterColor(i,false);
+}
+float4 scenePS(Surface i):SV_Target {
+    if(item.animation.z<0 && item.animation.z>-1.5 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
+    return hunterColor(i,true);
 }
 float4 mirrorPS(Surface i):SV_Target {
     clip(i.pos.y-mirrorPlane()-.012);

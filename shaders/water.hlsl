@@ -134,6 +134,9 @@ float4 waterPS(Water i):SV_Target {
     // Large, grazing waves break up the far reflection. Limit the
     // distortion in the foreground to keep nearby silhouettes readable.
     float2 delta=offset*float2(.3,.524)*(.53+.47*rippled);
+    // Strong cross-seas should still reflect a nearby part of the sky.
+    // Keep the limit inside the sampling guard in tideRows().
+    delta.y=clamp(delta.y,-.22,.22);
     float3 refl=mirrored(uv+delta,false);
     float3 b=mirrored(uv+delta*.81,false);
     refl=toDisplay(lerp(refl,b,.34));

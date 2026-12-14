@@ -47,10 +47,63 @@ Draw reducedHunter(const Scene& scene,Draw src,std::vector<std::uint32_t>& packe
     return result.count?result:src;
 }
 }
-Frustum::Frustum(const glm::mat4& vp) {
+TideRows tideRows(const glm::mat4& inverse,vec3 eye,const World& world,float water) {
+    // An affine ray on the near rectangle. The sign of vertical travel
+    // classifies each half space without dividing at the horizon.
+    auto ray=[&](float x,float t) {
+        auto q=inverse*glm::vec4(x,2*t-1,.5f,1.f);
+        return vec3(q)-eye*q.w;
+    };
+    // Match the maximum vertical deflection in waterPS, with rounding room.
+    constexpr float shift=.222f;
+    TideRows rows{};
+    if(eye.y>std::max(water+.38f,.03f)) {
+        // A tilted horizon still uses the higher of its two endpoints.
+        float first=1.f;
+        for(float x:{-1.f,1.f}) {
+            float a=ray(x,0).y,b=ray(x,1).y;
+            if(a<=0)first=0;
+            else if(b<0)first=std::min(first,a/(a-b));
+        }
+        if(first>=1.f)return {0,0};
+        rows.top=std::max(0.f,first-shift);
+    }
+    // The solid supporting the beacon can hide the lower mirror entirely.
+    // Its projection is convex. Both ends of a row and the bottom corners
+    // must be inside before dropping anything between them.
+    const auto m=world.beacon;
+    if(eye.y<=m.y+.08f || water+.38f>=m.y)return rows;
+    for(const auto& slab:world.solids) {
+        if(slab.shape!=Shape::Solid || std::abs(slab.hi.y-m.y)>.001f ||
+           m.x<slab.lo.x||m.x>slab.hi.x||m.z<slab.lo.z||m.z>slab.hi.z)continue;
+        auto blocked=[&](float y) {
+            for(float x:{-1.f,1.f}) {
+                const auto d=ray(x,y);
+                if(d.y>=-.00001f)return false;
+                const auto hit=eye+d*((slab.hi.y-eye.y)/d.y);
+                if(hit.x<=slab.lo.x+.03f || hit.x>=slab.hi.x-.03f ||
+                   hit.z<=slab.lo.z+.03f || hit.z>=slab.hi.z-.03f)return false;
+            }
+            return true;
+        };
+        if(!blocked(1))continue;
+        if(blocked(0))return {0,0};
+        float lo=0.f,hi=1.f;
+        for(int j=0;j<11;++j) {
+            const float mid=.5f*(lo+hi);
+            if(blocked(mid))hi=mid;
+            else lo=mid;
+        }
+        rows.bottom=std::min(1.f,hi+shift);
+        break;
+    }
+    return rows;
+}
+Frustum::Frustum(const glm::mat4& vp,TideRows rows) {
     // Vulkan homogeneous clip space is -w..w for X and Y, 0..w for Z.
     const auto m=glm::transpose(vp);
-    planes={m[3]+m[0],m[3]-m[0],m[3]+m[1],m[3]-m[1],m[2],m[3]-m[2]};
+    planes={m[3]+m[0],m[3]-m[0],(1.f-2*rows.top)*m[3]+m[1],
+            (2*rows.bottom-1.f)*m[3]-m[1],m[2],m[3]-m[2]};
 }
 bool Frustum::sees(vec3 p,vec3 e) const {
     for(const auto& plane:planes) {

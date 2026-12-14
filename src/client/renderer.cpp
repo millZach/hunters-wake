@@ -249,12 +249,12 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(d),&d);
     };
     const auto upper=frame.viewProj*glm::scale(moveTo({0,2*frame.beacon.y,0}),vec3(1,-1,1));
-    auto geometry=[&](Pipeline pass,bool nearTile=false,bool deck=false){
+    auto geometry=[&](Pipeline pass,bool nearTile=false,bool deck=false,TideRows rows=TideRows{}){
         pipeline(pass);
         const float mirror=nearTile?2.f:deck?3.f:pass==Reflected?1.f:0.f;
         const auto& matrix=nearTile?frame.closeSun:pass==Sun?frame.sunProj:
                            deck?upper:pass==Reflected?frame.mirrorProj:frame.viewProj;
-        const Frustum frustum(matrix);
+        const Frustum frustum(matrix,rows);
         std::uint32_t submitted=0;
         const auto issue=[&](Draw range){
             vkCmdDrawIndexed(cmd,range.count,1,range.first,0,0);
@@ -262,6 +262,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         };
         auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
             DrawData d{model,{mirror,float(a),speed,cycle}};push(d);
+            if(pass==Terrain&&(a==CyborgBody||a==AlienBody))
+                pipeline(speed>=0.f && speed<=1.5f ? Actor : Terrain);
             const auto role=a==AlienBody?1:0;
             if((a==CyborgBody||a==AlienBody)&&pass!=Terrain)
                 issue((pass==Sun&&!nearTile?visibility.silhouette:visibility.midDetail)[role]);
@@ -392,11 +394,22 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     const float width=float(slot.reflection.extent.width),height=float(slot.reflection.extent.height/3);
     const VkViewport tide{0,0,width,2*height,0,1};
     vkCmdSetViewport(cmd,0,1,&tide);
-    geometry(Reflected);
+    auto rows=tideRows(frame.invViewProj,v.eye,footing,frame.screen.z);
+    if(rows.bottom>rows.top) {
+        // Round outwards and include the edge of the filter footprint.
+        const int h=int(2*height);
+        const int first=std::max(0,int(std::floor(h*rows.top))-2);
+        const int end=std::min(h,int(std::ceil(h*rows.bottom))+2);
+        const VkRect2D band{{0,first},{uint32_t(width),uint32_t(end-first)}};
+        vkCmdSetScissor(cmd,0,1,&band);
+        geometry(Reflected,false,false,{float(first)/h,float(end)/h});
+    } else if(report)report->triangles[1].push_back(0);
     const float deck=frame.beacon.y;
     if(v.eye.y>deck && Frustum(frame.viewProj).sees({2,deck,-2},{13.1f,.056f,4.1f})) {
         const VkViewport landing{0,2*height,width*.5f,height,0,1};
         vkCmdSetViewport(cmd,0,1,&landing);
+        const VkRect2D tile{{0,int(2*height)},{uint32_t(width*.5f),uint32_t(height)}};
+        vkCmdSetScissor(cmd,0,1,&tile);
         geometry(Reflected,false,true);
     }
     vkCmdEndRendering(cmd);

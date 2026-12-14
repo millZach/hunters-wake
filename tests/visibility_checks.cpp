@@ -1,6 +1,9 @@
 #include "visibility.hpp"
 #include "waterline.hpp"
 #include "lamp_field.hpp"
+#include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -84,6 +87,42 @@ int main() try {
         }
         const auto expected=moving?std::vector<unsigned>{32,44,45}:std::vector<unsigned>{4,1,49};
         if(actual!=expected)throw std::runtime_error("Missing, repeated or misclassified shadow triangle");
+    }
+    // Project water and concrete through an oblique camera, including
+    // a sliver of visible water along either edge of the upper landing.
+    World pier;
+    pier.solids.push_back({{-11,3.1f,-6},{15,3.6f,2}});
+    constexpr float height=3.6f;
+    for(float y:{1.3f,3.63f,5.23f,7.f})for(float z:{-1.9f,1.97f,4.2f})
+    for(float pitch:{-1.45f,-.48f,0.f,.87f})for(float yaw:{0.f,.84f,2.53f}) {
+        const glm::vec3 eye(1.27f,y,z);
+        const glm::vec3 forward(std::sin(yaw)*std::cos(pitch),std::sin(pitch),
+                                -std::cos(yaw)*std::cos(pitch));
+        auto proj=glm::perspectiveRH_ZO(glm::radians(66.f),1.777f,.045f,392.f);
+        proj[1][1]*=-1;
+        proj[2][0]=-.0009f;proj[2][1]=.00064f;
+        const auto camera=proj*glm::lookAtRH(eye,eye+forward,{0,1,0});
+        const auto inverse=glm::inverse(camera);
+        const auto rows=tideRows(inverse,eye,pier,.75f);
+        if(rows.top<0 || rows.bottom>1 || rows.bottom<rows.top)
+            throw std::runtime_error("Reflection outside the atlas");
+        if(y==5.23f && z<0 && pitch<-1.4f && rows.bottom!=0)
+            throw std::runtime_error("Drew the tide through an opaque deck");
+        const Frustum clip(camera,rows);
+        for(int j=0;j<=36;++j)for(int k=0;k<=24;++k) {
+            float row=float(j)/36;
+            auto h=inverse*glm::vec4(k/12.f-1,row*2-1,.4f,1);
+            glm::vec3 d=glm::vec3(h)/h.w-eye;
+            if(d.y>=0)continue;
+            auto hit=eye+d*((height-eye.y)/d.y);
+            if(y>height&&hit.x>-11&&hit.x<15&&hit.z>-6&&hit.z<2)continue;
+            for(float dy:{-.22f,.22f}) {
+                const float q=std::clamp(row+dy,0.f,1.f);
+                h=inverse*glm::vec4(k/12.f-1,q*2-1,.6f,1);
+                if(q<rows.top||q>rows.bottom||!clip.sees(glm::vec3(h)/h.w,glm::vec3(.0003f)))
+                    throw std::runtime_error("Wave sampled outside the tide reflection");
+            }
+        }
     }
     // One 4 m cell spans both sides of a reflection plane. The upper
     // group crosses it at one vertex. A gust can bend the leaf just
