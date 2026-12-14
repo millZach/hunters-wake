@@ -139,8 +139,8 @@ float4 waterPS(Water i):SV_Target {
     refl=toDisplay(lerp(refl,b,.34));
     float shade=visibility(p,N);
     float crest=smoothstep(.59,.91,.43*waves.y+.57*swell.w);
-    float3 deep=float3(.036,.12,.145);
-    float3 shallows=float3(.068,.278,.293);
+    float3 deep=float3(.043,.116,.137);
+    float3 shallows=float3(.064,.263,.278);
     float nearQuay=smoothstep(-22,-12,p.x)*(1-smoothstep(21,32,abs(p.z)));
     float3 water=lerp(deep,shallows,saturate(.261*waves.w+nearQuay*.53+.156*crest));
     water*=.635+.51*shade-.27*sheltered;
@@ -167,9 +167,13 @@ float4 waterPS(Water i):SV_Target {
         float caustic=focusNet(ray,time,p.y-floor.y);
         float4 cloud=grain4(u*.395+time*float2(.104,-.044));
         float pool=smoothstep(.346,.808,.69*cloud.g+.215*swell.b+.095*waves.z);
-        float ratio=bottom*(.127+.873*shade)*pool*(1.-sheltered)*(1.-smoothstep(6.,14.,dist));
-        water+=float3(.085,.192,.15)*bottom*(.22+.78*pool);
-        bed+=float3(1.,.872,.51)*ratio*(caustic*.896+.063);
+        // Large cloud banks broaden the light source. Only the narrow
+        // breaks in cloud keep a concentrated fold on the flooded slab.
+        float beam=pool*pool*(.32+.68*cloud.b);
+        float ratio=bottom*(.089+.911*shade)*(1.-sheltered)*(1.-smoothstep(6.,14.,dist));
+        float spread=lerp(.48*sqrt(caustic),caustic,beam);
+        water+=float3(.054,.153,.121)*bottom*(.227+.58*pool);
+        bed+=float3(.853,.973,.776)*ratio*(.031*pool+(.104*pool+.376*beam)*spread);
     }
     water=lerp(water,bed,tint);
     float contact=saturate(1.-gap*4.7);
@@ -212,13 +216,18 @@ float4 waterPS(Water i):SV_Target {
               legWash(q,f.localPosition,f.localFlow,f.soles[3], f.footAxis.zw);
     }
     float agitation=1.43*breaker+.37*contact+1.29*disturbance.z+legs+caps*1.69+.37*drain;
-    float foam=saturate(agitation*(bubbles*1.27+.051*cells.a));
+    // The thin wet edge clings to a solid surface. Outside that film
+    // broken strands of foam stretch across the wake and dissolve in eddies.
+    float edge=exp(-gap*28.)*smoothstep(.22,.71,.54*cells.g+.46*flecks.a);
+    float lace=1.-smoothstep(.033,.165,abs(.296*waves.b+.41*cells.r+.294*flecks.a-.538));
+    float breakerFilm=(.68*breaker+.49*legs+.38*disturbance.z)*lace;
+    float foam=saturate(agitation*(bubbles*1.08+.066*cells.a)+.46*edge+.595*breakerFilm);
     color*=1.-.16*exp(-gap*13.)-.19*surge;
-    float3 foamColor=lerp(float3(.37,.49,.485),float3(.784,.842,.81),shade*.86+.14);
+    float3 foamColor=lerp(float3(.38,.498,.507),float3(.791,.839,.823),shade*.83+.17);
     color=lerp(color,foamColor*(1.-.33*sheltered),foam);
     if(f.contact.w>.5 && abs(p.y-f.contact.y)<1) {
         float r=length(p.xz-f.contact.xz);
-        color*=1-.37*exp(-3.5*r);
+        color*=1-.37*exp(-3.5*r)*(1.-.81*foam);
     }
     return float4(toLinear(sceneTint(fogAt(p,color,dist),uv)),1);
 }

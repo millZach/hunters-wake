@@ -51,6 +51,52 @@ float3 skinScatter(float4 source,float2 uv,float z) {
     float mix=smoothstep(.51,2.74,radius)*(1.-preserve);
     return lerp(source.rgb,diffuse,float3(.61,.46,.34)*mix);
 }
+// Estimate the solid angle subtended by nearby surfaces. Opposing
+// horizons cancel on a flat plane. Reject silhouettes beyond a local
+// distance, even when a distant wall projects right next to an arm.
+float horizonPair(float2 uv,float2 pixel,float z,float metres,float2 offset,float span) {
+    float2 tap=round(offset);
+    float2 p=pixel*tap;
+    float2 dz=z-float2(depthAt(uv+p),depthAt(uv-p));
+    float halfSize2=dot(tap,tap)*metres*metres;
+    float2 distance2=halfSize2+dz*dz;
+    float2 elevation=dz*rsqrt(max(1.e-10,distance2));
+    float2 range=1.-smoothstep(span*.38,span,abs(dz));
+    float obscurance=saturate(elevation.x+elevation.y-.093);
+    // Do not let the missing member of a pair turn an inclined plane
+    // into a long dark fringe where it meets the sky.
+    return obscurance*(elevation.x>elevation.y?range.x:range.y);
+}
+float contactShade(float2 uv,float2 pixel,float z) {
+    if(z>40.)return 1.;
+    float metres=z/f.lens.z;
+    // Interleave the directions of the spiral over pixels and the four
+    // subpixel positions. Resolve them with the rest of the HDR image.
+    float2 q=floor(uv*f.screen.xy);
+    float interleave=frac(52.982*frac(dot(q,float2(.06711056,.00583715))));
+    float phi=3.14159265*frac(interleave+.375*f.temporal.w);
+    float2 direction=float2(cos(phi),sin(phi));
+    float phase=frac(dot(q,float2(.381966,.754878))+.25*f.temporal.w);
+    float coverage=0.;
+    [unroll]for(int k=0;k<7;k++) {
+        float t=(k+phase)/7.;
+        float radius=clamp((.012+.198*t*t)/metres,1.12,27.);
+        coverage+=horizonPair(uv,pixel,z,metres,direction*radius,.31);
+        direction=mul(float2x2(.362375,-.932032,.932032,.362375),direction);
+    }
+    float shade=coverage*.079;
+    // At arm's length sample the contact between scales, lashes and fibres.
+    [branch]if(metres<.0044) {
+        float small=0.;
+        [unroll]for(int j=0;j<4;j++) {
+            float radius=clamp((.0024+(j+phase)*.0023)/metres,1.08,12.);
+            small+=horizonPair(uv,pixel,z,metres,direction*radius,.052);
+            direction=mul(float2x2(.707107,-.707107,.707107,.707107),direction);
+        }
+        shade+=small*.071*(1.-smoothstep(.0021,.0044,metres));
+    }
+    return 1.-min(.5,shade)*(1.-smoothstep(18.,40.,z));
+}
 // Retain linear depth beside HDR colour to reject newly exposed surfaces.
 // Static inspection frames sample exactly four positions with no reprojection.
 float4 temporalPS(float4 pos:SV_Position):SV_Target {
@@ -60,6 +106,13 @@ float4 temporalPS(float4 pos:SV_Position):SV_Target {
     float4 raw=sceneColor.Load(int3(pos.xy,0));
     float4 current=float4(raw.rgb,.045/(1.-d*(1.-.045/392.)));
     [branch]if(raw.a>1.72)current.rgb=skinScatter(raw,uv,current.a);
+    // The water has its own meniscus, submerged contact and reflection.
+    // Opaque bed depth is captured immediately before the water pass.
+    bool liquid=d<bedDepth.Load(int3(pos.xy,0));
+    float shade=1.;
+    [branch]if(!liquid)shade=contactShade(uv,pixel,current.a);
+    float transmission=shade*shade;
+    current.rgb*=transmission;
     float weight=f.temporal.x;
     if(weight<=0.)return current;
     if(f.temporal.y>.5) {
@@ -79,8 +132,8 @@ float4 temporalPS(float4 pos:SV_Position):SV_Target {
     float3 below=sceneColor.SampleLevel(pointSampler,uv+float2(0,pixel.y),0).rgb;
     float3 left=sceneColor.SampleLevel(pointSampler,uv-float2(pixel.x,0),0).rgb;
     float3 right=sceneColor.SampleLevel(pointSampler,uv+float2(pixel.x,0),0).rgb;
-    float3 lo=min(current.rgb,min(min(above,below),min(left,right)));
-    float3 hi=max(current.rgb,max(max(above,below),max(left,right)));
+    float3 lo=min(current.rgb,transmission*min(min(above,below),min(left,right)));
+    float3 hi=max(current.rgb,transmission*max(max(above,below),max(left,right)));
     float3 past=clamp(previousColor.SampleLevel(clampSampler,prior,0).rgb,lo,hi);
     float response=abs(luma(past-current.rgb))/(luma(hi)+.055);
     weight*=1.-.55*smoothstep(.21,.69,response);
@@ -104,42 +157,6 @@ float3 smoothEdge(float2 uv,float2 pixel) {
     float3 neighbors=.5*inner+.25*(sampleColor(uv-.5*offset)+sampleColor(uv+.5*offset));
     float y=luma(neighbors);
     return lerp(center,(y<lo||y>hi)?inner:neighbors,.86);
-}
-float contactShade(float2 uv,float2 pixel,float z) {
-    if(z>40)return 1;
-    const float2 axis[6]={float2(1,0),float2(0,1),float2(.707,.707),
-                           float2(.707,-.707),float2(.924,.383),float2(.383,-.924)};
-    float coverage=0;
-    // Paired horizons cancel on flat slopes. Derive the footprint from
-    // focal length so zoom and the wider gameplay lens agree on scale.
-    float metres=z/f.lens.z;
-    [unroll]for(int k=0;k<6;k++) {
-        float radius=clamp((.037+.045*k)/metres,1,29);
-        float2 tap=round(axis[k]*radius);
-        float2 p=pixel*tap;
-        float2 dz=z-float2(depthAt(uv+p),depthAt(uv-p));
-        float halfSize=length(tap)*metres;
-        float2 elevation=dz*rsqrt(halfSize*halfSize+dz*dz);
-        elevation*=1-smoothstep(.24,1.13,abs(dz));
-        coverage+=saturate(elevation.x+elevation.y-.084);
-    }
-    float shade=coverage*.096;
-    // Short-range occlusion under a sleeve, chin, or shell overlaps
-    // that occupy a fraction of the projected radius above.
-    [branch]if(metres<.0044) {
-        float small=0;
-        [unroll]for(int k=0;k<4;k++) {
-            float2 tap=round(axis[k]*clamp((.0034+k*.0024)/metres,1,12));
-            float2 p=pixel*tap;
-            float2 dz=z-float2(depthAt(uv+p),depthAt(uv-p));
-            float halfSize=length(tap)*metres;
-            float2 e=dz*rsqrt(halfSize*halfSize+dz*dz);
-            e*=1.-smoothstep(.046,.184,abs(dz));
-            small+=saturate(e.x+e.y-.123);
-        }
-        shade+=small*.084*(1.-smoothstep(.0021,.0044,metres));
-    }
-    return 1.-min(.58,shade)*(1.-smoothstep(18,40,z));
 }
 float3 shine(float2 uv) {
     float3 c=stableColor.SampleLevel(clampSampler,uv,0).rgb;
@@ -179,7 +196,6 @@ float4 resolvePS(float4 pos:SV_Position):SV_Target {
     float3 c;
     [branch]if(f.lens.x>0.)c=focusColor(uv,pixel,z,sharpness);
     else c=f.temporal.z>.5?sampleColor(uv):smoothEdge(uv,pixel);
-    c*=lerp(1.,contactShade(uv,pixel,z),sharpness);
     float2 s=pixel*clamp(f.screen.y/540,.8,3.4);
     float3 glow=0;
     [unroll]for(int n=0;n<12;n++){
