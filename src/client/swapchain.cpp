@@ -59,6 +59,8 @@ void Renderer::Impl::initSlots() {
         da.descriptorPool=descriptorPool;da.descriptorSetCount=1;da.pSetLayouts=&setLayout;
         check(vkAllocateDescriptorSets(device,&da,&frame.descriptor),"Descriptor set");
         frame.constants=buffer(sizeof(FrameData),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,true);
+        if(multiDraw)frame.batches=buffer(8192*sizeof(VkDrawIndexedIndirectCommand),
+                                          VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,true);
         frame.overlay=buffer(maxUiVertices*sizeof(UiVertex),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,true);
         frame.shadow=image(sunSize,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|
                            VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT);
@@ -204,7 +206,7 @@ Renderer::Impl::~Impl() {
         releaseChain();
         for(auto pipe:pipes) if(pipe) vkDestroyPipeline(device,pipe,nullptr);
         for(auto& slot:slots) {
-            destroy(slot.constants);destroy(slot.overlay);destroy(slot.shadow);
+            destroy(slot.constants);destroy(slot.overlay);destroy(slot.batches);destroy(slot.shadow);
             if(slot.timestamps)vkDestroyQueryPool(device,slot.timestamps,nullptr);
             if(slot.fence) vkDestroyFence(device,slot.fence,nullptr);
             if(slot.available) vkDestroySemaphore(device,slot.available,nullptr);

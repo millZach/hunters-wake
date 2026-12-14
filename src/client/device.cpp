@@ -114,6 +114,10 @@ void Renderer::Impl::initDevice() {
     vkGetPhysicalDeviceFeatures(physical,&available);
     enabled.samplerAnisotropy=available.samplerAnisotropy;
     anisotropic=enabled.samplerAnisotropy!=0;
+    enabled.multiDrawIndirect=available.multiDrawIndirect;
+    multiDraw=enabled.multiDrawIndirect!=0;
+    enabled.shaderClipDistance=available.shaderClipDistance;
+    clipWater=enabled.shaderClipDistance!=0;
     dc.pEnabledFeatures=&enabled;
     dc.pNext=&f13;dc.pQueueCreateInfos=&q;dc.queueCreateInfoCount=1;
     if(surface){dc.enabledExtensionCount=1;dc.ppEnabledExtensionNames=extensions;}

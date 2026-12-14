@@ -53,7 +53,7 @@ struct FrameSlot {
     bool timestampReady{},measure{};
     VkSemaphore available{};
     VkDescriptorSet descriptor{};
-    Buffer constants,overlay,readback;
+    Buffer constants,overlay,readback,batches;
     Image depth,shadow,reflection,mirrorDepth,sceneColor,bed,bedDepth,history;
 };
 struct PresentImage : Image {
@@ -100,7 +100,7 @@ struct Renderer::Impl {
     Image fixedSun;
     bool fixedSunReady{};
     std::vector<Draw> windCasters;
-    bool anisotropic{};
+    bool anisotropic{},multiDraw{},clipWater{};
     Buffer vertices,indices;
     Visibility visibility;
     std::vector<std::uint32_t> visible;

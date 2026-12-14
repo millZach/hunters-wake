@@ -445,6 +445,12 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
 }
 #include "rooms.hlsli"
 float mirrorPlane() {return item.animation.x>2.5?f.beacon.y:f.screen.w;}
+float mirrorHeight(float y) {
+    // Coplanar trims stand 12 mm above the concrete. Give both hardware
+    // clipping and the fragment fallback a quarter millimetre of clearance
+    // so the fittings do not intermittently reflect their own underside.
+    return y-(mirrorPlane()+.01225);
+}
 float footShade(float3 p,float4 foot,float2 axis) {
     if(foot.w==0)return 1.;
     float3 d=p-foot.xyz;
@@ -1943,17 +1949,37 @@ float4 scenePS(Surface i):SV_Target {
     if(item.animation.z<0 && item.animation.z>-1.5 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
     return hunterColor(i,true);
 }
+// Clip submerged geometry before rasterization on devices that expose
+// user clip planes. Measure the signed height above each local plane.
+Surface clippedActorVS(InVertex v,out float height:SV_ClipDistance0) {
+    Surface i=transformSurface(v,true);
+    height=mirrorHeight(i.pos.y);
+    return i;
+}
+Surface clippedSceneryVS(InVertex v,out float height:SV_ClipDistance0) {
+    Surface i=transformSurface(v,false);
+    height=mirrorHeight(i.pos.y);
+    return i;
+}
+[earlydepthstencil]
+float4 clippedActorPS(Surface i):SV_Target {
+    return float4(toLinear(illuminate(i,true,true)),1);
+}
+[earlydepthstencil]
+float4 clippedSceneryPS(Surface i):SV_Target {
+    return float4(toLinear(illuminate(i,true,false)),1);
+}
 float4 mirrorPS(Surface i):SV_Target {
-    clip(i.pos.y-mirrorPlane()-.012);
+    clip(mirrorHeight(i.pos.y));
     return float4(toLinear(illuminate(i,true,true)),1);
 }
 // This entry has no sampled reflection binding while the atlas is writable.
 float4 mirrorSceneryPS(Surface i):SV_Target {
-    clip(i.pos.y-mirrorPlane()-.012);
+    clip(mirrorHeight(i.pos.y));
     return float4(toLinear(illuminate(i,true,false)),1);
 }
 float4 mirrorFoliagePS(Surface i):SV_Target {
-    clip(i.pos.y-mirrorPlane()-.012);
+    clip(mirrorHeight(i.pos.y));
     return float4(toLinear(greenery(i,true)),1);
 }
 float4 foliagePS(Surface i):SV_Target {

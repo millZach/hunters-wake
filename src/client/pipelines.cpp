@@ -104,10 +104,12 @@ void Renderer::Impl::makePipelines() {
     pipes[Actor]=makePipeline(Actor,"sceneVS","actorPS");
     pipes[Prime]=makePipeline(Prime,"sceneryVS",nullptr);
     pipes[Scenery]=makePipeline(Scenery,"sceneryVS","sceneryPS");
-    pipes[MirrorScenery]=makePipeline(MirrorScenery,"sceneryVS","mirrorSceneryPS");
+    pipes[MirrorScenery]=clipWater?makePipeline(MirrorScenery,"clippedSceneryVS","clippedSceneryPS"):
+                                    makePipeline(MirrorScenery,"sceneryVS","mirrorSceneryPS");
     pipes[Foliage]=makePipeline(Foliage,"sceneryVS","foliagePS");
     pipes[MirrorFoliage]=makePipeline(MirrorFoliage,"sceneryVS","mirrorFoliagePS");
-    pipes[Reflected]=makePipeline(Reflected,"sceneVS","mirrorPS");
+    pipes[Reflected]=clipWater?makePipeline(Reflected,"clippedActorVS","clippedActorPS"):
+                                makePipeline(Reflected,"sceneVS","mirrorPS");
     pipes[Sky]=makePipeline(Sky,"skyVS","skyPS");
     pipes[Water]=makePipeline(Water,"waterVS","waterPS");
     pipes[Rain]=makePipeline(Rain,"rainVS","rainPS");

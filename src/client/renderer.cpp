@@ -268,6 +268,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(d),&d);
     };
     const auto upper=frame.viewProj*glm::scale(moveTo({0,2*frame.beacon.y,0}),vec3(1,-1,1));
+    VkDeviceSize batchOffset=0;
     auto geometry=[&](Pipeline pass,bool nearTile=false,bool deck=false,TideRows rows=TideRows{}){
         pipeline(pass);
         const float mirror=nearTile?2.f:deck?3.f:pass==Reflected?1.f:0.f;
@@ -279,6 +280,25 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             vkCmdDrawIndexed(cmd,range.count,1,range.first,0,0);
             submitted+=range.count/3;
         };
+        // The visibility lists retain index order. Batch them without
+        // sharing host memory between frames or adding a submission.
+        auto batch=[&](std::span<const Draw> ranges) {
+            using Command=VkDrawIndexedIndirectCommand;
+            const VkDeviceSize bytes=ranges.size()*sizeof(Command);
+            if(!multiDraw||ranges.size()<8||ranges.size()>properties.limits.maxDrawIndirectCount||
+               batchOffset+bytes>slot.batches.size) {
+                for(auto r:ranges)issue(r);
+                return;
+            }
+            auto* dst=reinterpret_cast<Command*>(static_cast<std::byte*>(slot.batches.host)+batchOffset);
+            for(const auto& r:ranges) {
+                *dst++={r.count,1,r.first,0,0};
+                submitted+=r.count/3;
+            }
+            vkCmdDrawIndexedIndirect(cmd,slot.batches.buffer,batchOffset,
+                                     std::uint32_t(ranges.size()),sizeof(Command));
+            batchOffset+=bytes;
+        };
         auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
             DrawData d{model,{mirror,float(a),speed,cycle}};push(d);
             if(pass==Terrain&&(a==CyborgBody||a==AlienBody))
@@ -289,7 +309,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             else if(speed<0&&pass==Terrain&&!v.observer) {
                 const auto local=std::span(frame.bones).subspan<jointCount,jointCount>();
                 visibility.firstPerson[role].collect(visibleBody,matrix*model,local);
-                for(const auto part:visibleBody)issue(part);
+                batch(visibleBody);
             } else if(a==CyborgBody || a==AlienBody) {
                 // Use projected size, so a narrow field of view or a higher
                 // output resolution buys back detail at the same distance.
@@ -351,7 +371,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         }
         push({mat4(1),{mirror,float(Station),0.f,0.f}});
         if(pass==Sun&&!nearTile) {
-            for(const auto& part:windCasters)issue(part);
+            batch(windCasters);
         } else {
             const float floor=deck?frame.beacon.y:pass==Reflected?frame.screen.w:-1e9f;
             visibility.collect(visible,frustum,v.eye,floor);
@@ -364,11 +384,11 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 issue(visibility.occluders);
                 pipeline(Scenery);
             }
-            for(const auto& part:visibleStation.solid)issue(part);
+            batch(visibleStation.solid);
             if(pass==Terrain)stamp(7);
             if(!visibleStation.leaves.empty()) {
                 pipeline(pass==Sun?Sun:pass==Reflected?MirrorFoliage:Foliage);
-                for(const auto& part:visibleStation.leaves)issue(part);
+                batch(visibleStation.leaves);
             }
         }
         if(report) {
