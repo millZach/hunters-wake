@@ -25,7 +25,7 @@ bool fits(const World& w, const Match& m, Vec3 feet, float h) {
 }
 
 namespace {
-constexpr float stepHeight = .19f, maxSpeed = 6.6f;
+constexpr float maxSpeed = 6.6f;
 
 // Use the centre sample while crossing the join between a ramp and a landing.
 // Otherwise the leading edge of the footprint would hit the slab a radius early.

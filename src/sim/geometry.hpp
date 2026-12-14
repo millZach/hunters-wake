@@ -6,7 +6,7 @@
 
 namespace undertow::sim {
 inline constexpr float radius = .32f, standing = 1.8f, low = 1.18f;
-inline constexpr float eps = .0001f;
+inline constexpr float eps = .0001f, stepHeight = .19f;
 inline constexpr Vec3 coverHalf{1.2f, .825f, .375f};
 inline constexpr float reach = 1.85f;
 inline float height(const Hunter& p) { return p.crouched ? low : standing; }

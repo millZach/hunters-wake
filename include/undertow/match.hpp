@@ -108,7 +108,8 @@ struct PracticePilot {
     const char* activity() const {return intent;}
 private:
     PracticePlan plan{};
-    Vec3 buildSite{};
+    Vec3 buildSite{},startSite{};
+    bool hasStart{};
     std::uint32_t buildUntil{},buildAttempt{};
     Tactic tactic{};
     std::uint32_t round{}, key{}, last{}, perceived{}, stimulus{}, nextPlan{}, nextScan{}, began{}, nextDecision{};

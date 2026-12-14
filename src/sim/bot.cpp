@@ -110,6 +110,20 @@ std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal,
                 auto& node = grid[k];
                 if(!node.open || node.prev!=-1)continue;
                 const float rise=node.feet.y-grid[id].feet.y;
+                // A grid edge spans several motor ticks. Its height change
+                // may exceed one step along a ramp, never across its side.
+                if(rise>stepHeight && rise<=.35f) {
+                    bool slope=false;
+                    for(const auto& b:w.solids) {
+                        if(b.shape!=Shape::Ramp)continue;
+                        const bool along=std::abs(b.climb)==1?std::abs(stride)==1:std::abs(stride)==nx;
+                        if(along&&(overlaps(b,node.feet,0,0)||overlaps(b,grid[id].feet,0,0))) {
+                            slope=true;
+                            break;
+                        }
+                    }
+                    if(!slope)continue;
+                }
                 // Low cargo can be traversed. Do not connect floors across
                 // the high walkway. A vault still needs a legal landing when
                 // the pilot reaches the face and commits to the move.
@@ -251,6 +265,37 @@ bool planShelter(const World& w,const Match& m,int seat,unsigned seed,Tactic tac
         if(score>best){best=score;approach=at;}
     }
     return best>-1.e5f;
+}
+
+// Probe the flank from both sides of its cover. A fixed destination can
+// fall inside cargo, which strands a pilot trying to start a vault during
+// preparation. Use only the island and built shelters to pick a position.
+Vec3 flankStart(const World& w,const Match& m,int seat,unsigned key,bool east) {
+    const auto& player=m.players[seat];
+    const bool alien=player.role==Role::Alien;
+    const float sign=north(w,seat)?-1.f:1.f;
+    const float lane=east?15.86f:-11.97f;
+    const auto floor=bounds(w);
+    Vec3 best=player.feet;
+    float score=-1.e6f;
+    for(unsigned i=0;i<24;++i) {
+        const auto r=mix(key^mix(i+791));
+        const float lateral=.01f*(int(r%552)-276);
+        const float depth=11.8f+.01f*float((r>>10)%652);
+        const Vec3 at{lane+lateral,floor.hi.y,w.divideZ+sign*depth};
+        if(!overlaps(floor,at,-.76f,-.76f)||!fits(w,m,at,standing))continue;
+        const auto ahead=Vec3{at.x,at.y,at.z-1.35f*sign};
+        if(!flatPath(w,m,at,ahead)||!fits(w,m,ahead,standing))continue;
+        const auto gate=Vec3{lane,floor.hi.y+eyeStanding,w.divideZ-4.7f*sign};
+        const bool tucked=!lineOfSight(w,m,above(at,eyeLow),gate);
+        const auto lean=Vec3{at.x+(east?-1.57f:1.57f),at.y,at.z};
+        const bool canPeek=fits(w,m,lean,standing)&&flatPath(w,m,at,lean)&&
+                           lineOfSight(w,m,above(lean,eyeStanding),gate);
+        const float weight=1.87f*float(tucked==alien)+1.05f*float(canPeek)+.00049f*(r>>20)-
+                            .38f*std::abs(lateral)-.31f*std::abs(depth-(alien?14.31f:16.45f));
+        if(weight>score){best=at;score=weight;}
+    }
+    return best;
 }
 
 // Select a sheltered approach from actual obstacles, away from the previous
@@ -409,7 +454,11 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         if(p.carrying && !hasLure(p)) {
             const float face=sign<0?std::numbers::pi_v<float>:0.f;
             if(!buildUntil || m.tick>=buildUntil) {
-                const float lane=flanking?(routeId%2?15.f:-11.3f):lanes[routeId];
+                // Keep multiple fallback patterns. Usually return through a
+                // different lane, occasionally stay close to the chosen flank.
+                const bool cross=mix(key^0xa261bd3fu)%4!=0;
+                const float flank=routeId%2?(cross?-5.4f:15.f):(cross?8.6f:-11.3f);
+                const float lane=flanking?flank:lanes[routeId];
                 if(!planShelter(w,m,seat,mix(key^mix(++buildAttempt)),tactic,lane,buildSite))
                     buildSite=yard(p.feet.x<1.f?-3.1f:6.25f,12.6f);
                 buildUntil=m.tick+tickRate*6;
@@ -466,7 +515,14 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             } else if(stalking) {
                 constexpr float shadow[]{-9.68f,5.72f,15.88f,-2.64f};
                 stage=yard(shadow[index],alien?12.64f:15.46f);
-            } else if(flanking) stage=yard(index%2?16.05f:-12.29f,16.4f);
+            } else if(flanking) {
+                if(!hasStart || !fits(w,m,startSite,standing)) {
+                    startSite=flankStart(w,m,seat,key,index%2!=0);
+                    hasStart=true;
+                    nextPlan=0;
+                }
+                stage=startSite;
+            }
         }
         if(!closeTo(p.feet,stage,.65f)) {
             steer(w,m,seat,cmd,stage,until<tickRate*6);
@@ -722,7 +778,8 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     // Sweep from cover before committing to a crossing. Follow the edge on
     // this side of the yard and look inwards at its blind corner.
     if(!stimulus && !rushing && elapsed<tickRate*33) {
-        const auto hold=stalking?4u+(key>>17)%7:ambush?9u+(key>>13)%12:0u;
+        const auto hold=stalking?4u+(key>>17)%7:ambush?9u+(key>>13)%12:
+                        flanking?1u+(key>>12)%5:0u;
         if(elapsed<hold*tickRate) {
             const float base=sign<0?std::numbers::pi_v<float>:0.f;
             float sweep=std::sin(.021f*elapsed+.008f*float(key%159))*(ambush?.47f:.88f);

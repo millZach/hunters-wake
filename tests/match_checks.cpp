@@ -524,8 +524,27 @@ void practiceSignals() {
     }
     check(reacted,"pilot ignored a sustained tracking tone");
 }
+void coveredStart(const World& w) {
+    // This seed sent both north-side roles into the crate at the east gate.
+    // A pilot should settle on its feet before release, without a forced vault.
+    for(const bool swap:{false,true}) {
+        auto m=live(w,Phase::Prepare);
+        if(swap)std::swap(m.players[0].role,m.players[1].role);
+        std::array<PracticePilot,2> pilot;
+        for(auto& p:pilot)p.reset(483722,{Tactic::Flank,Difficulty::Standard});
+        for(int t=0;t<prepTicks+tickRate/2;++t) {
+            step(w,m,{pilot[0].sample(w,m,0),pilot[1].sample(w,m,1)});
+            if(t==prepTicks-1)for(const auto& p:m.players)
+                check(p.deployed && p.crouched && p.grounded && std::hypot(p.velocity.x,p.velocity.z)<.1f,
+                      "flanker could not settle behind cover");
+            if(t>=prepTicks)for(const auto& p:m.players)
+                check(!p.vault,"flanker forced into a vault on release");
+        }
+    }
+}
 void practice(const World& map) {
     practiceSignals();
+    coveredStart(map);
     boundedRetreat(fixture());
     botRound(map,1,map.spawns[0].feet,Role::Alien);
     botRound(map,1,map.spawns[0].feet,Role::Cyborg);
