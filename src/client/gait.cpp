@@ -129,6 +129,48 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
         const float roll=alien?toePitch*.26f+fold+.258f*std::sin(3.14159f*swingT)*plant:toePitch;
         gait.feet[s]={sole,toePitch,roll,phase};
     }
+    // Carry the foot that is already in front through the stop. Otherwise
+    // slowing to zero sends it backwards to the default idle stance.
+    if(!alien||!gait.ready||stairs||v.contactReach<.12f)return gait;
+    const auto& last=v.gait[index];
+    const bool caught=v.match.outcome==Outcome::Contact&&v.match.winner==index;
+    const float gap=length(xyz(v.match.players[1-index].feet)-xyz(p.feet));
+    const float ready=(1.f-glm::smoothstep(contactRange,contactRange+.09f,gap))*
+                      (1.f-glm::smoothstep(2.25f,5.4f,speed));
+    const float step=caught?1.f:glm::smoothstep(.192f,.756f,v.contactReach)*ready;
+    if(step<.001f)return gait;
+    const int lead=last.lead?last.lead:(last.ready&&last.feet[1].sole.z<last.feet[0].sole.z?1:-1);
+    const float depth=std::clamp(gap-.493f,.268f,.354f)-.038f*low;
+    const float width=.232f+.051f*low;
+    const float c=std::cos(p.yaw),s=std::sin(p.yaw);
+    const auto toe=Vec3{p.feet.x+c*lead*width+s*(depth+.158f),p.feet.y,
+                        p.feet.z+s*lead*width-c*(depth+.158f)};
+    auto start=p.feet,end=toe;
+    start.y+=.078f;end.y+=.078f;
+    if(std::abs(supportOffset(world,v.match,toe))>.032f ||
+       !lineOfSight(world,v.match,start,end))return gait;
+
+    // The trailing foot steps under the body before the loaded one
+    // comes back. Keep the planted toe fixed while its heel rises.
+    const float age=caught?v.finishAge:0.f;
+    const float front=step*(1-glm::smoothstep(.29f,.603f,age));
+    const float rear=step*(1-glm::smoothstep(.082f,.29f,age));
+    gait.lead=front>.001f?lead:0;
+    gait.load=front;
+    for(int j=0;j<2;++j) {
+        const int side=j?1:-1;
+        auto& foot=gait.feet[j];
+        const bool forward=side==lead;
+        const float blend=forward?front:rear;
+        const float lift=forward?.072f:(caught?.081f:.015f);
+        const float heel=forward?0.f:.213f*rear;
+        vec3 target{side*(forward?width:.216f+.057f*low),0,forward?-depth:.046f-.127f*low};
+        foot.sole=mix(foot.sole,target,blend);
+        foot.sole.y+=lift*4*blend*(1.f-blend)+.119f*std::sin(heel);
+        foot.sole.z+=.119f*(std::cos(heel)-1.f);
+        foot.roll=std::lerp(foot.roll,.397f*low+(forward?-.067f:-.278f),blend);
+        foot.pitch=std::lerp(foot.pitch,0.f,blend)-heel;
+    }
     return gait;
 }
 

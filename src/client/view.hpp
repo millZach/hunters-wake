@@ -15,6 +15,8 @@ struct Gait {
     std::array<Treads,2> treads{};
     float tuck{},low{};
     bool ready{};
+    int lead{}; // foot carrying a close reach, or zero during ordinary travel
+    float load{};
 };
 // A frozen posture only needs the animation inputs. Keeping this separate
 // from the camera, UI and effects also avoids retaining previous recalls.

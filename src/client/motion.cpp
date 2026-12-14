@@ -308,9 +308,10 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     // Transfer weight over the lead toes and raise the trailing hock.
     // Avoid a forward slide through a nearby opponent.
     const float press=pursuit.b*(1-.55f*low)*(p.grounded?1.f:0.f);
-    skin[0]=move({.021f*sway+.033f*press*v.contactSide+.048f*poise-(.081f-.073f*kneel)*collapse*v.contactSide,
-                  -drop+lift-.019f*press,
-                  .084f*low+.063f*recoil-.075f*press+(alien?.053f:.19f-.115f*kneel)*collapse})*
+    const float plant=alien?gait.load:0.f;
+    skin[0]=move({.021f*sway+.033f*press*v.contactSide+.042f*plant*gait.lead+.048f*poise-(.081f-.073f*kneel)*collapse*v.contactSide,
+                  -drop+lift-.019f*press-.036f*plant,
+                  .084f*low+.063f*recoil-.075f*press-.065f*plant+(alien?.053f:.19f-.115f*kneel)*collapse})*
         spin(pivot(0),{-.08f*low,carry.b*moving-.1f*poise,.032f*sway+.049f*poise});
     skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn+.1f*poise,-.045f*poise-.091f*lateral});
     skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch-.041f*poise-.15f*stagger.b*v.contactSide});
@@ -326,10 +327,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const auto ankleRest=pivot(thigh+2),toeRest=pivot(thigh+3);
         const vec3 soleRest{toeRest.x,0,alien?-.098f:-.052f};
         auto [sole,toePitch,roll,phase]=gait.feet[s];
-        if(press>0 && side!=v.contactSide) {
-            roll+=.255f*press;
-            toePitch-=.118f*press;
-        }
+        if(press>0 && !gait.lead && side!=v.contactSide)roll+=.151f*press;
         sole.y+=jump*(.122f+.048f*side);
         if(side==v.contactSide && kneel>0) {
             const float liftBoot=std::sin(kneel*3.14159265f);

@@ -386,6 +386,7 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
         auto& gait=v.gait[i];
         if(gait.ready&&b.gait[i].ready) {
             gait.low=std::lerp(gait.low,b.gait[i].low,t);
+            gait.load=std::lerp(gait.load,b.gait[i].load,t);
             gait.tuck=std::lerp(gait.tuck,b.gait[i].tuck,t);
             for(int j=0;j<2;++j) {
                 auto& x=gait.feet[j];

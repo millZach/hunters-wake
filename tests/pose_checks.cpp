@@ -346,6 +346,63 @@ void checkContact(const Scene& scene,const World& w) {
     if(miss>.002f||jump>.035f) throw std::runtime_error("Contact separated from the jacket");
 }
 
+// At a stop, the foremost foot takes the load. Check both the raised
+// heel and the tip of the trailing toes on the actual animated mesh.
+void checkPlant(const World& world,const Scene& scene) {
+    const auto draw=scene.draws[AlienBody];
+    const auto& bind=scene.bind[int(Role::Alien)];
+    std::vector<Vertex> soles;
+    for(unsigned i=draw.first;i<draw.first+draw.count;i+=27) {
+        const auto& point=scene.vertices[scene.indices[i]];
+        if(point.position.y<.16f)soles.push_back(point);
+    }
+    for(int side:{-1,1})for(bool low:{false,true}) {
+        View v{};v.observer=true;
+        auto& m=v.match;
+        m.phase=Phase::Hunt;
+        auto& k=m.players[0];auto& a=m.players[1];
+        a.active=k.active=a.grounded=k.grounded=true;
+        a.role=Role::Alien;k.role=Role::Cyborg;
+        a.feet={1.8f,3.6f,-1.2f};k.feet={1.8f,3.6f,-2.01f};
+        a.crouched=low;v.remoteLow=float(low);
+        advanceStride(v,scene.bind,world,dt);
+        const int lead=side>0?1:0;
+        v.gait[1].feet[lead].sole.z=-.231f;
+        v.gait[1].feet[1-lead].sole.z=.06f;
+        v.contactReach=1;
+        vec3 planted{};
+        float lift=0;
+        for(int tick=-9;tick<=18;++tick) {
+            if(tick==0){m.winner=1;m.outcome=Outcome::Contact;m.phase=Phase::Result;}
+            v.finishAge=tick<0?2.f:tick*dt;
+            advanceStride(v,scene.bind,world,dt);
+            Matrices pose{};
+            animate(pose,scene.bind,v,world);
+            const int bone=16+4*lead;
+            const vec3 toe=vec3(pose[bone]*glm::vec4(xyz(bind[bone]),1));
+            if(tick<0)continue;
+            if(!tick)planted=toe;
+            if(v.gait[1].lead!=side||distance(toe,planted)>.005f)
+                throw std::runtime_error("Lost the leading foot during contact");
+            float ground[2]{1,1};
+            for(const auto& p:soles) {
+                const int foot=p.position.x>0;
+                ground[foot]=std::min(ground[foot],skin(pose,p).y);
+            }
+            if(std::min(ground[0],ground[1])<-.005f||ground[lead]>.008f||
+               (tick<=4&&ground[1-lead]>.008f))
+                throw std::runtime_error("Missed the deck at contact");
+            lift=std::max(lift,ground[1-lead]);
+        }
+        if(lift<.045f)throw std::runtime_error("Missing recovery step");
+        auto blocked=world;
+        blocked.solids.push_back({{1.45f,3.6f,-1.87f},{2.15f,4.16f,-1.5f}});
+        v.finishAge=0;
+        if(planStride(v,1,bind,blocked).lead)
+            throw std::runtime_error("Stepped through cover");
+    }
+}
+
 void checkKneel(const World& w,const Scene& scene) {
     const auto& bind=scene.bind[int(Role::Cyborg)];
     const auto draw=scene.draws[CyborgBody];
@@ -425,6 +482,7 @@ int main(int argc,char** argv) try {
     const auto scene=readScene(path,w.fingerprint);
     checkFace(scene);
     checkContact(scene,w);
+    checkPlant(w,scene);
     checkKneel(w,scene);
     checkSensor(scene,w);
     for(auto role:{Role::Cyborg,Role::Alien}) {
