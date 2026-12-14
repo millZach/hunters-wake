@@ -360,7 +360,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const float plant=alien?gait.load:0.f;
     skin[0]=move(backStep+vaultCarry+vec3{.021f*sway+.033f*press*v.contactSide+.042f*plant*gait.lead+.048f*poise-(.081f-.073f*kneel)*collapse*v.contactSide,
                   -drop+lift-.019f*press-.036f*plant,
-                  .084f*low+.063f*recoil-.075f*press-.065f*plant+(alien?.053f:.19f-.115f*kneel)*collapse})*
+                  (alien?.084f:.145f-.061f*kneel)*low+.063f*recoil-.075f*press-.065f*plant+(alien?.053f:.19f-.115f*kneel)*collapse})*
         spin(pivot(0),{-.08f*low,carry.b*moving-.1f*poise,.032f*sway+.049f*poise});
     skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn+.1f*poise,-.045f*poise-.091f*lateral});
     skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch-.041f*poise-.15f*stagger.b*v.contactSide});
@@ -463,7 +463,10 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     for(int s=0;s<2;++s) {
         const float side=s?1.f:-1.f,phase=gait.feet[s].phase;
         const int arm=s?9:5,thigh=s?17:13;
-        leg(skin,bind,thigh,feet[s],side,std::max(low,brace.c)*(side==v.contactSide?1-kneel:1.f));
+        // Keep human kneecaps over the toes as weight settles. A vault
+        // and Mantle's longer, folded lower legs need more side clearance.
+        const float bend=std::max(alien?low:.16f*low,brace.c);
+        leg(skin,bind,thigh,feet[s],side,bend*(side==v.contactSide?1-kneel:1.f));
         // Arms move past the hips in counterphase. At a sprint, anticipate
         // the opposite heel strike without copying the foot's abrupt landing.
         const float wave=side*std::cos(stride+1.016f)*moving;
@@ -478,7 +481,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const float retreat=std::max(0.f,-lead);
         const float balance=(alien?.267f:.053f)*strafe+(alien?.098f:.048f)*retreat;
         const float windup=side*lateral*(.143f+.072f*momentum);
-        const float raised=balance+windup+(own&&!v.observer?.134f:.017f)*run+(alien?.229f:.654f+.096f*side)*low+.08f*jump+.41f*flinch;
+        const float raised=balance+windup+(own&&!v.observer?.134f:.017f)*run+(alien?.229f:.397f+.082f*side)*low+.08f*jump+.41f*flinch;
         const float elbow=(alien?.067f:-.055f)+(.16f+.11f*momentum*lead)*moving+balance+
                           idle*(alien?(s?.318f:.116f):(s?.36f:.72f))+(.052f*settle)*idle;
         // Mantle's knuckles pass beside the knee even on a shallow diagonal.
@@ -769,7 +772,13 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         auto& trace=v.recall[i];
         trace.age=std::min(1.f,trace.age+delta);
         if(trace.age>=.51f)trace.posture.reset();
-        if(after.recalled!=before.recalled || after.role!=before.role)v.gait[i]={};
+        if(after.recalled!=before.recalled || after.role!=before.role) {
+            // Replant the feet at the shelter. Preserve a raised guard so
+            // the sensor glove never cuts back through the eye on arrival.
+            const float guard=after.recalled && after.role==before.role?v.gait[i].guard:0.f;
+            v.gait[i]={};
+            v.gait[i].guard=guard;
+        }
         if((events&4) && !fresh && before.active) {
             trace={0,bodyYaw(before),xyz(bodyOrigin(before)),i==remote?departure:nullptr};
             recalled=i;

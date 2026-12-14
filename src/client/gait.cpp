@@ -124,12 +124,15 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
         const float airborne=std::lerp(walk.a,sprint.a,flight)*moving*(1-.61f*lateral);
         const float toePitch=std::lerp(walk.b,sprint.b,flight)*moving*(stairs?.099f:alien?.72f:.87f)*(-along.z);
         const vec3 soleRest{bind[thigh+3].x,0,alien?-.098f:-.052f};
-        const auto base=soleRest+vec3(side*(.057f*low+.036f*tuck+open*plant),0,
+        const auto base=soleRest+vec3(side*((alien?.057f:.031f)*low+.036f*tuck+open*plant),0,
                                         .017f*low-.074f*side*along.x*plant);
         vec3 sole=base+along*travel;
         // Leave a half step between planted feet in a standing rest pose.
         // The stair solver chooses its own treads and both legs stay planted.
-        if(!stairs && p.grounded)sole.z+=side*(1-plant)*(alien?.144f:.108f)*(1-low);
+        if(!stairs && p.grounded) {
+            const float stagger=alien?.144f*(1-low):std::lerp(.108f,.152f,low);
+            sole.z+=side*(1-plant)*stagger;
+        }
         const float width=alien?.166f:.15f;
         float liftFoot=std::max(airborne*(alien?.77f:1.f),width*std::abs(std::sin(toePitch)));
         if(stairs) {
@@ -220,12 +223,12 @@ void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& 
         const auto& p=v.match.players[i];
         auto& previous=v.gait[i];
         auto next=planStride(v,i,rigs[int(p.role)],world);
+        if(next.active)next.guard=std::max(next.guard,previous.guard-4.65f*delta);
         if(previous.active && next.active) {
             // Preserve upper body momentum on an abrupt stop, turn or
             // first vault tick, without delaying the player's view.
             const float response=next.drive.moving<previous.drive.moving&&next.ready?7.5f:10.9f;
             next.drive.easeFrom(previous.drive,1-std::exp(-response*delta));
-            next.guard=std::max(next.guard,previous.guard-4.65f*delta);
             if(!p.vault)next.armRoom=std::clamp(next.armRoom,previous.armRoom-6.75f*delta,previous.armRoom+4.7f*delta);
             // Release a crouch at the same speed even if a jump or vault
             // takes the feet off the floor halfway through standing up.

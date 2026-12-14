@@ -738,6 +738,44 @@ void checkRest(const World& w,const Scene& scene,Role role) {
     if(low-v.gait[0].low>.091f)throw std::runtime_error("Stood up in one frame at vault entry");
 }
 
+void checkGuardedRecall(const World& w,const Scene& scene) {
+    for(int side:{-1,1}) {
+        View v{};
+        v.seat=0;
+        v.match.phase=Phase::Hunt;
+        v.contactReach=.87f;
+        v.contactSide=side;
+        v.localAim=1;
+        auto& p=v.match.players[0];
+        auto& other=v.match.players[1];
+        p.role=Role::Cyborg;other.role=Role::Alien;
+        p.active=p.grounded=p.aiming=other.active=other.grounded=true;
+        p.feet={1.8f,3.6f,-2.f};
+        other.feet={1.8f,3.6f,-2.86f};
+        auto finger=[&] {
+            advanceStride(v,scene.bind,w,dt);
+            Matrices pose{};
+            animate(pose,scene.bind,v,w);
+            return vec3(pose[jointCount+12]*glm::vec4(.217f,.709f,-.095f,1));
+        };
+        auto last=finger();
+        for(int tick=0;tick<16;++tick) {
+            auto m=v.match;
+            ++m.tick;
+            m.players[0].recalled=true;
+            m.players[0].feet={-10,0,17};
+            m.players[0].escape=escapeWindow-tick;
+            updateGestures(v,m,dt,w);
+            v.match=m;
+            v.localAim=sensorLift(v.localAim,tick==0,dt);
+            const auto tip=finger();
+            if(distance(last,tip)>.16f || -tip.z-bodyShift(p,0)<.156f)
+                throw std::runtime_error("Glove crossed the view on a guarded recall");
+            last=tip;
+        }
+    }
+}
+
 void checkRecall(const World& w,const Scene& scene,Role role) {
     View v{};
     v.match.phase=Phase::Hunt;
@@ -777,6 +815,7 @@ int main(int argc,char** argv) try {
     checkPlant(w,scene);
     checkKneel(w,scene);
     checkSensor(scene,w);
+    checkGuardedRecall(w,scene);
     for(auto role:{Role::Cyborg,Role::Alien}) {
         Stats s;
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
