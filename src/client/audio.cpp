@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "headphones.hpp"
 #include "motion.hpp"
 #include "telemetry.hpp"
 #include "undertow/session.hpp"
@@ -47,9 +48,14 @@ struct Voice {
     int clip{-1};
     float age{},speed{1},gainL{},gainR{},delayL{},delayR{},lpL{},lpR{},filterL{},filterR{};
     float pinna{},notch{};
+    ears::Source direction;
 };
 struct Tone {float hz{},length{},t{},gain{},bend{},pan{};};
-struct Place {float pan{},gain{},rear{},height{};bool blocked{};};
+struct Place {
+    float pan{},gain{},rear{},height{};
+    bool blocked{},inWorld{};
+    glm::vec3 origin{};
+};
 float sample(const Samples& data,float at) {
     if(at<0.f || at>=float(data.size()-1))return 0.f;
     const auto i=static_cast<std::size_t>(at);
@@ -63,6 +69,7 @@ bool sheltered(Vec3 p) {
 
 class Mixer {
     const World& world;
+    ears::Field field;
     Samples rain,shore;
     std::array<Samples,ClipCount> clips;
     std::array<Voice,36> voices{};
@@ -99,7 +106,10 @@ class Mixer {
     }
     Place locate(const View& v,int seat) const {
         if(seat==v.seat)return local;
-        return spatial(v,bodyOrigin(v.match.players[seat]));
+        const auto& p=v.match.players[seat];
+        auto where=spatial(v,bodyOrigin(p));
+        where.origin.y=p.feet.y+(p.crouched?.828f:1.267f);
+        return where;
     }
     Place spatial(const View& v,Vec3 b) const {
         auto a=bodyOrigin(v.match.players[v.seat]);
@@ -112,14 +122,22 @@ class Mixer {
         const bool blocked=!lineOfSight(world,v.match,a,b);
         const float falloff=std::max(0.f,1.f-dist/26.f)/(1.f+.078f*dist);
         return {std::clamp(right,-1.f,1.f),falloff*(blocked?.37f:1.f),
-                std::max(0.f,-front),d.y/dist,blocked};
+                std::max(0.f,-front),d.y/dist,blocked,true,xyz(b)};
     }
     void play(int clip,Place p,float level,float speed=1.f) {
         if(p.gain<.002f)return;
         auto& q=voices[index++%voices.size()];
         q={};q.clip=clip;q.speed=speed;
-        // Head shadow, arrival time disparity and a darker rear hemisphere.
         const float g=level*p.gain;
+        if(p.inWorld && field.ready()) {
+            q.direction.active=true;
+            q.direction.origin=p.origin;
+            q.gainL=q.gainR=g;
+            q.filterL=q.filterR=p.blocked?.114f:.936f;
+            return;
+        }
+        // The speaker mix keeps its panning and short propagation delay.
+        // The player's own steps and equipment stay local in both mixes.
         q.gainL=g*std::sqrt(1-.73f*p.pan);
         q.gainR=g*std::sqrt(1+.73f*p.pan);
         q.delayL=std::max(0.f,29*p.pan)*speed;
@@ -147,6 +165,7 @@ class Mixer {
         seed^=seed>>15;
         const float side=(count&1)?-1.f:1.f;
         const float pitch=(role==Role::Alien?.781f:1.016f)+.001f*float(int((seed>>17)%132)-66)+.012f*side;
+        if(!own)source.origin.y=std::max(source.origin.y,v.match.water);
         if(own)source.pan=side*(.126f+.0016f*float(seed%42));
         const float level=weight*(.921f+.0028f*float((seed>>8)%54));
         const int under=int((variant+1+(seed>>4)%4)%5);
@@ -305,7 +324,8 @@ class Mixer {
             if(p.lure && !was.lure)play(Servo+4,source,.27f,1.46f);
             const auto beat=lureBeat(p);
             if(m.phase==Phase::Hunt && beat>=0 && beat!=lureBeat(was)) {
-                const auto f=spatial(v,p.lureOrigin);
+                auto f=spatial(v,p.lureOrigin);
+                f.origin=xyz(p.lureOrigin)+glm::vec3(0,.094f,0);
                 const int floor=surface(p.lureOrigin,m.water);
                 step(v,f,p.role,floor,.922f,unsigned(beat)+unsigned(m.round)*11u,i,true,false);
             }
@@ -344,15 +364,18 @@ class Mixer {
             walked[i]=landed?0.f:std::fmod(walked[i],1.f);
             const float weight=landed?1.33f:p.crouched?.151f:std::clamp(speed/6.18f,.479f,1.04f);
             const int floor=surface(p.feet,m.water);
-            step(v,source,p.role,floor,weight,foot[i]++,i,p.splashing||landed,i==v.seat);
+            auto atFeet=source;
+            atFeet.origin=xyz(p.feet)+glm::vec3(0,.094f,0);
+            step(v,atFeet,p.role,floor,weight,foot[i]++,i,p.splashing||landed,i==v.seat);
         }
         last=m;
     }
 public:
     explicit Mixer(const World& w):world(w){}
-    Mixer(const World& w,const fs::path& root):Mixer(w) {load(root);}
+    Mixer(const World& w,const fs::path& root,bool speakers):Mixer(w) {load(root,speakers);}
     View::Cue soundCue() const {return cue;}
-    void load(const fs::path& root) {
+    void load(const fs::path& root,bool speakers) {
+        if(!speakers)field.load(root/"ears.bin");
         rain=readClip(root/"rain.wav",2);
         shore=readClip(root/"shore.wav",2);
         int id=0;
@@ -367,6 +390,12 @@ public:
         events(v);
         const auto& me=v.match.players[v.seat];
         const auto& other=v.match.players[1-v.seat];
+        if(!output.empty() && field.ready()) {
+            auto listener=xyz(bodyOrigin(me));
+            listener.y+=me.crouched?eyeLow:eyeStanding;
+            for(auto& q:voices)if(q.clip>=0 && q.direction.active)
+                q.direction.aim(field,q.direction.origin-listener,v.yaw,v.pitch);
+        }
         const bool warning=other.focus>0;
         const float target=audible&&v.connected?1.88f*v.volume:0;
         const float covered=sheltered(me.feet)?1.f:0.f;
@@ -399,6 +428,16 @@ public:
             for(auto& q:voices) {
                 if(q.clip<0)continue;
                 const auto& data=clips[q.clip];
+                // Apply both ears to a single, already pitch-shifted sample.
+                // The propagation time stays independent of the footstep pitch.
+                if(q.direction.active) {
+                    const auto point=q.direction.process(sample(data,q.age));
+                    q.lpL+=q.filterL*(point.x-q.lpL);q.lpR+=q.filterR*(point.y-q.lpR);
+                    stereo[0]+=q.lpL*q.gainL;stereo[1]+=q.lpR*q.gainR;
+                    q.age+=q.speed;
+                    if(q.age>=data.size()+(ears::history+32)*q.speed)q.clip=-1;
+                    continue;
+                }
                 float l=sample(data,q.age-q.delayL),r=sample(data,q.age-q.delayR);
                 if(q.pinna>.003f) {
                     l=std::lerp(l,sample(data,q.age-q.delayL-q.notch),q.pinna);
@@ -472,9 +511,9 @@ void printAudioDevices() {
     SDL_Quit();
     std::cout<<nlohmann::json{{"ok",true},{"devices",devices}}.dump(-1,' ',true)<<'\n';
 }
-Sound::Sound(const World& w,const fs::path& data,bool enabled,int deviceIndex):Sound(w) {
+Sound::Sound(const World& w,const fs::path& data,bool enabled,int deviceIndex,bool speakers):Sound(w) {
     if(!enabled)return;
-    mixer->load(data/"audio");
+    mixer->load(data/"audio",speakers);
     SDL_AudioSpec spec{SDL_AUDIO_F32,2,rate};
     if(SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         SDL_AudioDeviceID output=SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
@@ -520,11 +559,11 @@ void Sound::update(View& v,bool inFocus) {
 #endif
 }
 void renderAudio(const World& w,const fs::path& data,const fs::path& replay,const fs::path& output,
-                 int seat,int firstTick) {
+                 int seat,int firstTick,bool speakers) {
     if(fs::exists(output))throw std::runtime_error("Audio output already exists. Choose a new path.");
     std::ifstream input(replay);
     if(!input)throw std::runtime_error("Cannot read audio replay");
-    Mixer mixer(w,data/"audio");
+    Mixer mixer(w,data/"audio",speakers);
     Session sim(w);
     std::array<float,2*rate/tickRate> tmp{};
     View v{};v.seat=seat;v.connected=true;
@@ -532,7 +571,7 @@ void renderAudio(const World& w,const fs::path& data,const fs::path& replay,cons
     std::size_t peak=0,clipped=0;
     sim.onTick=[&](const Match& m) {
         if(samples.size()>=2*rate*240)throw std::runtime_error("Choose up to 240 seconds of game audio");
-        v.match=m;v.yaw=m.players[seat].yaw;
+        v.match=m;v.yaw=m.players[seat].yaw;v.pitch=m.players[seat].pitch;
         // Warm the filters, loop positions and active voices before cutting a clip.
         mixer.mix(v,true,tmp);
         if(m.tick<=firstTick)return;

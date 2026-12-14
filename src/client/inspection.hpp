@@ -11,7 +11,7 @@ struct Options {
     std::vector<std::wstring> studies;
     std::vector<std::uint32_t> ticks;
     int fromTick{},pad{-2},audioDevice{-1};
-    bool listDevices{};
+    bool listDevices{},speakers{};
     std::wstring shot,side,camera=L"first";
     int width=1440,height=810,fps=120,frames{},seat{};
     bool offscreen{},motion{},probe{},metrics{},temporal=true,vsync=true,hidden{},join{},hud{},captions{},silent{},pilot{},stats{},help{};

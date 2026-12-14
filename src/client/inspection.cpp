@@ -72,6 +72,7 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
         else if(a==L"--no-taa")temporal=false;
         else if(a==L"--pad")pad=number(0,8)-1;
         else if(a==L"--audio-devices")listDevices=true;
+        else if(a==L"--speakers")speakers=true;
         else if(a==L"--audio-device")audioDevice=number(0,65535);
         else if(a==L"--silent")silent=true;
         else if(a==L"--offscreen")offscreen=true;
@@ -490,7 +491,7 @@ int inspectOffscreen(const Options& opt,const World& world) {
     if(!opt.listen.empty()) {
         if(opt.replay.empty() || opt.listen.extension()!=L".wav")
             throw std::runtime_error("Use --listen file.wav with --replay commands.jsonl");
-        renderAudio(world,opt.map.parent_path(),opt.replay,opt.listen,opt.seat,opt.fromTick);
+        renderAudio(world,opt.map.parent_path(),opt.replay,opt.listen,opt.seat,opt.fromTick,opt.speakers);
         return 0;
     }
     using Clock=std::chrono::steady_clock;

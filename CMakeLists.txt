@@ -99,7 +99,7 @@ add_custom_target(undertow_shaders DEPENDS ${COMPILED_SPV})
 add_executable(undertow_client src/client/main.cpp src/client/inspection.cpp src/client/renderer.cpp
   src/client/device.cpp src/client/swapchain.cpp src/client/pipelines.cpp src/client/visibility.cpp
   src/client/overlay.cpp src/client/audio.cpp src/client/play.cpp src/client/telemetry.cpp src/client/motion.cpp src/client/gait.cpp src/client/controls.cpp)
-file(GLOB FOLEY CONFIGURE_DEPENDS "content/audio/*.wav" "content/audio/CREDITS.txt")
+file(GLOB FOLEY CONFIGURE_DEPENDS "content/audio/*.wav" "content/audio/*.txt" "content/audio/ears.bin")
 add_custom_command(OUTPUT "${MAP_DIR}/audio/ready"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${MAP_DIR}/audio"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${FOLEY} "${MAP_DIR}/audio"

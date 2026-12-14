@@ -104,6 +104,7 @@ int run(const Options& opt) {
             "  --metrics  Print a local timing report. --probe --join --frames N runs without a GPU.\n"
             "  --width W --height H --fps N --no-vsync --no-taa --silent --hud --captions --stats\n"
             "  --listen file.wav --replay input.jsonl [--seat 0|1] [--from-tick N]  Offline stereo mix\n"
+            "  --speakers  Use conventional stereo instead of measured headphone responses\n"
             "  --audio-devices  List playback devices. --audio-device N routes this player even in the background.\n"
             "  --pad N  controller number 1 to 8, 0 disables. Duel assigns the first pad to the right window.\n"
             "  --capture file.png --frames N --hidden --bot --side left|right\n"
@@ -148,7 +149,7 @@ int run(const Options& opt) {
     Telemetry metrics;
     Renderer renderer(win,opt.map.parent_path(),scene,world,opt.vsync,opt.metrics?&metrics:nullptr);
     scene={};
-    Sound audio(world,opt.map.parent_path(),!opt.silent&&!inspect&&(!opt.hidden||opt.audioDevice>=0),opt.audioDevice);
+    Sound audio(world,opt.map.parent_path(),!opt.silent&&!inspect&&(!opt.hidden||opt.audioDevice>=0),opt.audioDevice,opt.speakers);
     PracticeServer server;
     PracticePilot pilot;
     std::unique_ptr<Play> game;

@@ -58,3 +58,19 @@ resonate.wav, strain.wav and gill.wav
 https://opengameart.org/content/80-cc0-creature-sfx
 The sources were alien_01 through alien_04, grunt_01, monster_04 and monster_07.
 They were trimmed, filtered, pitched and layered to make Mantle's voice.
+
+Headphone impulse responses in ears.bin
+
+Copyright 2018 University of York. Licensed under Apache License 2.0,
+reproduced in APACHE-2.0.txt. The measured responses are from the SADIE II
+Database, D1 (KU100), by Cal Armstrong, Lewis Thresh and Gavin Kearney,
+Audio Lab, University of York.
+https://www.york.ac.uk/sadie-project/database.html
+https://doi.org/10.3390/app8112029
+https://sofacoustics.org/data/database/sadie/D1_48K_24bit_256tap_FIR_SOFA.sofa
+SHA-256 e6c72a84dd947b5ef75438ab96a9c2a32ed10f033472b9c4c11a49aff00a8a31
+
+Hunters Wake modifications (2026) in tools/bake_ears.py select a grid of
+directions, combine mirrored measurements, equalise for a diffuse field
+and export short minimum-phase filters with separate interaural delays.
+The original SOFA recording is not part of the distribution.

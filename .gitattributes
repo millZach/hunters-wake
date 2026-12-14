@@ -17,6 +17,7 @@
 *.blend binary
 *.jpg binary
 *.wav binary
+*.bin binary
 *.hdr binary
 *.skin binary
 *.groom binary

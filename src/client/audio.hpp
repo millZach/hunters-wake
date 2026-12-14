@@ -11,7 +11,7 @@ class Sound {
 public:
     // An event-only listener uses the same attenuation and timing in replays.
     explicit Sound(const World&);
-    Sound(const World&,const std::filesystem::path&,bool enabled,int deviceIndex=-1);
+    Sound(const World&,const std::filesystem::path&,bool enabled,int deviceIndex=-1,bool speakers=false);
     ~Sound();
     Sound(const Sound&)=delete;
     Sound& operator=(const Sound&)=delete;
@@ -21,5 +21,5 @@ private:
     std::unique_ptr<Mixer> mixer;
 };
 void renderAudio(const World&,const std::filesystem::path& data,const std::filesystem::path& replay,
-                 const std::filesystem::path& output,int seat,int firstTick);
+                 const std::filesystem::path& output,int seat,int firstTick,bool speakers);
 } // namespace undertow

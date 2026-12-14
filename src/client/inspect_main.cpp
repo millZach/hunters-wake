@@ -11,7 +11,7 @@ int main(int argc,char** argv) try {
             "  --gallery folder (--view NAME ... | --replay FILE --tick N ...)\n"
             "  --replay FILE [--seat 0|1] [--camera first|rear|front|left|right] --capture file.png\n"
             "  --replay FILE --motion --from-tick N --frames N [--fps N --metrics]\n"
-            "  --replay FILE --listen file.wav [--seat 0|1 --from-tick N]\n";
+            "  --replay FILE --listen file.wav [--seat 0|1 --from-tick N --speakers]\n";
         return 0;
     }
     return undertow::inspectOffscreen(opt,undertow::readWorld(opt.map));

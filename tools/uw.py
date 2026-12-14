@@ -405,6 +405,8 @@ def listen(args):
         raise FileNotFoundError(args.replay)
     command = [*render, "--replay", args.replay, "--seat", str(args.seat), "--listen", args.output,
                "--from-tick", str(args.from_tick)]
+    if args.speakers:
+        command.append("--speakers")
     run = subprocess.run(command, capture_output=True, text=True, timeout=120, errors="replace")
     if run.returncode:
         raise RuntimeError(run.stderr.strip() or run.stdout.strip())
@@ -412,6 +414,7 @@ def listen(args):
     metrics = next((json.loads(line[9:]) for line in run.stdout.splitlines() if line.startswith("UW_AUDIO ")), None)
     with wave.open(str(args.output), "rb") as mix:
         emit(ok=True, path=str(args.output.resolve()), seat=args.seat, hz=mix.getframerate(),
+             mix="speakers" if args.speakers else "headphones",
              channels=mix.getnchannels(), frames=mix.getnframes(),
              duration=mix.getnframes()/mix.getframerate(), metrics=metrics,
              log="\n".join(line for line in run.stdout.splitlines() if not line.startswith("UW_AUDIO ")),
@@ -469,7 +472,7 @@ def play(args):
     common = ["--port", str(args.port)]
     if args.impaired:
         common.append("--impaired")
-    options = []
+    options = ["--speakers"] if args.speakers else []
     record = ["--record", str(args.record.resolve())] if args.record else []
     if args.record and (args.record.exists() or args.record.suffix != ".jsonl"):
         raise ValueError("Choose a new .jsonl match recording path.")
@@ -571,6 +574,7 @@ def cli():
     p.add_argument("--file", type=Path, required=True, help="Existing scenario or recording.")
     p.add_argument("--output", type=Path, required=True, help="New .jsonl replay.")
     p = command("listen", listen, "Export stereo game audio from a replay without opening a window.")
+    p.add_argument("--speakers", action="store_true", help="Use the speaker mix. Default is headphones.")
     p.add_argument("--replay", type=Path, required=True)
     p.add_argument("--seat", type=int, choices=(0,1), default=0)
     p.add_argument("--output", type=Path, required=True)
@@ -647,6 +651,7 @@ def cli():
     p.add_argument("--difficulty", choices=["relaxed", "standard", "veteran"], default="standard")
     p.add_argument("--seed", type=int, default=1, help="Repeat a specific practice opponent.")
     p.add_argument("--duel", action="store_true", help="Closing either window ends the local session.")
+    p.add_argument("--speakers", action="store_true", help="Mix for stereo speakers. Default is headphones.")
     p.add_argument("--audio-device", type=int, nargs="+", metavar="INDEX",
                    help="Playback index from audio-devices. For --duel supply two distinct indices, left then right.")
     p.add_argument("--build", action="store_true", help="Build first, including the map and shaders.")

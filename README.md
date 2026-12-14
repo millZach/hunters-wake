@@ -37,6 +37,8 @@ Practice starts as Kestrel against a standard opponent. Change your role, choose
 
 `--duel` starts one dedicated server and two side-by-side clients on the same PC. Click the left window for keyboard and mouse. The right player uses the first connected controller, even while the left window has focus. Closing either window ends the session. Add `--bot` to watch both seats play.
 
+The default headphone mix uses measured ear responses. Footsteps and equipment sounds stay at their source as you turn. For stereo speakers, use `.\uw.cmd play --speakers` or pass `--speakers` to the game executable.
+
 With one sound output, you hear the focused player. For two pairs of headphones, run `.\uw.cmd audio-devices`. Use the current output numbers in left then right order, for example `.\uw.cmd play --duel --audio-device 0 1`. Each player then hears their own mix even when their window is in the background. Practice takes one output number. The game leaves system audio settings alone.
 
 For a double-click launch, use **Play Solo.cmd** or **Play Duel.cmd**. After a build, `out/bin/HuntersWake.exe` also starts solo practice directly.
@@ -145,4 +147,4 @@ All screenshots above come from the game. The two portraits use the posed `gate`
 The [Blender sources](content/blender) generate [the level](content/tide-station.glb), [both rigged hunters](content/hunters.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`. For faster character iteration, `./uw.cmd build --offline --hunters` exports the hunters, bakes the fine hair coverage into `content/scans/kestrel.groom` and saves `out/art/Hunters.blend`. Use `./uw.cmd build --offline --station` to rebuild the island, station, equipment and static contact shadows. That saves the scenery as `out/art/Station.blend`. Inspect it at both tide levels with `./uw.cmd gallery low quay tunnel pier strand stairs bay --output out/shore`.
 
 
-Source and license notes cover the [surface maps and sky](content/scans/SOURCES.txt), [character geometry, skin and coast meshes](content/blender/parts/SOURCES.txt) and [field recordings and footsteps](content/audio/CREDITS.txt). Keep the audio credits with distributed builds.
+Source and license notes cover the [surface maps and sky](content/scans/SOURCES.txt), [character geometry, skin and coast meshes](content/blender/parts/SOURCES.txt) and [field recordings, footsteps and headphone measurements](content/audio/CREDITS.txt). Keep the credits and the [Apache 2.0 license](content/audio/APACHE-2.0.txt) with distributed builds.
