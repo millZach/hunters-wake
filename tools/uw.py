@@ -25,8 +25,8 @@ VIEWS = ("low", "high", "quay", "pier", "strand", "pumps", "operations", "receiv
          "front", "front-alien", "jacket", "boots", "face", "blink", "chest-alien", "stride-alien",
          "sensor", "sensor-front", "sensor-left", "gate", "gate-sharp", "hall", "hall-sharp",
          "temple", "nape", "crest", "gills", "blink-alien", "profile", "profile-alien", "back", "back-alien", "beacon", "guide", "guide-alien",
-         "switchgear", "salvage", "roofline", "weather", "inlet", "grove", "apron",
-         "shelter-alien", "decoy", "decoy-alien", "spent", "latch", "latch-alien", "shelter-top")
+         "switchgear", "meters", "meters-mid", "meters-high", "meters-east", "salvage", "roofline", "weather", "inlet", "grove", "apron",
+         "shelter-alien", "decoy", "decoy-alien", "spent", "latch", "latch-alien", "shelter-top", "shelter-top-alien")
 CAMERAS = ("first", "rear", "front", "left", "right")
 PORT = 27631
 

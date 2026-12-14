@@ -1,5 +1,6 @@
 """Dock salvage. Separate rigid pieces rotate about their physical pivots."""
 from geometry import V, tube, strand
+from cradle import cradle
 from geometry import geom, set_group, box, beam, cos, sin, tau
 from outfitting import casing, GASKET, MOUNT, FILM, INK
 
@@ -224,6 +225,7 @@ def supply_lift():
 
 
 def fittings():
+    cradle()
     supply_lift()
     emitter()
     winding()

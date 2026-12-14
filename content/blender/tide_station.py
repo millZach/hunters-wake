@@ -81,6 +81,7 @@ if not station_only:
 if not cast_only:
     accessibility("CELL",.097)
     accessibility("COVER",.16)
+    accessibility("CRADLE",.048,10)
     for component in ("POD","VANE","LAMELLA","LOCK","EXCHANGE","WELL","SHUTTER"):
         accessibility(component,.026)
     accessibility("CARGO",.132,10)

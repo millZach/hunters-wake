@@ -75,6 +75,15 @@ void bend(inout float3 p,InVertex v) {
     // Slide the rigid shutter out of the runner. Keep the concealed
     // section underneath the guide, including in the shadow pass.
     if(item.animation.y==12)p.z=min(p.z+item.animation.z,-.007);
+    // Draw the plates up from inside the frame as the central lock turns.
+    // The same positions are used for reflections and both shadow views.
+    if(item.animation.y==4 && (v.kind==57 || v.kind==38)) {
+        float delay=.031+.361*saturate(v.p.y*.61);
+        float emerge=smoothstep(delay,delay+.484,item.animation.w);
+        if(abs(v.p.x)>1.15)p.x*=.904+.096*emerge;
+        else p.z*=.78+.22*emerge;
+        p.y-=.106*(1.-emerge)*saturate(p.y*5.);
+    }
     if((v.kind==30 || v.kind==56) && v.p.y>1.19 && item.animation.y==2) {
         // Soft cartilage at the free edge, rigid where it meets the skull.
         // Pressure follows actual world motion. Apply to both the membrane
@@ -380,7 +389,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
         stone.metal=0.;
         return stone;
     }
-    if((hunter && k>=24 && k<=28)||(!hunter && k>=50 && k<=54)) {
+    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63))) {
         Finish tissue;
         tissue.normal=n;tissue.color=i.color;tissue.metal=0;
         tissue.occlusion=1.;tissue.roughness=.4;
@@ -670,6 +679,39 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     } else if(!hunter && (i.kind==5 || i.kind==9)) {
         c*=(.69+.61*flake.r)*(.74+.41*patch);
         rough=.75;
+    } else if(!hunter && i.kind==57 && item.animation.y==4) {
+        // The shelter fans have an age gradient across each overlapping
+        // plate. The ribs use their own mineral colour and grain instead.
+        bool panel=i.color.b>i.color.r;
+        float2 chart=i.uv;
+        float4 pore=grainAt(i.rest*196.);
+        float lightEdge=saturate((i.color.r-.28)*1.87);
+        float stripe=chart.x*8.+.481*chart.y+.063*flake.r;
+        float comb=.5+.5*cos(stripe*6.283);
+        float rain=grain4(i.rest.xy*float2(181.,27.)+.53*flake.rb).x;
+        float stain=.41*flake.g+.33*rain+.26*pore.b;
+        float salt=smoothstep(.63,.87,stain);
+        if(panel) {
+            float thin=1.-smoothstep(.02,.238,chart.y+.05*flake.r-.048*rain);
+            float oxidized=smoothstep(.532,.948,chart.y);
+            float3 warm=lerp(float3(.424,.184,.131),float3(.814,.542,.316),stain);
+            float3 deep=float3(.047,.118,.119);
+            c=lerp(i.color,deep,.26+.46*oxidized);
+            c+=float3(.161,.138,.095)*comb*comb*(.486+.51*stain);
+            c=lerp(c,warm,thin*.826);
+            c*=.468+.88*stain+.25*rain;
+            float notch=.045*(pore.r-.5)+.013*sin(143.*chart.x)+.031*rain;
+            float rim=1.-smoothstep(.031,.087,chart.y-notch);
+            c=lerp(c,float3(.68,.601,.481)*(.406+.87*stain+.184*rain),rim*.924);
+            c+=salt*float3(.114,.137,.111);
+            rough=.117+.227*rain+.084*oxidized;
+        } else {
+            c=i.color*(.479+.698*stain+.105*rain+.163*salt);
+            rough=.372+.124*pore.a-.183*lightEdge;
+        }
+        float pit=1.-smoothstep(.081,.143,pore.x+.188*flake.z);
+        c*=1.-.536*pit;
+        mat.normal=normalize(n+.242*(pore.xyz-.5)+.111*(flake.yzw-.5));
     } else if(!hunter && i.kind==57) {
         // Leaf ribs grow from the hinge along the curved shell.
         float2 grainUV=i.rest.xy*float2(376.,47.);
@@ -691,6 +733,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         float owner=item.animation.z;
         float power=saturate(item.animation.w);
         if(item.animation.y==4) {
+            power=.069+.939*smoothstep(.478,.932,power);
             float channel=round(i.rest.x/.178)+1.;
             power=smoothstep(.207*channel,.42+.201*channel,power);
         }
@@ -1189,6 +1232,10 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         c=lerp(float3(.364,.097,.027),float3(1.103,.703,.314),saturate(core));
         c*=bloom*filter*(.671+.329*shell);
         if(i.color.g<.79)c=float3(.797,.438,.135);
+        if(item.animation.y==4) {
+            float streak=grainAt(i.rest*81.).g;
+            c*=.173+.937*smoothstep(.207,.827,item.animation.w)*(.361+.939*streak);
+        }
         emissive=.78+.19*shell;
         if(i.kind==62 || i.color.b>.578) {
             float2 local=float2(p.z*.73+p.x*.38,p.y+p.x*.37);
@@ -1213,6 +1260,37 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         c=lerp(c,float3(.52,.5,.46),wear);
         mat.metal=lerp(.065,.81,wear);
         rough=.49-.17*soaked+.1*large;
+    } else if(!hunter && i.kind==63) {
+        // The ink, backing and glass share the chart authored in metres.
+        // Read centimetres above the apron, metres per second, and Celsius.
+        float cell=floor(i.uv.x*3.);
+        float2 uv=(float2(frac(i.uv.x*3.),i.uv.y)-.5)*(.276/.135);
+        float radial=length(uv);
+        float gust=cos(.49*f.eyeTime.w+.1585);
+        float breeze=length(float2(3.857,1.248)+float2(.552,-.151)*gust);
+        float dial=cell==0.?(f.screen.z+.5)/1.5:cell==1.?breeze/8.:.435;
+        float angle=4.1887902*(saturate(dial)-.5);
+        float2 hand=float2(sin(angle),cos(angle));
+        float2 side=float2(hand.y,-hand.x);
+        float distance=dot(uv,hand);
+        float width=lerp(.033,.009,saturate(distance/.863));
+        float aa=max(.001,.63*length(fwidth(uv)));
+        float x=dot(uv,side);
+        float edge=max(abs(x)-width,max(-.248-distance,distance-.867));
+        float needle=1.-smoothstep(-aa,aa,edge);
+        float penumbra=abs(x+.028*side.x+.033*side.y)-width;
+        float shade=1.-smoothstep(-.015-aa,.054+aa,max(penumbra,max(-.253-distance,distance-.887)));
+        float frost=smoothstep(.911,1.,radial);
+        float varnish=.838+.072*flake.g+.144*fine.r;
+        c=i.color*varnish*(1.-.44*frost)*(1.-.37*shade);
+        float3 pointer=distance>.682?float3(.734,.141,.052):float3(.139,.118,.084);
+        c=lerp(c,pointer,needle);
+        // A slightly convex wet cover continues across every printed stroke.
+        float3 lens=normalize(n+.093*float3(uv.x*sign(n.z),uv.y,0));
+        mat.normal=lens;
+        float glare=smoothstep(.664,.846,dot(reflect(-view,lens),normalize(float3(-.26,.61,.77*sign(n.z)))));
+        c+=float3(.073,.086,.094)*glare*(1.-frost);
+        rough=.187+.068*frost+.019*fine.r;
     } else if(!hunter && i.kind==34) {
         c=i.color*(.85+fine.r*.16);
         rough=.59;
@@ -1923,6 +2001,22 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             float through=pow(saturate(dot(view,-f.sun.xyz)),2.);
             linearLight+=float3(.234,.051,.013)*through*pinna*occluded;
         }
+    }
+    if(!hunter && i.kind==63) {
+        float2 face=(float2(frac(i.uv.x*3.),i.uv.y)-.5)*(.276/.135);
+        float dist=length(face);
+        // Reflected sky below the hood and a thin arc at the edge
+        // of the recessed glass. The enamel stays legible in shade.
+        float arc=length(face+float2(.063*view.x,.117+.071*view.y));
+        float glint=1.-smoothstep(.002,.027,abs(arc-.942));
+        float band=.5+.5*face.y+.201*view.y;
+        float light=smoothstep(.617,.671,band)*(1.-smoothstep(.797,.925,band));
+        float3 sky=float3(.551,.721,.813);
+        float3 lens=sky*(.008+.021*light+.059*glint)*(.69+.42*fine.b);
+        float rim=1.-smoothstep(.764,.986,dist);
+        linearLight+=base*float3(.197,.212,.226)*(.56+.44*rim)*(.47+.53*skyAccess);
+        linearLight+=lens*(.43+.57*rim);
+        contact=.878+.122*contact;
     }
     float3 surf=toDisplay(linearLight*mat.occlusion*contact);
     float wet=saturate(up*.83+.035);

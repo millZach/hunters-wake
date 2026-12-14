@@ -53,7 +53,7 @@ void shelter(const Hunter& p,float progress,DrawItem&& draw) {
     const float turn=glm::smoothstep(.014f,.633f,progress);
     const float open=glm::smoothstep(.239f,.793f,progress);
     const float power=.069f+.939f*glm::smoothstep(.478f,.932f,progress);
-    draw(Cover,base,float(shell),power);
+    draw(Cover,base,float(shell),progress);
     for(float sign:{-1.f,1.f}) {
         auto lock=glm::translate(base,vec3(0,.974f,sign*.329f));
         lock=glm::rotate(lock,sign*tau*.25f,across);

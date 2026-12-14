@@ -330,7 +330,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 if(nearSide>std::max(8.5f,1.27f*focal*Visibility::mediumCell))issue(visibility.midDetail[role]);
                 else if(nearSide>std::max(3.85f,1.27f*focal*Visibility::nearCell))issue(visibility.nearDetail[role]);
                 else issue(draws[a]);
-            } else issue(draws[a]);
+            } else if(a==Cover && speed<.5f)issue(visibility.steelCover);
+            else issue(draws[a]);
         };
         const auto& other=v.match.players[1-v.seat];
         if(other.active&&v.showRemote) {

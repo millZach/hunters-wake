@@ -1,5 +1,6 @@
 """Working faces of the four freestanding cabinets, in engine metres."""
 from geometry import V, pi, tau, sin, cos, box, beam, tube, strand, METAL, STEEL, DARK
+from meters import enamel
 from outfitting import casing, bolt, inspection_plate, registration, FILM, TRIM, INK, GASKET
 
 ZINC=(49,'aaa189')
@@ -42,18 +43,16 @@ def weather_panel(x,z,s,n):
         # Recessed enamel dials with drilled bezels, warning sector and pointer.
         h=1.578
         for base,lo,hi,r in ((GASKET,.424,.457,.184),(ZINC,.456,.481,.169),
-                              (OIL,.481,.489,.145),(FILM,.489,.492,.135)):
-            tube(base,p(u,h,lo),p(u,h,hi),r,36,smooth=False)
-        for j in range(23):
-            t=(j-11)*.175
-            size=.02 if j%5 else .034
-            def mark(r,d=.494):
-                return p(u+r*sin(t),h+r*cos(t),d)
-            beam(INK if j<18 else ORANGE,mark(.12-size),mark(.12),.004 if j%5 else .008,.003)
-        a=(k-.16)*.641+.067*n
-        beam(INK,p(u-.026*sin(a),h-.026*cos(a),.496),
-             p(u+.112*sin(a),h+.112*cos(a),.496),.009,.006)
-        tube(OIL,p(u,h,.493),p(u,h,.501),.015,11)
+                              (OIL,.481,.489,.145),(GASKET,.489,.491,.137)):
+            tube(base,p(u,h,lo),p(u,h,hi),r,48,smooth=False)
+        enamel(p(u,h,.492),s,k)
+        # Rolled retaining ring, a shadow line and a turned central bush.
+        for rad,depth,size,finish in ((.143,.49,.005,ZINC),(.136,.493,.003,OIL)):
+            rim=[p(u+rad*sin(j*pi/32),h+rad*cos(j*pi/32),depth)for j in range(65)]
+            strand(finish,rim,size,6)
+        tube(OIL,p(u,h,.493),p(u,h,.501),.013,16)
+        tube(ZINC,p(u,h,.501),p(u,h,.503),.0071,16)
+        box(INK,p(u,h,.5034),(.009,.0015,.0009))
         for j in range(4):
             a=pi*(.25+j*.5)
             bolt(p(u+.157*sin(a),h+.157*cos(a),.481),s,.007,TRIM)

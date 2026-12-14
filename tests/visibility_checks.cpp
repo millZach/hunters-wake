@@ -85,6 +85,22 @@ int main() try {
        !std::equal(shell.indices.begin(),shell.indices.end(),parts.begin()))
         throw std::runtime_error("Incomplete first-person arm or shoulder fragment");
     bones[7][3].y=0;
+    // A shuffled file must retain the steel frame for both roles. The
+    // second range extends that same draw with the complete shell.
+    Scene shelter;
+    for(unsigned kind:{57,22,38,58,54}) {
+        for(Vec3 p:{Vec3{0,0,.2f},Vec3{.07f,0,.2f},Vec3{0,.12f,.2f}}) {
+            shelter.indices.push_back(std::uint32_t(shelter.vertices.size()));
+            shelter.vertices.push_back({p,{},0,kind});
+        }
+    }
+    shelter.draws[Cover]={0,15};
+    Visibility housing;
+    const auto ordered=housing.partition(shelter);
+    if(housing.steelCover.first!=0 || housing.steelCover.count!=9 ||
+       ordered.at(0)!=3 || ordered.at(3)!=9 || ordered.at(6)!=12 ||
+       ordered.at(9)!=0 || ordered.at(12)!=6)
+        throw std::runtime_error("Shelter overlay changed the shared frame");
     // Opaque and wind-driven triangles share a cell. The two shadow
     // passes must partition it without changing the normal colour order.
     Scene site;

@@ -273,8 +273,9 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         auto& actor=m.players[name.ends_with(L"-alien")?1:0];
         actor.deployed=true;actor.shelter={-3.34f,0,8.37f};
         v.eye={-3.783f,1.172f,9.471f};v.yaw=.558f;v.pitch=-.164f;v.fov=43.f;
-    } else if(name==L"shelter-top") {
-        m.players[0].deployed=true;m.players[0].shelter={-3.34f,0,8.37f};
+    } else if(name==L"shelter-top"||name==L"shelter-top-alien") {
+        auto& actor=m.players[name.ends_with(L"-alien")?1:0];
+        actor.deployed=true;actor.shelter={-3.34f,0,8.37f};
         v.eye={-5.394f,2.508f,9.72f};v.yaw=.974f;v.pitch=-.53f;v.fov=49.f;
     } else if(name==L"crouch" || name==L"crouch-alien" || name==L"run" || name==L"run-alien" || name==L"focus") {
         v.seat=name.ends_with(L"-alien")?0:1;
@@ -286,6 +287,18 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
     } else if(name==L"encounter") {
         v.showRemote=true;v.eye={3.2f,1.64f,14.1f};v.yaw=.62f;v.pitch=-.115f;
         m.players[1].feet={5.62f,0,10.6f};m.players[1].yaw=-2.6f;
+    } else if(name==L"meters"||name==L"meters-mid"||name==L"meters-high"||name==L"meters-east") {
+        if(name==L"meters-east") {
+            v.eye={17.061f,1.558f,-8.941f};v.yaw=-3.082f;
+        } else {
+            v.eye={-11.898f,1.582f,-13.866f};v.yaw=.033f;
+        }
+        v.fov=48.f;
+        if(name==L"meters-high"||name==L"meters-mid") {
+            m.huntElapsed=name==L"meters-high"?floodTicks:floodTicks/2;
+            m.water=-.25f+float(m.huntElapsed)/floodTicks;
+            m.phase=Phase::Hunt;m.remaining=huntTicks-m.huntElapsed;v.hunt=1;
+        }
     } else if(name==L"switchgear") {
         v.eye={-10.56f,1.583f,-13.318f};v.yaw=-.742f;v.pitch=-.236f;v.fov=54.f;
     } else if(name==L"salvage") {

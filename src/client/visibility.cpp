@@ -190,6 +190,20 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
     };
     std::map<std::array<int,4>,Cell> cells;
     std::vector<std::uint32_t> packed=scene.indices;
+    // Both roles use one draw. Order the shared steelwork first and
+    // append the shell and amber seams, even when glTF interleaves them.
+    const auto cover=scene.draws[Cover];
+    steelCover={cover.first,0};
+    auto cursor=cover.first;
+    for(bool shell:{false,true}) {
+        for(auto k=cover.first;k<cover.first+cover.count;k+=3) {
+            const auto code=scene.vertices[scene.indices[k]].material;
+            if((code==57 || code==38)!=shell)continue;
+            std::copy_n(scene.indices.begin()+k,3,packed.begin()+cursor);
+            cursor+=3;
+        }
+        if(!shell)steelCover.count=cursor-cover.first;
+    }
     const auto position=[&](std::size_t i) {
         const auto& p=scene.vertices[scene.indices[i]].position;
         return vec3(p.x,p.y,p.z);
