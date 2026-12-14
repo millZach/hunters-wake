@@ -434,12 +434,24 @@ void botRound(const World& w, int bot, Vec3 opponent, Role role) {
     step(w,m,in);
     check(m.round == 2 && m.phase == Phase::Prepare,"practice retry");
 }
+void practice(const World& map) {
+    boundedRetreat(fixture());
+    botRound(map,1,map.spawns[0].feet,Role::Alien);
+    botRound(map,1,map.spawns[0].feet,Role::Cyborg);
+    botRound(map,0,map.spawns[1].feet,Role::Alien);
+    botRound(map,1,{1.8f,3.6f,-1.f},Role::Alien);
+}
 }
 
 int main(int argc, char** argv) try {
     if(argc==2&&std::string_view(argv[1])=="--traversal"){traversal();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--sight"){delayedSight();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--signals"){signals();gear(fixture());return 0;}
+    if(argc>=2&&std::string_view(argv[1])=="--practice") {
+        practice(argc>2?readWorld(argv[2]):fixture());
+        std::cout<<"Practice routes, retreat and rematch passed.\n";
+        return 0;
+    }
     traversal();delayedSight();signals();
     const bool flag = argc > 1 && std::string_view(argv[1]) == "--map";
     if (flag && argc < 3) throw std::runtime_error("Missing --map path");
@@ -448,11 +460,7 @@ int main(int argc, char** argv) try {
     roundRules(map);
     gear(map);
     counterplay();
-    boundedRetreat(fixture());
-    botRound(map,1,map.spawns[0].feet,Role::Alien);
-    botRound(map,1,map.spawns[0].feet,Role::Cyborg);
-    botRound(map,0,map.spawns[1].feet,Role::Alien);
-    botRound(map,1,{1.8f,3.6f,-1.f},Role::Alien);
+    practice(map);
     std::cout << "Movement, rounds, pulse, recall, sightlines, early start and practice checks passed.\n";
     return 0;
 } catch (const std::exception& e) {

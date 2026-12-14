@@ -105,13 +105,14 @@ private:
     PracticePlan plan{};
     Tactic tactic{};
     std::uint32_t round{}, key{}, last{}, perceived{}, stimulus{}, nextPlan{}, nextScan{}, began{}, nextDecision{};
-    std::uint32_t concealUntil{},coverCheck{},warningSince{};
+    std::uint32_t concealUntil{},coverCheck{},warningSince{},regroupUntil{};
     Vec3 memory{}, waypoint{}, goal{}, lastProgress{}, lastSample{},refuge{};
     std::vector<Vec3> path,walkable;
     std::uint64_t walkMap{};
     std::size_t next{};
-    unsigned leg{}, routeId{}, seenTicks{}, failures{};
-    bool saw{}, heard{}, crossing{};
+    unsigned leg{}, routeId{}, seenTicks{}, failures{},turnTicks{1};
+    float faceLedge{};
+    bool saw{}, heard{}, crossing{},returned{},lostRival{},approachingLedge{};
     const char* intent{"waiting"};
     Input previous{};
     void steer(const World&,const Match&,int,Input&,Vec3,bool sprint=true);

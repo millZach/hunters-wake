@@ -8,9 +8,23 @@ using namespace sim;
 
 float yawTo(Vec3 a, Vec3 b) { return std::atan2(b.x-a.x,a.z-b.z); }
 
-float turn(float yaw, float target) {
+float turn(float yaw, float target,unsigned ticks=1) {
     float diff = std::remainder(target-yaw,2*std::numbers::pi_v<float>);
-    return yaw + std::clamp(diff,-3.7f*dt,3.7f*dt);
+    const float limit=3.7f*dt*float(ticks);
+    return yaw + std::clamp(diff,-limit,limit);
+}
+
+// Keep the full footprint clear while cutting a corner. A near grid point
+// is not a reason to cross the next face before reaching its tangent.
+bool flatPath(const World& w,const Match& m,Vec3 p,Vec3 target) {
+    if(std::abs(p.y-target.y)>.1f)return true;
+    const auto steps=std::clamp(int(flatDistance(p,target)/.145f)+1,1,12);
+    for(int i=1;i<steps;++i) {
+        const float t=float(i)/steps;
+        Vec3 at{std::lerp(p.x,target.x,t),p.y,std::lerp(p.z,target.z,t)};
+        if(!fits(w,m,at,standing))return false;
+    }
+    return true;
 }
 
 // Two layers preserve both routes where the bridge crosses the underpass.
@@ -94,8 +108,27 @@ std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal,
             if (next < 0 || next >= static_cast<int>(grid.size())) continue;
             for (int k : {next,next+1}) {
                 auto& node = grid[k];
-                if (!node.open || node.prev != -1 ||
-                    std::abs(node.feet.y-grid[id].feet.y) > .44f) continue;
+                if(!node.open || node.prev!=-1)continue;
+                const float rise=node.feet.y-grid[id].feet.y;
+                // Low cargo can be traversed. Do not connect floors across
+                // the high walkway. A vault still needs a legal landing when
+                // the pilot reaches the face and commits to the move.
+                if(std::abs(rise)>.35f &&
+                   (m.phase!=Phase::Hunt || std::abs(rise)>1.76f ||
+                    std::min(node.feet.y,grid[id].feet.y)>base.hi.y+.08f ||
+                    std::abs(rise)<.58f))continue;
+                if(rise>.54f) {
+                    // Reject jumps into a narrow corner or beneath a ceiling.
+                    // The landing must lie on the same top surface as the node.
+                    const auto approach=grid[id].feet;
+                    const Vec3 landing{approach.x+(node.feet.x-approach.x)*1.38f,node.feet.y,
+                                       approach.z+(node.feet.z-approach.z)*1.38f};
+                    bool room=false;
+                    for(const auto& b:w.solids)
+                        if(b.shape==Shape::Solid && std::abs(b.hi.y-node.feet.y)<eps &&
+                           overlaps(b,landing,-.174f,-.174f)) {room=true;break;}
+                    if(!room || !fits(w,m,landing,standing+.062f))continue;
+                }
                 node.prev = id;
                 queue.push_back(k);
                 const float cost = distance(node.feet,goal);
@@ -107,6 +140,7 @@ std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal,
     std::vector<Vec3> path;
     if (distance(grid[end].feet,goal)<.72f) path.push_back(goal);
     for (int id=end;id!=root;id=grid[id].prev) path.push_back(grid[id].feet);
+    if(!path.empty() && !flatPath(w,m,start,path.back()))path.push_back(grid[root].feet);
     std::reverse(path.begin(),path.end());
     return path;
 }
@@ -122,6 +156,7 @@ bool closeTo(Vec3 p, Vec3 b, float tolerance) {
 float angleDelta(float x) {return std::remainder(x,2*std::numbers::pi_v<float>);}
 // Watch the current bearing. Body facing and travel direction are independent.
 void look(Input& cmd, const Hunter& p, Vec3 target, float ticks, float error=0.f) {
+    if(cmd.buttons&Jump)return;
     const float direction=std::atan2(cmd.strafe,cmd.forward)+cmd.yaw;
     // Preserve movement direction while turning. Combining a full sidestep
     // with retreat can exceed unit length before the view-space rotation.
@@ -160,6 +195,32 @@ bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide) {
     }
     return best<1.e5f;
 }
+
+// Select a sheltered approach from actual obstacles, away from the previous
+// exchange. A station rebuild can change the choices without a waypoint edit.
+bool coverPoint(const World& w,const Match& m,Vec3 start,Vec3 threat,Vec3 previous,
+                unsigned seed,float distanceWanted,Vec3& bestPoint) {
+    const auto floor=bounds(w);
+    float best=-1.e9f;
+    unsigned choice=0;
+    for(const auto& b:w.solids) {
+        if(b.shape!=Shape::Solid || b.lo.y>floor.hi.y+.1f ||
+           b.hi.y<floor.hi.y+.89f || b.hi.y>floor.hi.y+2.7f)continue;
+        const float x=.5f*(b.lo.x+b.hi.x),z=.5f*(b.lo.z+b.hi.z);
+        for(auto at:{Vec3{b.lo.x-.71f,floor.hi.y,z}, Vec3{b.hi.x+.71f,floor.hi.y,z},
+                     Vec3{x,floor.hi.y,b.lo.z-.71f},Vec3{x,floor.hi.y,b.hi.z+.71f}}) {
+            const auto hash=mix(seed^mix(++choice));
+            const float dist=flatDistance(start,at);
+            if(!overlaps(floor,at,-.55f,-.55f) || dist<4.4f || dist>27.f ||
+               flatDistance(previous,at)<3.f || !fits(w,m,at,standing))continue;
+            const bool covered=!lineOfSight(w,m,above(threat,eyeStanding),above(at,eyeLow));
+            const float score=(covered?5.f:0.f)-.67f*std::abs(dist-distanceWanted)+
+               .147f*std::min(19.f,flatDistance(threat,at))+.0033f*float(hash%1301);
+            if(score>best){best=score;bestPoint=at;}
+        }
+    }
+    return best>-1.e8f;
+}
 } // namespace
 
 void PracticePilot::reset(std::uint32_t variation,PracticePlan nextPlan) {
@@ -180,17 +241,45 @@ void PracticePilot::steer(const World& w, const Match& m, int seat, Input& cmd, 
         next=0;
         nextPlan=m.tick+37;
     }
-    while (next+1<path.size() && closeTo(p.feet,path[next],.38f)) ++next;
+    while(next+1<path.size() && closeTo(p.feet,path[next],.38f)) {
+        if(!closeTo(p.feet,path[next],.088f) && !flatPath(w,m,p.feet,path[next+1]))break;
+        ++next;
+    }
     Vec3 point=next<path.size()?path[next]:target;
+    if(m.phase==Phase::Hunt && p.grounded && !p.vault && point.y-p.feet.y>.54f) {
+        float wanted=yawTo(p.feet,point);
+        Vec3 landing{};
+        if(!p.crouched && flatDistance(p.feet,point)<1.19f &&
+           std::abs(angleDelta(wanted-p.yaw))<.97f) {
+            // If the approach drifted to the end of a row, angle the reach
+            // inward so both feet fit. A rejected landing remains solid.
+            for(float angle:{0.f,.19f,-.19f,.39f,-.39f,.59f,-.59f,.77f,-.77f}) {
+                auto test=p;test.yaw=wanted+angle;
+                if(!vaultTarget(w,m,seat,test,landing)||std::abs(landing.y-point.y)>.16f)continue;
+                wanted=test.yaw;
+                const float gap=std::abs(angleDelta(wanted-p.yaw));
+                if(gap<3.7f*dt*turnTicks) {
+                    cmd.buttons=Jump;
+                    nextPlan=0;
+                }
+                break;
+            }
+        }
+        faceLedge=cmd.yaw=turn(p.yaw,wanted,turnTicks);
+        approachingLedge=true;
+        cmd.forward=1;
+        return;
+    }
     // Move through unobstructed runs of cells without stair-stepping the view.
     for (std::size_t j=next+1; j<path.size() && j<=next+4; ++j) {
+        if(std::abs(path[j].y-point.y)>.51f)break;
         Vec3 d{path[j].x-p.feet.x,0,path[j].z-p.feet.z};
         Vec3 e{point.x-p.feet.x,0,point.z-p.feet.z};
-        if (std::abs(e.x*d.z-e.z*d.x)>.16f) break;
+        if (std::abs(e.x*d.z-e.z*d.x)>.16f || !flatPath(w,m,p.feet,path[j])) break;
         point=path[j];
     }
     const float dir=yawTo(p.feet,point);
-    cmd.yaw=turn(p.yaw,dir);
+    cmd.yaw=turn(p.yaw,dir,turnTicks);
     cmd.forward=std::cos(dir-cmd.yaw);
     cmd.strafe=std::sin(dir-cmd.yaw);
     if (sprint && flatDistance(p.feet,target)>1.65f) cmd.buttons|=Sprint;
@@ -222,10 +311,20 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     } else if (last==m.tick) return previous;
     const auto ticks=std::clamp(m.tick-last,1u,5u);
     last=m.tick;
+    turnTicks=ticks;approachingLedge=false;
     Input cmd{p.ack+1,0,0,p.yaw,p.pitch*.91f,0};
-    auto done=[&](const char* what) { intent=what;previous=cmd;return cmd; };
+    auto done=[&](const char* what) {
+        if(approachingLedge) {
+            // Clear crouch before the jump. Looking around should not steer
+            // the pilot away from the ledge on its last approach step.
+            cmd.forward=1;cmd.strafe=0;cmd.yaw=faceLedge;cmd.buttons&=Jump;
+            what="vault approach";
+        }
+        intent=what;previous=cmd;return cmd;
+    };
     if(m.phase==Phase::Result) {cmd.buttons=Ready;return done("ready");}
     if(m.phase==Phase::Waiting || !p.active) return done("waiting");
+    if(p.vault){cmd.pitch=p.pitch;return done("vault");}
     const float sign=north(w,seat)?-1.f:1.f;
     const bool alien=p.role==Role::Alien;
     const bool rookie=plan.difficulty==Difficulty::Relaxed;
@@ -256,7 +355,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             if(!closeTo(p.feet,build,.50f)) steer(w,m,seat,cmd,build);
             else {
                 const float face=sign<0?std::numbers::pi_v<float>:0.f;
-                cmd.yaw=turn(p.yaw,face);
+                cmd.yaw=turn(p.yaw,face,ticks);
                 Vec3 plant;
                 if(std::abs(angleDelta(cmd.yaw-face))<.045f) {
                     if(canPlace(w,m,seat,plant)) cmd.buttons|=Shelter;
@@ -310,7 +409,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             return done("scout");
         }
         const float scan=.31f*std::sin(m.tick*.024f);
-        cmd.yaw=turn(p.yaw,(sign<0?std::numbers::pi_v<float>:0.f)+scan);
+        cmd.yaw=turn(p.yaw,(sign<0?std::numbers::pi_v<float>:0.f)+scan,ticks);
         if(alien || !patrol)cmd.buttons|=Crouch;
         return done("watch");
     }
@@ -319,16 +418,28 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     if(!began) {began=m.tick;nextPlan=0;nextScan=0;nextDecision=m.tick;}
     // No position feeds into steering or aim without a sight or a sound.
     // Hearing uses coarse cells with occlusion, a range limit and staleness.
-    if (p.escape) {
-        if (waypoint.z==0.f) {
-            stimulus=0;saw=false;seenTicks=0;routeId=(routeId+1+(key>>19)%3)%4;
-            nextPlan=0;leg=0;
-            waypoint=yard(p.feet.x<4.f?12.6f:-9.62f,14.7f);
-        }
-        steer(w,m,seat,cmd,waypoint);
-        return done("escape");
-    }
     const auto& other=m.players[1-seat];
+    // A recall creates a conspicuous sound at both ends. Forget the previous
+    // chase and use the remaining time to find a fresh approach. The chosen
+    // destination never depends on the rival's new position.
+    if((p.recalled&&!returned)||(other.recalled&&!lostRival)) {
+        const auto threat=stimulus?memory:w.beacon;
+        returned=p.recalled;lostRival=other.recalled;
+        stimulus=0;saw=false;seenTicks=0;heard=false;concealUntil=0;warningSince=0;
+        routeId=(routeId+1+(key>>19)%3)%4;
+        nextPlan=0;leg=failures=0;
+        if(!coverPoint(w,m,p.feet,threat,waypoint,mix(key+m.tick/57),p.escape?13.3f:11.7f,waypoint))
+            waypoint=yard(p.feet.x<4.f?12.6f:-9.62f,14.7f);
+        regroupUntil=m.tick+tickRate*(rushing?5u:stalking?10u:ambush?12u:7u)+key%137;
+    }
+    if(p.escape||other.escape) {
+        if(!closeTo(p.feet,waypoint,.57f))steer(w,m,seat,cmd,waypoint);
+        else {
+            cmd.buttons=Crouch;
+            look(cmd,p,above(w.beacon,1.f),float(ticks));
+        }
+        return done(p.escape?"escape":"reposition");
+    }
     const auto rival=bodyOrigin(other);
     const float bearing=angleDelta(yawTo(p.feet,rival)-p.yaw);
     const float range=flatDistance(p.feet,rival);
@@ -345,7 +456,8 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     const float speed=std::hypot(other.velocity.x,other.velocity.z);
     const float audible=other.splashing?18.f:veiled(other)?14.f:
         (!other.grounded||other.crouched||speed<1.f)?0.f:speed>4.5f?10.f:5.5f;
-    const unsigned reaction=(rookie?24u:veteran?9u:13u)+(key>>10)%(rookie?16u:veteran?9u:13u);
+    const unsigned reaction=(rookie?24u:veteran?9u:13u)+(key>>10)%(rookie?16u:veteran?9u:13u)
+        +(sees && other.crouched && range>7.f ? unsigned(std::min(29.f,.82f*range)):0u);
     if(sees){
         if(!saw)perceived=m.tick;
         saw=true;
@@ -473,6 +585,14 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         return done(heard?"listen":"investigate");
     }
 
+    if(m.tick<regroupUntil && !stimulus) {
+        if(!closeTo(p.feet,waypoint,.62f))steer(w,m,seat,cmd,waypoint,!stalking);
+        else {
+            cmd.buttons=Crouch;
+            cmd.yaw=turn(p.yaw,yawTo(p.feet,w.beacon)+1.21f*std::sin(.023f*m.tick),ticks);
+        }
+        return done("reposition");
+    }
     // Sweep from cover before committing to a crossing. Approach the
     // opposite flank from the outside so a rush and a flank take distinct paths.
     if(!stimulus && !rushing && elapsed<tickRate*33) {
@@ -482,7 +602,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             float sweep=std::sin(.021f*elapsed+.008f*float(key%159))*(ambush?.47f:.88f);
             if(p.feet.x<-9)sweep+=sign*.37f;
             if(p.feet.x>11)sweep-=sign*.42f;
-            cmd.yaw=turn(p.yaw,base+sweep);
+            cmd.yaw=turn(p.yaw,base+sweep,ticks);
             if((elapsed/tickRate)%6<4)cmd.buttons|=Crouch;
             return done(ambush?"ambush":"listen");
         }
@@ -522,7 +642,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     const Vec3 point=routeBook[leg%count];
     const bool quiet=!rushing && ((alien && leg%3==0) || (stalking && leg%4<2)) && elapsed<34*tickRate;
     steer(w,m,seat,cmd,point,!quiet && (rushing || elapsed>34*tickRate));
-    if(quiet) cmd.buttons|=Crouch;
+    if(quiet&&!(cmd.buttons&Jump))cmd.buttons|=Crouch;
     if(std::hypot(cmd.forward,cmd.strafe)>.1f){
         const float dir=cmd.yaw+std::atan2(cmd.strafe,cmd.forward);
         const float scan=std::sin(.043f*m.tick+routeId)*.56f+dir;
