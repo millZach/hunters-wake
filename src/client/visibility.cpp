@@ -277,7 +277,8 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
     for(unsigned role=0;role<firstPerson.size();++role) {
         Draw draw{};
         draw.first=std::uint32_t(packed.size());
-        const auto actor=scene.draws[role?AlienBody:CyborgBody];
+        const auto actor=scene.draws[hunterBodies[role]];
+        if(!actor.count)continue;
         for(auto k=actor.first;k<actor.first+actor.count;k+=3) {
             const auto a=position(k),b=position(k+1),c=position(k+2);
             const auto minY=std::min({a.y,b.y,c.y});
@@ -287,7 +288,7 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
             // plate. Omit the whole plate and its drops in this view only.
             // The separate forearm plates end below 1.10 m at rest.
             const auto material=scene.vertices[scene.indices[k]].material;
-            if(role && minY>1.2f && (material==29 || material==55))continue;
+            if(role%2==1 && minY>1.2f && (material==29 || material==55))continue;
             packed.insert(packed.end(),scene.indices.begin()+k,scene.indices.begin()+k+3);
         }
         draw.count=std::uint32_t(packed.size())-draw.first;

@@ -112,6 +112,13 @@ class Server {
         }
     }
 
+    Match initialMatch() const {
+        auto initial=newMatch(world);
+        initial.roster=options.roster;
+        if(options.startAlien)std::swap(initial.players[0].role,initial.players[1].role);
+        return initial;
+    }
+
     void disconnect(Client& client, const char* reason) {
         runtime.api->CloseConnection(client.conn,1002,reason,false);
         client.conn = k_HSteamNetConnection_Invalid;
@@ -122,7 +129,7 @@ class Server {
         const int other = 1-client.seat;
         const auto previous = match.players[other];
         flushFrames();firstBlock=true;
-        auto fresh = newMatch(world);
+        auto fresh = initialMatch();
         fresh.tick = match.tick;
         if (!options.practice && previous.active) {
             fresh.players[other].active = true;
@@ -141,10 +148,7 @@ class Server {
         client.seat = match.players[0].active ? 1 : 0;
         client.impaired = options.impaired || hello.impaired;
         match.players[client.seat].active = true;
-        if (options.practice) {
-            match.players[1].active=true;
-            if(options.startAlien)std::swap(match.players[0].role,match.players[1].role);
-        }
+        if(options.practice)match.players[1].active=true;
         std::cout << "Seat " << client.seat << " joined" << (client.impaired ? " (impaired)" : "")
                   << std::endl;
     }
@@ -226,7 +230,7 @@ class Server {
 
 public:
     Server(const World& w, NetworkOptions opts,const std::filesystem::path& path)
-        : world(w),options(opts),match(newMatch(w)) {
+        : world(w),options(opts),match(initialMatch()) {
         pilot.reset(options.seed,{Tactic::Auto,options.difficulty});
         if(!path.empty()) {
             if(path.extension()!=L".jsonl" || std::filesystem::exists(path))

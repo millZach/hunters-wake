@@ -171,7 +171,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                           v.practice?"PRACTICE":result?"ROUND OVER":"DUEL LIVE";
         std::snprintf(buf,sizeof buf,"TIDE STATION    /    %s    /    %02u",clock,m.round);
         row(buf,0,0,14,color,1.9f);
-        row(v.options?"Options":synth?"Kestrel":"Mantle",0,53,42,white);
+        row(v.options?"Options":m.roster.name(me.role),0,53,42,white);
         if(!v.options) {
             if(synth) {
                 row(v.pad?"Hold RT to track your rival.":"Hold left mouse to track your rival.",0,102,19,white);

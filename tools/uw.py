@@ -487,13 +487,18 @@ def play(args):
         options += ["--frames", str(args.frames)]
     if args.hidden:
         options += ["--hidden", "--width", "960", "--height", "540", "--fps", "30"]
+    pair = ["--role", args.role]
+    if args.opponent:
+        if (args.role in ("kestrel", "rook")) == (args.opponent in ("kestrel", "rook")):
+            raise ValueError("Choose one cyborg and one alien.")
+        pair += ["--opponent", args.opponent]
     if not args.duel:
-        solo = ["--role", args.role, "--difficulty", args.difficulty, "--seed", str(args.seed)]
+        solo = [*pair, "--difficulty", args.difficulty, "--seed", str(args.seed)]
         return subprocess.run([GAME, "--practice", *common, *record, *solo, *options, *route(0)]).returncode
-    if args.role != "kestrel" or args.difficulty != "standard" or args.seed != 1:
-        raise ValueError("--role, --difficulty and --seed select a solo practice opponent.")
+    if args.difficulty != "standard" or args.seed != 1:
+        raise ValueError("--difficulty and --seed select a solo practice opponent.")
     children = []
-    host = subprocess.Popen([SERVER, "--map", LEVEL, "--exit-when-empty", *record, *common],
+    host = subprocess.Popen([SERVER, "--map", LEVEL, "--exit-when-empty", *pair, *record, *common],
                             creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True)
     try:
@@ -563,7 +568,7 @@ def cli():
     p.add_argument("--offline", action="store_true", help="Use the existing dependency cache.")
     art = p.add_mutually_exclusive_group()
     art.add_argument("--reexport", action="store_true", help="Rebuild the level and hunters from Blender source.")
-    art.add_argument("--hunters", action="store_true", help="Rebuild only the two hunters from Blender source.")
+    art.add_argument("--hunters", action="store_true", help="Rebuild all four hunters from Blender source.")
     art.add_argument("--station", action="store_true", help="Rebuild only the island, station and equipment.")
     p = command("sim", sim, "Accept one JSON request per line on stdin. Try sim --describe.")
     mode = p.add_mutually_exclusive_group()
@@ -650,7 +655,9 @@ def cli():
     command("audio-devices", audio_devices, "List local playback outputs for separate headphones.")
     p = command("play", play, "Start solo practice. Use --duel for a server and two local clients.")
     p.add_argument("--record", type=Path, help="Record server commands and state checks to a new .jsonl replay.")
-    p.add_argument("--role", choices=["kestrel", "mantle"], default="kestrel")
+    roster = ["kestrel", "rook", "mantle", "sail"]
+    p.add_argument("--role", choices=roster, default="kestrel")
+    p.add_argument("--opponent", choices=roster)
     p.add_argument("--difficulty", choices=["relaxed", "standard", "veteran"], default="standard")
     p.add_argument("--seed", type=int, default=1, help="Repeat a specific practice opponent.")
     p.add_argument("--duel", action="store_true", help="Closing either window ends the local session.")

@@ -56,8 +56,9 @@ def serve(render, capture):
             @server.tool()
             def reset(seed: int = 1, swapped: bool = False, tactics: tuple[Tactic, Tactic] | None = None,
                       levels: tuple[Level, Level] | None = None, spares: tuple[Spare, Spare] | None = None,
-                      delay_ticks: int = 0) -> dict[str, Any]:
-                """Start at tick zero. Tactics, levels and spare preferences use seat order. Bots must collect the cells. swapped puts the alien first."""
+                      delay_ticks: int = 0,
+                      roster: tuple[Literal["kestrel", "rook"], Literal["mantle", "sail"]] | None = None) -> dict[str, Any]:
+                """Start at tick zero. Roster always lists cyborg then alien. Tactics, levels and spare preferences use seat order. Bots must collect the cells. swapped puts the alien first."""
                 with lock:
                     if not 0 <= seed <= 4294967295:
                         raise ValueError("Seed must fit uint32")
@@ -67,7 +68,7 @@ def serve(render, capture):
                         sim.log.seek(0)
                         sim.log.truncate()
                     return sim.reset(seed, swapped=swapped, tactics=tactics, levels=levels,
-                                     spares=spares, delay_ticks=delay_ticks)
+                                     spares=spares, delay_ticks=delay_ticks, roster=roster)
 
             @server.tool()
             def step(ticks: int = 1, p0: Input | None = None, p1: Input | None = None,

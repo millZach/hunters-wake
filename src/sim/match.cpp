@@ -163,6 +163,7 @@ void tag(Match& m,int winner) {
 }
 void reset(const World& w, Match& m, bool rematch) {
     Match next = newMatch(w);
+    next.roster=m.roster;
     next.tick = m.tick;
     if (rematch) {
         next.round = m.round+1;

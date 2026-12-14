@@ -33,7 +33,7 @@ struct Image {
 struct alignas(16) FrameData {
     glm::mat4 viewProj,mirrorProj,sunProj,closeSun,invViewProj,previousViewProj;
     glm::vec4 temporal;
-    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,localPosition,interaction,beacon,echoA,echoB,kestrel,mantle,departure,lens,grip,control,touch;
+    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,localPosition,interaction,beacon,echoA,echoB,kestrel,mantle,departure,lens,grip,control,touch,field;
     std::array<glm::vec4,4> soles;
     glm::vec4 footAxis;
     std::array<glm::vec4,2> wells;
@@ -43,7 +43,7 @@ struct alignas(16) DrawData {
     glm::mat4 model{1};
     glm::vec4 animation{};
 };
-static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==848+192*jointCount);
+static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==864+192*jointCount);
 inline constexpr unsigned timestampCount=8;
 struct FrameSlot {
     VkCommandPool pool{};

@@ -34,7 +34,8 @@ struct PracticeServer {
         const auto server=executableDir()/L"undertow_server.exe";
         std::wstring cmd=L"\""+server.wstring()+L"\" --practice --exit-when-empty --map \""+
             opt.map.wstring()+L"\" --port "+std::to_wstring(opt.network.port)+(opt.network.impaired?L" --impaired":L"");
-        if(opt.network.startAlien)cmd+=L" --role mantle";
+        cmd+=L" --role ";cmd+=opt.network.hunter(opt.network.startAlien);
+        cmd+=L" --opponent ";cmd+=opt.network.hunter(!opt.network.startAlien);
         if(opt.network.difficulty==Difficulty::Veteran)cmd+=L" --difficulty veteran";
         if(opt.network.difficulty==Difficulty::Relaxed)cmd+=L" --difficulty relaxed";
         cmd+=L" --seed "+std::to_wstring(opt.network.seed);
@@ -96,7 +97,8 @@ int run(const Options& opt) {
             "         shelter-alien|decoy|decoy-alien|spent|latch|latch-alien|shelter-top|shelter-top-alien\n"
             "         temple|nape|crest|gills|blink-alien|profile|profile-alien|back|back-alien|sensor|sensor-front|sensor-left\n"
             "         front|front-alien|jacket|face|blink|boots|chest-alien|stride-alien|gate|gate-sharp|hall|hall-sharp\n"
-            "  --role kestrel|mantle --difficulty relaxed|standard|veteran --seed N  Practice settings\n"
+            "  --role kestrel|rook|mantle|sail --opponent NAME  One cyborg and one alien\n"
+            "  --difficulty relaxed|standard|veteran --seed N  Practice settings\n"
             "  --gallery folder --view A --view B  Batch live Vulkan views in one session\n"
             "  --replay input.jsonl [--seat 0|1]  Show the last tick from either seat\n"
             "  --gallery folder --replay input.jsonl --tick N [--tick M ...]  Ordered poses\n"
@@ -279,7 +281,7 @@ int run(const Options& opt) {
             const int title=int(view.match.players[view.seat].role)+2*int(view.pad);
             if(view.connected && (lastRole!=title || lastSenses!=view.keys[9])){
                 lastRole=title;lastSenses=view.keys[9];
-                const std::string caption=std::string("Hunters Wake  /  ")+(title%2?"Mantle":"Kestrel")+
+                const std::string caption=std::string("Hunters Wake  /  ")+view.match.roster.name(view.match.players[view.seat].role)+
                     (view.pad?"   |   Start  Guide    Back  Senses":"   |   F1  Guide    "+view.keys[9]+"  Senses");
                 SDL_SetWindowTitle(win,caption.c_str());
             }

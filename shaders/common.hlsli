@@ -26,6 +26,7 @@ struct Frame {
     float4 grip; // Other, local and echo finger curl, then echo wrist charge.
     float4 control; // Beacon scores, then local and remote wrist charge.
     float4 touch; // confirmed contact point and seconds remaining
+    float4 field; // Rook, Sail, camouflage, island
     float4 soles[4]; // World position and half width of each boot or foot.
     float4 footAxis; // Lateral directions for remote and local feet.
     float4 wells[2]; // Flooded hatch positions and age of the outgoing ripple.

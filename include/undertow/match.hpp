@@ -22,6 +22,17 @@ inline constexpr unsigned maxViewAge=14; // upper bound for the impaired local l
 inline constexpr int escapeWindow = 4*tickRate;
 inline constexpr int vaultTicks=40, sidestepTicks=18, sidestepCycle=5*tickRate;
 enum class Role : std::uint8_t { Cyborg, Alien };
+// The match owns one hunter per side. Rematches exchange seats, not loadouts.
+struct Roster {
+    bool rook{}, sail{};
+    bool original(Role side) const {return side==Role::Cyborg?rook:sail;}
+    const char* name(Role side) const {
+        return side==Role::Cyborg?(rook?"Rook":"Kestrel"):(sail?"Sail":"Mantle");
+    }
+    const char* id(Role side) const {
+        return side==Role::Cyborg?(rook?"rook":"kestrel"):(sail?"sail":"mantle");
+    }
+};
 enum class Phase : std::uint8_t { Waiting, Prepare, Hunt, Result };
 enum Action : std::uint16_t {
     Sprint = 1, Crouch = 2, Interact = 4, Shelter = 8, Focus = 16, Jump = 32, Ready = 64, Strike = 128
@@ -72,6 +83,7 @@ struct Match {
     struct Sight {Vec3 base; std::uint32_t tick; bool low, visible;};
     std::array<Sight,maxViewAge> trail{};
     std::uint8_t sightAge{};
+    Roster roster{};
 };
 // Quiet the steps that would have made noise. Dry travel, standing still,
 // crouching and the louder pulse leave the rest of the charge intact.

@@ -54,6 +54,11 @@ template<std::size_t N> unsigned option(const Json& j,const char* name,int seat,
     if(index==values.end())throw std::invalid_argument(std::string("Unknown ")+name+" value");
     return unsigned(index-values.begin());
 }
+Json startCommand(std::uint32_t tick,bool swapped,Roster roster) {
+    Json j={{"op","reset"},{"tick",tick},{"swapped",swapped}};
+    if(roster.rook||roster.sail)j["roster"]={roster.id(Role::Cyborg),roster.id(Role::Alien)};
+    return j;
+}
 Json actions() {
     return {{"sprint",int(Sprint)},{"crouch",int(Crouch)},{"interact",int(Interact)},
         {"shelter",int(Shelter)},{"focus",int(Focus)},{"jump",int(Jump)},{"ready",int(Ready)},{"strike",int(Strike)}};
@@ -141,6 +146,7 @@ Json snapshot(const World& w, const Match& m) {
     for(int seat=0;seat<2;++seat) {
         auto& player=result["players"][seat];
         const auto& p=m.players[seat];
+        player["hunter"]=m.roster.id(p.role);
         player["can_fit_seals"]=canFitSeals(w,m,seat);
         player["seals_fitted"]=p.spare==Spare::Seals;
         player["seal_ticks"]=p.seals;
@@ -196,7 +202,7 @@ Json info(){
             {"example",{{"op","reset"},{"seed",32},{"swapped",true},{"tactics",{"flank","ambush"}},
                         {"levels",{"standard","veteran"}},{"spares",{"auto","seals"}}}}}},
         {"frames","Raw authoritative inputs from --record. Preserve the map ID, start tick and digest assertions."},
-        {"reset","Optional uint32 seed selects repeatable practice decisions. swapped=true exchanges starting roles. tick sets a recording origin."},
+        {"reset","roster is [kestrel or rook, mantle or sail], always in role order. Optional uint32 seed selects repeatable practice decisions. swapped=true exchanges starting roles. tick sets a recording origin."},
         {"step","1 to 18000 ticks. until=result stops on the first result. Missing inputs stop movement and preserve view. Interact, shelter, jump and ready pulse once."},
         {"state",{{"remaining","ticks in phase"},{"water","surface elevation in metres"},
             {"winner","seat, or -1 for a draw or unfinished round"},{"nearby","nearest reachable supply ID, or []"},
@@ -223,8 +229,7 @@ std::string encodeRecording(const World& w,const Match& end,const std::vector<Fr
         frames.push_back(std::move(pair));
     }
     std::string out;
-    if(first)out=Json{{"op","reset"},{"tick",start},
-        {"swapped",(end.players[0].role==Role::Alien)!=(end.round%2==0)}}.dump()+"\n";
+    if(first)out=startCommand(start,(end.players[0].role==Role::Alien)!=(end.round%2==0),end.roster).dump()+"\n";
     out+=Json{{"op","frames"},{"manual_strike",true},{"map_id",hexId(w.mapId)},{"start",start},{"inputs",std::move(frames)}}.dump()+"\n";
     out+=Json{{"op","expect"},{"path","/digest"},{"equals",snapshot(w,end).at("digest")}}.dump()+"\n";
     return out;
@@ -415,7 +420,9 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
                 " (expected "+expected.dump()+(j.contains("tolerance")?" +/- "+j.at("tolerance").dump():"")+
                 ", observed "+(exists?snap.at(ptr).dump():"missing")+")");
     } else if(op=="reset"){
-        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels","spares","delay_ticks"});
+        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels","spares","delay_ticks","roster"});
+        const Roster roster{option(j,"roster",0,std::array{"kestrel","rook"},0)!=0,
+                            option(j,"roster",1,std::array{"mantle","sail"},0)!=0};
         const auto delay=j.contains("delay_ticks")?j.at("delay_ticks"):Json(0);
         if(!delay.is_number_integer() || delay<0 || delay>24)
             throw std::invalid_argument("delay_ticks must be an integer in 0..24");
@@ -433,13 +440,14 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
         if(!value.is_number_integer() || value<0 || value>4294967295ull)
             throw std::invalid_argument("seed must be an unsigned 32-bit integer");
         reset(value.get<std::uint32_t>());
+        state.roster=roster;
         if(delay!=0)history.resize(2+delay.get<std::size_t>());
         state.tick=origin.get<std::uint32_t>();
         for(int seat=0;seat<2;++seat)pilots[seat].reset(seed,plans[seat]);
         if(swap)std::swap(state.players[0].role,state.players[1].role);
         // Replay starts from the same seats and clock, independent of policy,
         // reaction delay, or the seed that originally generated the inputs.
-        if(frozen)*frozen<<Json{{"op","reset"},{"tick",state.tick},{"swapped",swap}}.dump()<<'\n';
+        if(frozen)*frozen<<startCommand(state.tick,swap,state.roster).dump()<<'\n';
     } else {
         checkFields(j,{"op","id"});
         if(op=="describe")out["capabilities"]=info();

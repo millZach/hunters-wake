@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x0e575455; // UTW, revision 14
+constexpr std::uint32_t protocol = 0x0f575455; // UTW, revision 15
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,6> pulse{Jump,Interact,Shelter,Ready,Strike,Focus};
@@ -127,6 +127,7 @@ inline Writer encode(const Match& m, int seat,MatchClock clock=MatchClock::Duel)
     for (auto id : m.pickupOwner) w.scalar(id);
     for (auto score : m.score) w.scalar(score);
     w.scalar(m.outcome);
+    w.scalar<std::uint8_t>(int(m.roster.rook)|int(m.roster.sail)<<1);
     for(auto ticks:m.control)w.scalar(ticks);
     for (const auto& p : m.players) {
         w.vec(p.feet); w.vec(p.velocity); w.vec(p.shelter);
@@ -159,7 +160,9 @@ inline bool decode(Reader r, Snapshot& out) {
     }
     for (auto& score : m.score) score = r.scalar<std::uint16_t>();
     m.outcome=r.scalar<Outcome>();
-    if(m.outcome>Outcome::Draw)return false;
+    const auto choice=r.scalar<std::uint8_t>();
+    if(m.outcome>Outcome::Draw || choice>3)return false;
+    m.roster={bool(choice&1),bool(choice&2)};
     for(auto& ticks:m.control)ticks=r.scalar<std::uint16_t>();
     if(m.control[0]+m.control[1]>beaconTicks || m.control[0]>beaconGoal || m.control[1]>beaconGoal)return false;
     for (auto& p : m.players) {

@@ -16,9 +16,13 @@ inline constexpr unsigned jointCount=21;
 using BindPose=std::array<Vec3,jointCount>;
 enum Asset : std::uint32_t {
     Station, CyborgBody, AlienBody, Supply, Cover, Barrier,
-    EchoPod, SteelVane, ShellVane, PowerCell, AnchorLock, SupplyWell, WellDoor, Prism, Spur, AssetCount
+    EchoPod, SteelVane, ShellVane, PowerCell, AnchorLock, SupplyWell, WellDoor, Prism, Spur, RookBody, SailBody, AssetCount
 };
 static_assert(WellDoor==12); // Shutter travel in scene.hlsl
+inline constexpr std::array hunterBodies{CyborgBody,AlienBody,RookBody,SailBody};
+constexpr int rigIndex(Asset a) {
+    return a==CyborgBody||a==RookBody?0:a==AlienBody||a==SailBody?1:-1;
+}
 struct Draw { std::uint32_t first{}, count{}; };
 struct Scene {
     std::vector<Vertex> vertices;

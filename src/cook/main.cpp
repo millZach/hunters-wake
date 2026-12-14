@@ -146,6 +146,8 @@ void appendMesh(Scene& target,const cgltf_node& n,int body) {
 Asset group(std::string_view s) {
     if (s.starts_with("CYB_")) return CyborgBody;
     if (s.starts_with("ALI_")) return AlienBody;
+    if (s.starts_with("ROO_")) return RookBody;
+    if (s.starts_with("SAI_")) return SailBody;
     if (s.starts_with("PRISM_")) return Prism;
     if (s.starts_with("SPUR_")) return Spur;
     if (s.starts_with("CELL_")) return Supply;
@@ -161,7 +163,7 @@ Asset group(std::string_view s) {
     return Station;
 }
 bool hunterAsset(Asset a) {
-    return a==CyborgBody || a==AlienBody || a==Prism || a==Spur;
+    return rigIndex(a)>=0 || a==Prism || a==Spur;
 }
 auto readGlb(const fs::path& input) {
     cgltf_options options{};cgltf_data* raw=nullptr;
@@ -178,6 +180,7 @@ auto readGlb(const fs::path& input) {
 void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
     auto data=readGlb(input);
     auto cast=readGlb(hunters);
+    auto originals=readGlb(hunters.parent_path()/"original-hunters.glb");
     World w; Scene scene;
     std::array<std::vector<const cgltf_node*>,AssetCount> groups;
     constexpr std::array<std::string_view,supplyCount+3> markers={
@@ -202,8 +205,8 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
             groups[id].push_back(&node);
         }
     }
-    for(std::size_t i=0;i<cast->nodes_count;++i) {
-        const auto& node=cast->nodes[i];
+    for(const auto* file:{cast.get(),originals.get()})for(std::size_t i=0;i<file->nodes_count;++i) {
+        const auto& node=file->nodes[i];
         if(!node.mesh)continue;
         const auto id=group(node.name?node.name:"");
         if(!hunterAsset(id))throw std::runtime_error("Non-hunter mesh in the character file");
@@ -216,7 +219,19 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
     for(std::size_t g=0;g<AssetCount;g++){
         auto& d=scene.draws[g];
         d.first=static_cast<std::uint32_t>(scene.indices.size());
-        for(auto* node:groups[g]) appendMesh(scene,*node,g==CyborgBody?0:g==AlienBody?1:-1);
+        const int rig=rigIndex(Asset(g));
+        const auto previous=scene.bind;
+        for(auto* node:groups[g]) appendMesh(scene,*node,rig);
+        if(g==RookBody || g==SailBody) {
+            // Both cyborgs use one set of movement and grip transforms.
+            // Replacing a character must never change the other one's bind pose.
+            for(unsigned j=0;j<jointCount;++j) {
+                const auto a=scene.bind[rig][j],b=previous[rig][j];
+                if(std::abs(a.x-b.x)+std::abs(a.y-b.y)+std::abs(a.z-b.z)>.00005f)
+                    throw std::runtime_error("Alternate hunter has a different joint pivot");
+            }
+            scene.bind=previous;
+        }
         d.count=static_cast<std::uint32_t>(scene.indices.size())-d.first;
     }
     auto hash=writeContent(out,w,scene);

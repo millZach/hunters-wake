@@ -50,8 +50,8 @@ struct Visibility {
     void surfaces(Surfaces&,std::span<const std::uint32_t> visible,
                   const Frustum&,float minimumY) const;
     static constexpr float mediumCell=.007f, nearCell=.0031f;
-    std::array<Draw,2> silhouette{},midDetail{},nearDetail{};
-    std::array<BodyRanges,2> firstPerson;
+    std::array<Draw,hunterBodies.size()> silhouette{},midDetail{},nearDetail{};
+    std::array<BodyRanges,hunterBodies.size()> firstPerson;
     // Reorder the station index range only. Vertices and the other asset
     // offsets retain their cooked layout. Append first-person subsets.
     std::vector<std::uint32_t> partition(const Scene&);

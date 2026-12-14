@@ -204,7 +204,7 @@ def neck_rings(head):
     return points,faces
 
 
-def face():
+def face(groom=None):
     # Derived CC0 facial topology. Mouth and eye rims retain full resolution.
     head=parts['face']
     points,faces=neck_rings(head)
@@ -275,7 +275,7 @@ def face():
     # Dark mouth interior is visible through the lip line in profile.
     ellipsoid((24,'381a16'),(.0005,1.5693,-.147),(.0211,.0046,.0051),28,12)
     vertebrae(skin,strand)
-    hair(skin)
+    (groom or hair)(skin)
 
 
 def hair(skin):

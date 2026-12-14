@@ -14,15 +14,14 @@ int wmain(int argc, wchar_t** argv) try {
     undertow::NetworkOptions options;
     std::filesystem::path map,recording;
     bool exitWhenEmpty = false;
+    std::wstring_view first=L"kestrel",second;
     for (int i=1; i<argc; ++i) {
         std::wstring_view arg(argv[i]);
         if (arg == L"--map" && i+1<argc) map = argv[++i];
         else if (arg == L"--record" && i+1<argc) recording=argv[++i];
-        else if(arg==L"--role" && i+1<argc) {
-            const std::wstring_view role(argv[++i]);
-            if(role!=L"kestrel" && role!=L"mantle")throw std::runtime_error("Expected kestrel or mantle");
-            options.startAlien=role==L"mantle";
-        } else if(arg==L"--difficulty" && i+1<argc) {
+        else if(arg==L"--role" && i+1<argc)first=argv[++i];
+        else if(arg==L"--opponent" && i+1<argc)second=argv[++i];
+        else if(arg==L"--difficulty" && i+1<argc) {
             const std::wstring_view mode(argv[++i]);
             if(mode==L"relaxed")options.difficulty=undertow::Difficulty::Relaxed;
             else if(mode==L"veteran")options.difficulty=undertow::Difficulty::Veteran;
@@ -45,6 +44,7 @@ int wmain(int argc, wchar_t** argv) try {
         else throw std::runtime_error("Expected --map <path> [--port N] [--practice] [--impaired] [--record path.jsonl] [--exit-when-empty]");
     }
     if (map.empty()) throw std::runtime_error("--map <path> is required");
+    options.select(first,second);
     const auto world = undertow::readWorld(map);
     std::signal(SIGINT,stop);
     std::signal(SIGTERM,stop);

@@ -26,7 +26,7 @@ set(MAP_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/data")
 add_custom_command(
   OUTPUT "${MAP_DIR}/station.utw" "${MAP_DIR}/station.utm" "${MAP_DIR}/station.json"
   COMMAND undertow_cook "${STATION}" "${MAP_DIR}/station.utw" "${HUNTERS}"
-  DEPENDS undertow_cook "${STATION}" "${HUNTERS}" VERBATIM)
+  DEPENDS undertow_cook "${STATION}" "${HUNTERS}" "${PROJECT_SOURCE_DIR}/content/original-hunters.glb" VERBATIM)
 add_custom_target(undertow_map DEPENDS "${MAP_DIR}/station.utw" "${MAP_DIR}/station.utm" "${MAP_DIR}/station.json")
 if(UNDERTOW_COOK_ONLY)
   return()

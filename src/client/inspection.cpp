@@ -15,6 +15,7 @@ namespace fs=std::filesystem;
 namespace undertow {
 Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
     :map(bin/"data"/"station.utw") {
+    std::wstring first=L"kestrel",second;
     for(int i=1;i<argc;++i) {
         const auto a=fs::path(argv[i]).wstring();
         auto argument=[&]() -> fs::path {
@@ -32,11 +33,9 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
         else if(a==L"--port")network.port=std::uint16_t(number(1,65535));
         else if(a==L"--impaired")network.impaired=true;
         else if(a==L"--practice")join=false;
-        else if(a==L"--role") {
-            const auto role=value();
-            if(role!=L"kestrel" && role!=L"mantle")throw std::runtime_error("Expected kestrel or mantle");
-            network.startAlien=role==L"mantle";
-        } else if(a==L"--difficulty") {
+        else if(a==L"--role")first=value();
+        else if(a==L"--opponent")second=value();
+        else if(a==L"--difficulty") {
             const auto mode=value();
             if(mode==L"relaxed")network.difficulty=Difficulty::Relaxed;
             else if(mode==L"veteran")network.difficulty=Difficulty::Veteran;
@@ -131,6 +130,7 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
             throw std::runtime_error("Choose either a WAV or images for each run");
     }
     if(pad==-2)pad=side==L"left"?-1:0;
+    network.select(first,second);
     network.practice=!join;
 }
 
@@ -522,6 +522,7 @@ void Inspection::prepare(View& view,int frame,fs::path& screenshot) const {
         if(frame%4==3)screenshot=opt.gallery/(study+L".png");
     }
     if(opt.frames && frame+1==opt.frames && !opt.capture.empty())screenshot=opt.capture;
+    if(!opt.shot.empty())view.match.roster=opt.network.roster;
     view.temporal=opt.temporal;
     view.still=(!opt.shot.empty()||!opt.replay.empty())&&!opt.motion;
     view.cameraCut=frame==0 || (!opt.gallery.empty() && frame%4==0);

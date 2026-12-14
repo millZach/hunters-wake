@@ -11,7 +11,8 @@ namespace undertow {
 namespace {
 using Bytes = std::vector<std::byte>;
 namespace fs = std::filesystem;
-constexpr std::uint32_t worldId=0x32575455, sceneId=0x364d5455; // UTW2 / UTM6
+constexpr std::uint32_t worldId=0x32575455, sceneId=0x374d5455; // UTW2 / UTM7
+constexpr std::uint32_t maxVertices=7500000,maxIndices=26500000;
 static_assert(std::endian::native==std::endian::little && sizeof(Collider)==32);
 struct Header { std::uint32_t magic, size; std::uint64_t otherHash; };
 static_assert(sizeof(Header)==16);
@@ -71,7 +72,7 @@ Bytes load(const fs::path& name,std::uint32_t magic,std::uint64_t& id) {
     Header h{};
     f.read(reinterpret_cast<char*>(&h),sizeof h);
     f.read(reinterpret_cast<char*>(&id),sizeof id);
-    require(f && h.magic==magic && h.size<=(magic==worldId?1048576u:256u*1024*1024) &&
+    require(f && h.magic==magic && h.size<=(magic==worldId?1048576u:420u*1024*1024) &&
         end==std::streamoff(h.size+sizeof h+sizeof id),"Unrecognized or incomplete cooked content");
     Bytes b(h.size);
     f.read(reinterpret_cast<char*>(b.data()),b.size());
@@ -105,7 +106,7 @@ void validate(const World& w) {
     checkFloor(w.beacon);
 }
 void validate(const Scene& s) {
-    require(!s.vertices.empty() && s.vertices.size()<=5000000 && s.indices.size()<=18000000,
+    require(!s.vertices.empty() && s.vertices.size()<=maxVertices && s.indices.size()<=maxIndices,
             "Invalid geometry budget");
     std::size_t end=0;
     for (auto d:s.draws) {
@@ -147,7 +148,7 @@ Scene readScene(const std::filesystem::path& p,std::uint64_t fingerprint) {
     std::uint64_t id{};auto bytes=load(meshPath(p),sceneId,id);
     require(fingerprint==id,"World and visible geometry are from different builds");
     Reader r{bytes}; Scene s;s.draws=r.take<decltype(s.draws)>();s.bind=r.take<decltype(s.bind)>();
-    r.list(s.vertices,5000000);r.list(s.indices,18000000);
+    r.list(s.vertices,maxVertices);r.list(s.indices,maxIndices);
     require(r.data.empty(),"Unexpected bytes in scene");validate(s);return s;
 }
 } // namespace undertow

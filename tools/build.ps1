@@ -73,7 +73,7 @@ try {
     if (([int]$Hunters.IsPresent + [int]$Station.IsPresent + [int]$Reexport.IsPresent) -gt 1) {
         throw 'Choose one Blender export type. Use -Reexport, -Hunters or -Station.'
     }
-    if ($Reexport -or $Hunters -or $Station -or !(Test-Path -LiteralPath 'content/tide-station.glb') -or !(Test-Path -LiteralPath 'content/hunters.glb')) {
+    if ($Reexport -or $Hunters -or $Station -or !(Test-Path -LiteralPath 'content/tide-station.glb') -or !(Test-Path -LiteralPath 'content/hunters.glb') -or !(Test-Path -LiteralPath 'content/original-hunters.glb')) {
         $blender = $env:BLENDER_EXE
         if (!$blender) {
             $blender = Get-ChildItem -Path "$env:ProgramFiles\Blender Foundation\Blender *\blender.exe" -File |
@@ -85,6 +85,10 @@ try {
         if ($Station -and (Test-Path -LiteralPath 'content/hunters.glb')) { $artArgs = @('--','--station-only') }
         & $blender -b --factory-startup --python-exit-code 1 -P 'content/blender/tide_station.py' @artArgs
         Confirm-ExitCode 'Exporting Tide Station'
+        if (!$Station -or !(Test-Path -LiteralPath 'content/original-hunters.glb')) {
+            & $blender -b --factory-startup --python-exit-code 1 -P 'content/blender/originals.py'
+            Confirm-ExitCode 'Exporting Rook and Sail'
+        }
     }
     $params = @('--no-warn-unused-cli','-S','.', '-B','out/build','-G','Visual Studio 17 2022','-A','x64','-T','v143',
         "-DCMAKE_GENERATOR_INSTANCE=$vs","-DCMAKE_TOOLCHAIN_FILE=$pkg/scripts/buildsystems/vcpkg.cmake",

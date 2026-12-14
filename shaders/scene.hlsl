@@ -1946,6 +1946,46 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         linearLight+=base*float3(.102,.087,.075)*relief*lerp(.63,1.,occluded);
         float raking=pow(saturate(dot(n,normalize(float3(-.62,.55,.56)+view))),42.);
         linearLight+=float3(.041,.042,.045)*raking*relief*occluded;
+        if(f.field.x>.5) {
+            // The cropped groom has separate whiskers. Continue the clipped
+            // roots into the skin where the individual hairs become subpixel.
+            float ry=i.rest.y;
+            float4 seedR=grainAt(i.rest*float3(1152.,915.,1253.));
+            float split=smoothstep(.001,.008,sx);
+            float chin=1.-smoothstep(1.542,1.566,ry+.012*split);
+            float bar=1.5802-.005*pow(sx/.023,2.)+.0011*seedR.z;
+            float brush=exp(-pow((ry-bar)*249.,2.))*(1.-smoothstep(.016,.028,sx));
+            float jawLine=1.543+.013*split+.059*smoothstep(.015,.085,sx);
+            float jaw=1.-smoothstep(-.004,.016,ry-jawLine+.004*small.x);
+            float whiskers=max(chin,jaw)*.58+brush*(.51+.47*split);
+            float margin=smoothstep(1.487,1.532,ry)*(1.-smoothstep(-.092,-.023,i.rest.z));
+            float salt=smoothstep(.723,.947,seedR.g)*.38;
+            float cover=saturate(whiskers*margin*(.46+.55*seedR.x+.34*freckles.b));
+            linearLight=lerp(linearLight,linearLight*float3(.174,.223,.265)+(.001+.013*salt)*occluded,cover);
+            float track=ry-1.646-.0031*sin(79.*sx-1.8);
+            float heavy=exp(-pow(track*219.,2.))*smoothstep(.008,.018,sx)*(1.-smoothstep(.041,.058,sx));
+            float wrinkle=ry-1.671-.0026*sin(sx*121.)+.00074*small.r;
+            float weather=exp(-pow(940.*wrinkle,2.))+.7*exp(-pow(837.*(wrinkle-.006),2.));
+            float squint=exp(-pow((sx-.053)*96.,2.))*(.5+.5*sin((ry-.21*sx)*1584.))*exp(-pow((ry-1.63)*92.,2.));
+            linearLight*=1.-face*(heavy*.51+.21*squint+.162*weather+.25*orbital);
+            linearLight*=float3(.93,1.022,1.011);
+        }
+    }
+    if(hunter && f.field.y>.5 && item.animation.y==2) {
+        // Windswept fans show a thin rust film at the edge. Speckling
+        // breaks up the flanks while the facial ridge stays almost black.
+        float4 patina=grainAt(i.rest*float3(26.,37.,29.));
+        if(i.kind==30) {
+            float rim=smoothstep(.114,.391,abs(i.rest.x));
+            float foil=saturate(.73*rim+.32*patina.b);
+            linearLight*=lerp(float3(.57,.48,.341),float3(1.42,.936,.692),foil);
+            linearLight+=float3(.226,.069,.041)*foil*foil*(.28+.77*patina.z)*occluded;
+        } else if(i.kind==29) {
+            linearLight*=float3(.658,.604,.45)*(.775+.38*patina.w);
+        } else if(i.kind==31) {
+            float lichen=smoothstep(.39,.745,.69*patina.x+.31*grainAt(i.rest*103.).z);
+            linearLight*=lerp(float3(.49,.59,.496),float3(1.55,1.34,.874),lichen);
+        }
     }
     if(hunter && item.animation.y==2 && i.kind==27) {
         float2 d=i.uv*2.-1.;

@@ -9,6 +9,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from undertow import Session, EngineError, agent_path
 
 
+def roster():
+    with Session() as sim:
+        for cyborg in ("kestrel", "rook"):
+            for alien in ("mantle", "sail"):
+                for swap in (False, True):
+                    order = [alien, cyborg] if swap else [cyborg, alien]
+                    state = sim.reset(roster=[cyborg, alien], swapped=swap)
+                    assert [p["hunter"] for p in state["players"]] == order
+                    assert sim.step(8640, until="result")["phase"] == "result"
+                    ready = {"buttons": ["ready"]}
+                    state = sim.step(p0=ready, p1=ready)
+                    assert [p["hunter"] for p in state["players"]] == order[::-1]
+        for bad in (["rook", "rook"], ["sail", "rook"], ["rook"], ["kestrel", "mantle", "sail"]):
+            try:
+                sim.reset(roster=bad)
+            except EngineError:
+                assert sim.observe() == state
+            else:
+                raise AssertionError(bad)
+    print("All four matchups swapped in both orders")
+
+
 def check():
     with tempfile.TemporaryDirectory() as folder:
         log = Path(folder) / "take 01.jsonl"
@@ -155,6 +177,7 @@ def evidence():
 
 
 if __name__ == "__main__":
+    roster()
     check()
     frozen()
     evidence()

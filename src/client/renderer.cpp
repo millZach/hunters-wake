@@ -75,6 +75,7 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
         f.lens={view.focusDistance,radius,0,0};
     } else f.lens=vec4(0);
     f.lens.z=std::abs(proj[1][1])*wh.height*.5f;
+    f.field=vec4(float(m.roster.rook),float(m.roster.sail),0,0);
     f.screen=vec4(float(wh.width),float(wh.height),m.water,plane);
     f.sun=vec4(light,1.f);
     // Positive while the veil is up, negative while the gills recover.
@@ -311,14 +312,15 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             batchOffset+=bytes;
         };
         auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
-            const DrawData d{model,{mirror,float(a),speed,cycle}};
-            if(a!=CyborgBody && a!=AlienBody) {
+            const int rig=rigIndex(a);
+            const DrawData d{model,{mirror,rig<0?float(a):float(rig+1),speed,cycle}};
+            if(rig<0) {
                 push(d);
                 const Draw range=a==Cover && speed<.5f?visibility.steelCover:draws[a];
                 issue(range);
                 return;
             }
-            const auto role=a==AlienBody?1:0;
+            const auto role=rig+2*int(a==RookBody||a==SailBody);
             if(pass!=Terrain) {
                 push(d);
                 issue((pass==Sun&&!nearTile?visibility.silhouette:visibility.midDetail)[role]);
@@ -355,13 +357,14 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 issue(range);
             }
         };
+        auto actor=[&](Role r){return hunterBodies[int(r)+2*int(v.match.roster.original(r))];};
         std::array<mat4,2> carrier{};
         std::array<bool,2> equipped{};
         const auto& other=v.match.players[1-v.seat];
         if(other.active&&v.showRemote) {
             auto model=glm::rotate(moveTo(xyz(bodyOrigin(other))),-bodyYaw(other),vec3(0,1,0));
 
-            const auto asset=other.role==Role::Cyborg?CyborgBody:AlienBody;
+            const auto asset=actor(other.role);
             if(frustum.sees(xyz(other.feet)+vec3(0,.95f,0),vec3(1.52f,1.42f,1.52f))) {
                 draw(asset,model,v.remoteSpeed,v.stride);
                 carrier[1-v.seat]=model;equipped[1-v.seat]=true;
@@ -379,7 +382,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             auto model=glm::rotate(moveTo(feet),-(v.observer||me.vault?bodyYaw(me):v.yaw),vec3(0,1,0));
             if(pass==Terrain&&!v.observer)model=glm::translate(model,vec3(0,0,bodyShift(me,v.localLow)));
             if(pass!=Reflected || frustum.sees(feet+vec3(0,1,0),vec3(1.01f,1.14f,1.01f))) {
-                draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,v.observer?-2.f:-1.f,v.localStride);
+                draw(actor(me.role),model,v.observer?-2.f:-1.f,v.localStride);
                 carrier[v.seat]=model;equipped[v.seat]=true;
             }
         }

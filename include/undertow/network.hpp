@@ -4,6 +4,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <stdexcept>
+#include <string_view>
 
 namespace undertow {
 inline constexpr std::uint16_t defaultPort = 27631;
@@ -13,6 +15,20 @@ struct NetworkOptions {
     bool practice{}, impaired{}, startAlien{};
     Difficulty difficulty{Difficulty::Standard};
     std::uint32_t seed{1};
+    Roster roster{};
+    void select(std::wstring_view first,std::wstring_view second) {
+        auto choose=[&](std::wstring_view name) {
+            if(name==L"kestrel"||name==L"rook"){roster.rook=name==L"rook";return false;}
+            if(name==L"mantle"||name==L"sail"){roster.sail=name==L"sail";return true;}
+            throw std::invalid_argument("Choose kestrel, rook, mantle or sail");
+        };
+        startAlien=choose(first);
+        if(!second.empty() && startAlien==choose(second))
+            throw std::invalid_argument("Choose one cyborg and one alien");
+    }
+    std::wstring_view hunter(bool alien) const {
+        return alien?(roster.sail?L"sail":L"mantle"):(roster.rook?L"rook":L"kestrel");
+    }
 };
 // The practice clock belongs to the server. A pause is transport state
 // only and never appears as artificial simulation ticks in a recording.

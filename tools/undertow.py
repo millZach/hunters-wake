@@ -104,8 +104,10 @@ class Session:
     def observe(self):
         return self.request("observe")["state"]
 
-    def reset(self, seed=1, *, swapped=False, tactics=None, levels=None, spares=None, delay_ticks=0):
+    def reset(self, seed=1, *, swapped=False, tactics=None, levels=None, spares=None, delay_ticks=0, roster=None):
         settings = {"seed": seed, "swapped": swapped}
+        if roster is not None:
+            settings["roster"] = list(roster)
         if delay_ticks:
             settings["delay_ticks"] = delay_ticks
         if tactics is not None:

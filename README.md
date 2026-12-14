@@ -33,10 +33,11 @@ Use x64 Windows with a Vulkan 1.3 driver, Python 3.10+ and Visual Studio 2022 wi
 ```powershell
 .\uw.cmd play
 .\uw.cmd play --role mantle --difficulty veteran --seed 27
-.\uw.cmd play --duel
+.\uw.cmd play --role rook --opponent sail
+.\uw.cmd play --duel --role sail --opponent kestrel
 ```
 
-Practice starts as Kestrel against a standard opponent. Change your role, choose `relaxed`, `standard` or `veteran` and use a seed to repeat the same opening.
+Practice starts as Kestrel against Mantle. Choose a cyborg (`kestrel` or `rook`) and an alien (`mantle` or `sail`). Either can start first. At Tide Station both cyborgs share one set of abilities, and both aliens share another. Each rematch swaps the players between the selected hunters. Change your role, choose `relaxed`, `standard` or `veteran` and use a seed to repeat the same opening.
 
 `--duel` starts one dedicated server and two side-by-side clients on the same PC. Click the left window for keyboard and mouse. The right player uses the first connected controller, even while the left window has focus. Closing either window ends the session. Add `--bot` to watch both seats play.
 
@@ -148,13 +149,14 @@ The game uses GameNetworkingSockets for local transport and Jolt for ray queries
 | --- | --- |
 | ![Raised barriers and rain on the concrete apron](docs/low-tide.png) | ![The causeway and vaulted shell entrance across the inlet](docs/causeway.png) |
 
-| Kestrel | Mantle |
+| Cyborgs · Kestrel and Rook | Aliens · Mantle and Sail |
 | --- | --- |
 | ![Kestrel at the causeway gate](docs/kestrel.png) | ![Mantle in the shell arcade](docs/mantle.png) |
+| ![Rook in the olive rain cape](docs/rook.png) | ![Sail at the entrance to the arcade](docs/sail.png) |
 
-All screenshots above come from the game. The two portraits use the posed `gate` and `hall` cameras with shallow focus. Use `gate-sharp` and `hall-sharp` to inspect the same poses with the full scene in focus. Play and recorded matches keep the normal sharp view.
+All screenshots above come from the game. The upper portraits use the posed `gate` and `hall` cameras with shallow focus. Rook and Sail use `gate-sharp` and `hall-sharp` with the full scene in focus. Play and recorded matches keep the normal sharp view.
 
-The [Blender sources](content/blender) generate [the level](content/tide-station.glb), [both rigged hunters](content/hunters.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`. For faster character iteration, `./uw.cmd build --offline --hunters` exports the hunters, bakes the fine hair coverage into `content/scans/kestrel.groom` and saves `out/art/Hunters.blend`. Use `./uw.cmd build --offline --station` to rebuild the island, station, equipment and static contact shadows. That saves the scenery as `out/art/Station.blend`. Inspect it at both tide levels with `./uw.cmd gallery low quay tunnel pier strand stairs bay --output out/shore`.
+The [Blender sources](content/blender) generate [the level](content/tide-station.glb), [Kestrel and Mantle](content/hunters.glb), [Rook and Sail](content/original-hunters.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`. For faster character iteration, `./uw.cmd build --offline --hunters` exports the hunters, bakes the fine hair coverage into `content/scans/kestrel.groom` and saves `out/art/Hunters.blend` and `out/art/Rook and Sail.blend`. Use `./uw.cmd build --offline --station` to rebuild the island, station, equipment and static contact shadows. That saves the scenery as `out/art/Station.blend`. Inspect it at both tide levels with `./uw.cmd gallery low quay tunnel pier strand stairs bay --output out/shore`.
 
 
 Source and license notes cover the [surface maps and sky](content/scans/SOURCES.txt), [character geometry, skin and coast meshes](content/blender/parts/SOURCES.txt) and [field recordings, footsteps and headphone measurements](content/audio/CREDITS.txt). Keep the credits and the [Apache 2.0 license](content/audio/APACHE-2.0.txt) with distributed builds.
