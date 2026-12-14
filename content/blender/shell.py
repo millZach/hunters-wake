@@ -264,72 +264,131 @@ def soles(s):
             strand((31,'67524a' if k>0 else '4c3f3c'),stride,[.0024,.0087,.0094,.0007])
 
 
+def lace(rows,pores):
+    """Continuous film around a field of rounded openings between the rays."""
+    n=len(rows[0]);m=len(rows)
+    points=[blender(p)for row in rows for p in row]
+    coords=[(i,j) for j in range(m)for i in range(n)]
+    missing=set();faces=[]
+
+    def surface_at(x,y):
+        i,j=int(x),int(y)
+        u=x-i;v=y-j
+        a=rows[j][i].lerp(rows[j][i+1],u)
+        b=rows[j+1][i].lerp(rows[j+1][i+1],u)
+        return a.lerp(b,v)
+
+    for x,y,rx,ry,phase in pores:
+        w,h=2*rx,2*ry
+        missing.update((i,j)for j in range(y,y+h)for i in range(x,x+w))
+        # Join a rectangular patch of the existing web to a distorted
+        # ellipse. Preserve the same continuous UVs on both sides of a pore.
+        outline=[(x+i,y)for i in range(w)]+[(x+w,y+j)for j in range(h)]
+        outline+=[(x+w-i,y+h)for i in range(w)]+[(x,y+h-j)for j in range(h)]
+        outer=[j*n+i for i,j in outline]
+        ring=[];rim=[]
+        stretch=.598+.113*cos(phase)
+        for i,j in outline:
+            a=math.atan2((j-y-ry)/ry,(i-x-rx)/rx)
+            r=stretch+.087*sin(3*a+phase)+.044*cos(5*a-2*phase)
+            u=x+rx*(1.+r*cos(a))
+            v=y+ry*(1.+.966*r*sin(a))
+            p=surface_at(u,v)
+            coords.append((u,v));ring.append(len(points));points.append(blender(p))
+            rim.append(p)
+        for i in range(len(ring)):
+            faces.append((outer[i-1],outer[i],ring[i],ring[i-1]))
+        if rx+ry>=3:
+            strand((30,'a46243'),rim+[rim[0]],.00041,4)
+
+    for j in range(m-1):
+        for i in range(n-1):
+            if (i,j) in missing:continue
+            k=j*n+i
+            faces.append((k,k+1,k+1+n,k+n))
+    # Interior samples of the openings no longer belong to the skin.
+    used=sorted({i for face in faces for i in face})
+    remap={i:j for j,i in enumerate(used)}
+    coords=[coords[i]for i in used]
+    faces=[tuple(remap[i]for i in face)for face in faces]
+    ob=mesh('ALI_cape_30_Lamella',[points[i]for i in used],faces,GILL,[True]*len(faces))
+    uv=ob.data.uv_layers.new(name='Rays')
+    for poly in ob.data.polygons:
+        for l in poly.loop_indices:
+            i,j=coords[ob.data.loops[l].vertex_index]
+            uv.data[l].uv=(.04+.94*i/(n-1),1.-j/(m-1))
+
+
 def fan(s):
-    # Radial cartilage rays carry a thin pleated membrane. Let the trailing
-    # edge recede between rays, with scallops and tears interrupting the rim.
-    m,n=46,141
-    rows=[];fs=[];tears=set()
-    rand=Random(618130+s)
-    # Splits run back along the cartilage. Tear differently on each
-    # side and keep an unbroken seam under the crown.
+    # The cartilage rays emerge from the brow and fan out over the
+    # shoulder. Each has its own length and supports a curved free edge.
+    step=14
+    m,n=48,14*step+1
+    rows=[];rand=Random(618130+s)
     wear=Random(182+s)
-    splits=set()
-    for k in (1,3,4,7,8,10,12):
-        center=10*k+wear.randrange(4,8)
-        depth=wear.randrange(2,7)
-        taper=wear.uniform(.81,1.83)
-        for d in range(depth):
-            half=taper*(1.-d/depth)**1.45
-            off=center+round(.84*sin(d*1.26+k))
-            for i in range(off-2,off+3):
-                if abs(i-off)<half and i%10 not in (0,1,2):splits.add((i,m-1-d))
-    tears.update(splits)
-    for _ in range(105):
-        i=rand.randrange(2,n-1);j=rand.randrange(m-9,m)
-        tears.add((i,j))
-        if rand.random()>.91:tears.add((i,j-1))
+    pores=[];occupied=set()
+    for bay in range(14):
+        # Clusters of perforations follow the soft portions of the margin.
+        # Leave a strip of intact film at the seam and around each rib.
+        for j in range(23):
+            rx,ry=wear.choice(((2,2),(3,2),(2,1)))if j<2 else (1,1)
+            x=bay*step+wear.randrange(1,step-2*rx)
+            y=m-2-ry*2-int(wear.random()**1.7*8)
+            cells={(u,v)for u in range(x,x+2*rx)for v in range(y,y+2*ry)}
+            if cells&occupied:continue
+            pores.append((x,y,rx,ry,wear.uniform(0,tau)))
+            occupied.update((u,v)for u in range(x-1,x+2*rx+1)for v in range(y-1,y+2*ry+1))
+    lengths=[.010*sin(2.14*j+.82*s)+.0058*cos(j*3.1-.6*s)for j in range(15)]
+    tension=[wear.uniform(.014,.037)for j in range(15)]
     for j in range(m):
         u=j/(m-1);row=[]
         for i in range(n):
             t=i/(n-1)
-            a=(i%10)/10
+            a=(i%step)/step
+            bay=i//step
+            # Adjacent rays diverge at different angles. A single common
+            # parameter keeps the structure and vessel paths continuous.
+            t+=.0081*sin(t*22+.71*s)*sin(t*pi)
             arch=sin(pi*t)**.91
             # Each ray starts on the orbital keel. The outer rays bridge
             # the shoulder with a single slope, ending in independent tips.
             start=surface(3.42+7.18*t,.951*s)+V((-.0031*s,-.004,.0018))
-            endX=.092+.264*arch+.017*sin(t*8.)+.014*t
-            endY=1.294+.159*arch+.067*t+.021*sin(t*13+.8*s)
-            endZ=-.331+.597*t+.022*sin(t*9+.51)
-            fraction=sin(pi*a)**1.42
-            endY+=(.025+.013*sin(24*t+2*s))*fraction-.009*sin(64*t+s)-.006*cos(107*t)
-            endY+=.0025*sin(251*t+3*s)+.0021*cos(146*t-2*s)
-            endZ+=.0081*fraction*cos(pi*t)
-            endX-=(.0084+.0024*cos(11*t))*fraction
+            endX=.096+.272*arch+.014*sin(t*8.)+.014*t
+            endY=1.328+.134*arch+.079*t+.011*sin(t*13+.8*s)
+            endZ=-.317+.584*t+.019*sin(t*9+.51)
+            # A curved film between two rays. Tips finish in a small rounded
+            # thickening, with just a few exposed ends extending past it.
+            fraction=(sqrt(.021+4*a*(1-a))-.145)*1.155
+            taut=tension[bay]*fraction*u**3
+            endY+=taut+lengths[bay]*(1-a)+lengths[min(14,bay+1)]*a
+            endY+=.0014*sin(251*t+3*s)+.0018*cos(146*t-2*s)
+            endZ+=.41*taut*cos(pi*t)
+            endX-=(.26+.13*cos(11*t))*taut
             phase=cos(tau*a+.12*sin(6*u+14*t))
             billow=sin(pi*u)
             flow=cos(2.1*pi*t+1.2*s)
             x=abs(start.x)+(endX-abs(start.x))*u
-            x+=(.005+.0059*phase+.018*flow)*billow
+            x+=(.002+.0046*phase+.015*flow)*billow
             x+=.0037*sin(46*t+u*9)*u
-            y=start.y*(1-u)+endY*u+.0076*phase*billow
+            y=start.y*(1-u)+endY*u+.0038*phase*billow
             y+=.009*sin(5*u+4*t)*billow
-            z=start.z*(1-u)+endZ*u+.0056*sin(tau*a)*billow
+            z=start.z*(1-u)+endZ*u+.0022*sin(tau*a)*billow
             z+=(-.013*cos(t*pi)+.0103*flow)*billow
             p=V((s*x,y,z))
             # Turn the first cartilage ribs out of the brow, over the ear
             # and down into the free web. Here the direction of growth is
             # nearly tangential to the shell rather than perpendicular.
-            if u<.64:
-                crest=min(1.,max(0.,(u-.012)/.628))
+            if u<.846:
+                crest=min(1.,max(0.,(u+.031)/.877))
                 crest=crest*crest*(3.-2.*crest)
                 root_t=3.76+t*6.77+.061*sin(17*t)
-                meridian=s*(.793+.093*t+.032*cos(t*12))
+                meridian=s*(.792+.081*t+.035*cos(t*12)+.031*sin(t*19+.56*s)-.057*phase)
                 sut=surface(root_t,meridian)
                 along=surface(root_t+.013,meridian)-surface(root_t-.013,meridian)
                 across=surface(root_t,meridian+.011)-surface(root_t,meridian-.011)
                 r=along.cross(across).normalized()
                 if r.dot(sut-V((0,1.637,-.132)))<0:r=-r
-                bud=sut-r*.0046
+                bud=sut-r*(.0046-.0021*phase)
                 # The front rays turn around the outside of the lens. The
                 # leading one emerges from below the jaw, behind the rim.
                 cheek=V((s*(.071+.028*sin(t*9.)),1.58+.54*t,-.247+.184*t))
@@ -337,29 +396,18 @@ def fan(s):
                 throat=throat*throat*(3.-2.*throat)
                 bud=bud.lerp(cheek,throat)
                 r=r.lerp(V((.77*s,.26,-.412)),throat).normalized()
-                arch_height=(.011+.017*sin(t*pi)**.58+.004*sin(t*21+.7*s))*sin(pi*min(1.,u/.651))
-                between=(.0051+.0018*phase)*sin(min(1.,u/.163)*pi*.5)
-                curl=(.006+.025*arch)*sin(pi*min(1.,u/.618))
-                bend=V((s*(.106+.22*arch)*u,arch_height-(.082+.084*arch)*u,
+                arch_height=(.007+.006*sin(t*pi)**.58+.003*sin(t*21+.7*s))*sin(pi*min(1.,u/.779))
+                between=(.0051+.0038*phase)*sin(min(1.,u/.132)*pi*.5)
+                curl=(.006+.023*arch)*sin(pi*min(1.,u/.805))
+                bend=V((s*(.081+.136*arch)*u,arch_height-(.138+.054*arch)*u,
                         (.021-.117*t)*u-curl*.42))
                 p=(bud+bend+r*between).lerp(p,crest)
             row.append(p)
-            if i and j and (i,j) not in tears:
-                k=(j-1)*n+i
-                fs.append((k-1,k,k+n,k+n-1))
         rows.append(row)
-    for i,j in sorted(tears-splits):
-        recess([rows[j-1][i-1],rows[j-1][i],rows[j][i],rows[j][i-1]],rand,True)
-    points=[blender(p)for row in rows for p in row]
-    ob=mesh('ALI_cape_30_Lamella',points,fs,GILL,[True]*len(fs))
-    uv=ob.data.uv_layers.new(name='Rays')
-    for poly in ob.data.polygons:
-        for l in poly.loop_indices:
-            k=ob.data.loops[l].vertex_index
-            uv.data[l].uv=(.04+.94*(k%n)/(n-1),1.-(k//n)/(m-1))
-    for i in range(0,n,10):
+    lace(rows,pores)
+    for i in range(0,n,step):
         path=[row[i]+V((s*.00138,0,0)) for row in rows]
-        r=.00186 if i in (0,140) else rand.uniform(.00087,.00217)
+        r=.00176 if i in (0,n-1) else rand.uniform(.00089,.00196)
         # A tapered cartilage ridge continues into the forehead. Its width
         # peaks at the arch then dwindles almost to the width of a vessel.
         strength=(1.-.46*i/(n-1))*(1.+.11*sin(i*1.79))
@@ -368,33 +416,43 @@ def fan(s):
         strand((30,'806548') if i%3 else (30,'594533'),path,width,8)
         border=[p+V((s*.54,.74,-.39))*width[k]*.79 for k,p in enumerate(path[:20])]
         strand((30,'8e7453'),border,[.00012+.00062*sin(pi*j/19)**.71 for j in range(20)],5)
+        if step*3<=i<=step*12:
+            # Ridged bony sockets root the rays in the same nacre as the
+            # skull. Blend a growth fold on the crown into the soft ridge.
+            t=i/(n-1)
+            t+=.0081*sin(t*22+.71*s)*sin(t*pi)
+            root_t=3.76+t*6.77+.061*sin(17*t)
+            u=.792+.081*t+.035*cos(t*12)+.031*sin(t*19+.56*s)-.057
+            socket=[]
+            for k in range(14):
+                v=k/13
+                a=root_t-(1-v)*(.114+.239*t)
+                b=u-(1-v)*(.109+.047*sin(t*29))
+                p=surface(a,b*s)
+                p+=V((.68*s,.69,.22*cos(12*t)))*(.0019*v-.0012)
+                socket.append(p)
+            socket+=path[1:8]
+            radii=[.00012+.00234*sin(pi*j/(len(socket)-1))**1.38 for j in range(len(socket))]
+            strand((29,'ad9677'),socket,radii,7)
         for k in (1,3):
             if i+k>=n:break
-            line=[row[i+k]for row in rows[3:-3]]
+            line=[row[i+k]for row in rows[3:-13]]
             strand((30,'3e4b40'),line,.00045,4)
-        if i+10<n:
+        if i+step<n:
             # Branching fine vessels follow the folds through the gilded
             # edge. They are part of the same moving membrane.
-            for j in range(13,m-6,4):
+            for j in range(13,m-13,4):
                 span=rand.randrange(3,9)
-                b=min(m-j-1,span)
-                track=[rows[j+q][i+min(9,int(q*1.18))]+V((s*.00021,0,0)) for q in range(b+1)]
+                b=min(m-j-13,span)
+                track=[rows[j+q][i+min(step-1,int(q*1.18))]+V((s*.00021,0,0)) for q in range(b+1)]
                 strand((30,'94664e'),track,[.00036-.00031*q/b for q in range(b+1)],3)
-        tip=path[-1]+(path[-1]-path[-2]).normalized()*rand.uniform(.002,.016)
+        tip=path[-1]+(path[-1]-path[-2]).normalized()*rand.uniform(.0006,.0064)
         strand((30,'784429'),path[-8:]+[tip],[.00092,.00126,.00143,.00162,.0016,.00147,.00131,.00097,.00016],6)
         if rand.random()<.74:
             bead((56,'84412a'),tip,rand.uniform(.00142,.00285),rand.uniform(.004,.0094))
-    for i in range(n-1):
-        if (i+1,m-1) not in tears:
-            strand((30,'995636'),[rows[-1][i],rows[-1][i+1]],.00071,5)
-    # Return a fine lip down the two sides of each split, leaving the
-    # background visible through the gap even when the fins turn edge-on.
-    for i,j in sorted(splits):
-        for a,b in ((i-1,i-1),(i,i+1)):
-            if (b,j) not in tears:
-                strand((30,'a8633c'),[rows[j-1][a],rows[j][a]],.00054,4)
-        if (i,j-1) not in tears:
-            strand((30,'8f4d31'),rows[j-1][i-1:i+1],.00044,4)
+    # A fine continuous lip catches light even at grazing incidence.
+    lip=[.00059+.00032*cos(pi*i/step)**4+.00016*sin(.86*i+s) for i in range(n)]
+    strand((30,'985531'),rows[-1],lip,6)
     # Close the gap between the casque and the front of the gill slit.
     keys=[(.086,1.624,-.257),(.112,1.618,-.23),(.118,1.563,-.205),
           (.104,1.502,-.173),(.103,1.427,-.216),(.084,1.328,-.251)]
