@@ -33,6 +33,7 @@ def trunk():
     wrap(trunk_site,CHEST,84,94)
     # The two lateral tendon beds converge in a single, ridged gular pouch.
     # Feather it into the sternum, instead of terminating with a cut edge.
+    set_group("ALI_gular")
     rows=[]
     guides=[(1.321,.006,-.203),(1.366,.036,-.211),(1.411,.062,-.214),
             (1.476,.079,-.218),(1.523,.091,-.234),(1.557,.095,-.265),
@@ -51,7 +52,31 @@ def trunk():
             depth=z+(.066+.071*t)*a**1.81+f*(ridge+pleat*(1-a)**2+notch)
             row.append(V((u*w,y+.038*a**1.67*f,depth)))
         rows.append(row)
-    grid((31,'774535'),rows)
+    grid((31,'704233'),rows,True)
+    # Roll the throat wall into the neck on each side. A cut edge here
+    # showed daylight behind the pouch as soon as the head turned.
+    for side in (-1,1):
+        seam=[]
+        for k,row in enumerate(rows):
+            rim=row[0 if side<0 else -1]
+            t=k/80
+            seat=trunk_site(side*(.39+.82*t),min(1.662,rim.y))
+            seat.x*=.67
+            seat.z+=.051
+            fold=[]
+            for i in range(15):
+                u=i/14
+                p=rim.lerp(seat,u)
+                shape=sin(pi*u)*sin(pi*t)**.51
+                p.x+=side*shape*(.016+.0037*sin(11*u+8*t))
+                p.z+=shape*(-.009+.0031*sin(26*u+2*t)+.0017*cos(47*u-7*t))
+                p.y-=.019*shape
+                fold.append(p)
+            seam.append(fold)
+        grid((31,'533531'),seam,side>0)
+        for i in (2,6,10):
+            strand((31,'744535'),[r[i]for r in seam],
+                   [.00009+.0024*sin(k*pi/80)**.84 for k in range(81)],7)
     for j in (-1,1):
         for i in range(4):
             k=32+j*(6+6*i)
@@ -61,6 +86,7 @@ def trunk():
         k=16+4*j
         path=[rows[min(80,k+int(.044*n*n))][32+n]for n in range(-13,14)]
         strand((31,'633a2e'),path,[.00022+.00081*sin(i*pi/26)for i in range(27)],5)
+    set_group('ALI_body')
 
 
 def lamellae(s):

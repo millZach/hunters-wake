@@ -101,10 +101,10 @@ def skin():
     sculpt=Skin()
     # The carpal arch flares towards the knuckles. Connect the knuckle bases
     # with a narrow, soft web and let it taper between the separate digits.
-    sculpt.ball((405,657,-65),(40,71,49))
-    sculpt.ball((408,613,-72),(34,57,69),11)
-    sculpt.ball((387,609,-112),(32,47,37),9)
-    sculpt.ball((431,609,-35),(25,44,31),11)
+    sculpt.ball((405,657,-65),(34,69,44))
+    sculpt.ball((408,613,-72),(31,55,64),11)
+    sculpt.ball((387,609,-112),(28,45,34),9)
+    sculpt.ball((431,609,-35),(23,42,29),11)
     paths=list(fingers())
     for j,knots in enumerate(paths):
         curve=[path_sample(knots,k/3) for k in range(3*(len(knots)-1)+1)]
@@ -118,9 +118,9 @@ def skin():
         # An extensor from the wrist over the broad, asymmetrical knuckle.
         if j!=4:
             x,y,z,r=knots[1]
-            a=(438+.95*j,681,-91+j*18)
+            a=(434+.86*j,683,-91+j*18)
             b=(x+r*.82,y+14,z+2)
-            sculpt.add(a,b,5.7,6.8,6)
+            sculpt.add(a,b,4.76,6.44,7)
             sculpt.ball((x+r*.58,y,z),(12,21,16),6)
     points,faces=sculpt.trace()
     edges=np.stack((faces,np.roll(faces,-1,axis=1)),axis=-1).reshape(-1,2)

@@ -50,20 +50,31 @@ def recess(corners,rand,membrane=False):
 def shell_leaf(site,side,seed,large):
     # Grow each shell layer radially. A few eroded cells near the lip open
     # into the dark surface below. Rim the openings with fresh nacre.
-    n,m=(83,30) if large else (49,24)
+    n,m=(97,34) if large else (49,24)
     rand=Random(16337+seed*70+side)
     scars=[]
     for k in range(38 if large else 6):
         i=rand.uniform(2,n-2)
         scars.append((i,rand.uniform(m-5.78,m-1.03),rand.uniform(.48,1.73),rand.uniform(.46,1.92)))
-    rows=[];fs=[];rim=[];uv=[]
-    holes=set()
+    rows=[];uv=[];pores=[]
+    holes=set();openings=set()
+    if large:
+        # Holes of different ages. Each spans a patch of the lip instead
+        # of following the spacing of the surface grid.
+        for j in range(31):
+            rx,ry=rand.choice(((1,2),(1,2),(2,3),(1,3))) if j<8 else (1,1)
+            x=rand.randrange(1,n-1-2*rx)
+            y=m-2-ry*2-int(rand.random()**1.97*6)
+            cells={(i,k) for i in range(x+1,x+2*rx+1) for k in range(y+1,y+2*ry+1)}
+            if cells & openings:continue
+            pores.append((x,y,rx,ry,rand.uniform(0,tau)))
+            openings.update(cells)
     for j in range(m):
         u=j/(m-1);row=[]
         for i in range(n):
             v=i/(n-1)*2-1
             wave=cos(12.7*v+.58*sin(12*v)+seed)+.56*sin(29*v-seed*2)+.43*cos(57*v+seed)
-            lip=.061*wave+.018*sin(52*v+seed)+.016*sin(76*v+2*seed)+rand.uniform(-.018,.018)
+            lip=.048*wave+.022*sin(43*v+seed)+.023*sin(66*v+2*seed)+rand.uniform(-.012,.012)
             # Growth follows each plate from its own root, including
             # the ripples in its outer edge. Preserve that coordinate for
             # the finer mineral bands in the renderer.
@@ -72,38 +83,21 @@ def shell_leaf(site,side,seed,large):
             uv.append((.52+.465*v,.12+.84*band))
             p=site(v,u+lip*u**7,stria+.0012*wave*u)
             row.append(p)
-            if not i or not j:continue
+            if not i or not j or (i,j) in openings:continue
             if j>=m-7 and any(((i-a)/w)**2+((j-b)/h)**2<1 for a,b,w,h in scars):
                 holes.add((i,j))
-                continue
-            z=j*n+i
-            face=(z-n-1,z-n,z,z-1)
-            (rim if j==m-1 else fs).append(face)
         rows.append(row)
     # Relax the outer crest without blurring the fluted surface beneath it.
     for j in (m-2,m-1):
         edge=rows[j]
         rows[j]=[edge[0]]+[edge[i]*.56+.22*(edge[i-1]+edge[i+1]) for i in range(1,n-1)]+[edge[-1]]
-    def faceset(code,faces):
-        if not faces:return
-        # Keep the shared vertices only once per material island.
-        stream=[p for r in rows for p in r]
-        used=sorted({p for f in faces for p in f})
-        idx={p:j for j,p in enumerate(used)}
-        triangles=[tuple(idx[k] for k in f) for f in faces]
-        ob=mesh(f"{geometry.prefix}_29_Scutum",[blender(stream[p]) for p in used],
-                triangles,code,[True]*len(faces))
-        layer=ob.data.uv_layers.new(name="Growth")
-        for l in ob.data.loops:
-            u,v=uv[used[l.vertex_index]]
-            layer.data[l.index].uv=(u,1.-v)
-    faceset((29,['b6a897','afa08e','aa9988','beae9d'][seed%4]),fs)
-    faceset((29,'c4b3a1'),rim)
+    mineral=(29,['a19285','b1a392','a49689','b5ab9e'][seed%4])
+    lace(rows,pores,side if seed<12 else -side,mineral,uv,holes)
     # Hairline crystalline growth bands, worn away on alternating sectors.
     for j in (m-1,m-3,m-5):
         start=0
         for i in range(1,n+1):
-            if i==n or (j<m-1 and sin(i*.33+j+seed)>.52):
+            if i==n or (j<m-1 and (sin(i*.33+j+seed)>.52 or (i,j) in openings)):
                 if i-start>=2:
                     strand(EDGE if j==m-1 else OLD,rows[j][start:i],
                            .00104 if j==m-1 and large else .00059,5)
@@ -136,7 +130,7 @@ def shoulder(s,layer,skin):
     the free edge stands proud of the next row, even through a reach."""
     def site(v,u,worn):
         a=1.556+v*(1.86+.093*layer)+.103*sin(pi*u)
-        y=1.526-layer*.066-u*(.082+.003*layer-.016*v*v)
+        y=1.525-layer*.062-u*(.079+.008*layer-.016*v*v)
         y+=.009*sin(pi*u)-.032*abs(sin(a-pi*.5))**2+.004*sin(8*v+layer)
         y-=.012*sin(a)*(1.+.44*layer)*u**2
         skin_y=min(1.474,y)
@@ -145,7 +139,7 @@ def shoulder(s,layer,skin):
         p.y=y+worn
         d=max(0.,min(1.,(y-1.473)/.072))
         outward=V((s*sin(a),0,-cos(a)))
-        flare=.0011+.049*u**1.33+.004*(2-layer)+worn
+        flare=.0011+.044*u**1.37+.007*layer+.005*sin(a*3.17+layer*.89)*u+worn
         p+=outward*(flare+.017*d)
         p.x-=s*(.036*d+.031*max(0.,1.-u)**1.76)
         return p
@@ -264,12 +258,12 @@ def soles(s):
             strand((31,'67524a' if k>0 else '4c3f3c'),stride,[.0024,.0087,.0094,.0007])
 
 
-def lace(rows,pores,s):
-    """Continuous film around a field of rounded openings between the rays."""
+def lace(rows,pores,s,material=GILL,growth=None,pits=()):
+    """Preserve the continuous ribs and growth lines around a worn opening."""
     n=len(rows[0]);m=len(rows)
     points=[blender(p)for row in rows for p in row]
     coords=[(i,j) for j in range(m)for i in range(n)]
-    missing=set();faces=[]
+    missing={(i-1,j-1) for i,j in pits};faces=[]
 
     def surface_at(x,y):
         i,j=int(x),int(y)
@@ -287,7 +281,7 @@ def lace(rows,pores,s):
         outline+=[(x+w-i,y+h)for i in range(w)]+[(x,y+h-j)for j in range(h)]
         outer=[j*n+i for i,j in outline]
         ring=[];rim=[]
-        stretch=.598+.113*cos(phase)
+        stretch=(.651 if growth else .523)+.131*cos(phase)
         for i,j in outline:
             a=math.atan2((j-y-ry)/ry,(i-x-rx)/rx)
             r=stretch+.087*sin(3*a+phase)+.044*cos(5*a-2*phase)
@@ -298,8 +292,8 @@ def lace(rows,pores,s):
             rim.append(p)
         for i in range(len(ring)):
             faces.append((outer[i-1],outer[i],ring[i],ring[i-1]))
-        if rx+ry>=3:
-            strand((30,'a46243'),rim+[rim[0]],.00041,4)
+        if growth or rx+ry>=3:
+            strand(EDGE if growth else (30,'a46243'),rim+[rim[0]],.00057 if growth else .00036,5)
 
     for j in range(m-1):
         for i in range(n-1):
@@ -311,12 +305,21 @@ def lace(rows,pores,s):
     remap={i:j for j,i in enumerate(used)}
     coords=[coords[i]for i in used]
     faces=[tuple(remap[i]for i in (reversed(face) if s<0 else face))for face in faces]
-    ob=mesh('ALI_cape_30_Lamella',[points[i]for i in used],faces,GILL,[True]*len(faces))
-    uv=ob.data.uv_layers.new(name='Rays')
-    for poly in ob.data.polygons:
-        for l in poly.loop_indices:
-            i,j=coords[ob.data.loops[l].vertex_index]
-            uv.data[l].uv=(.04+.94*i/(n-1),1.-j/(m-1))
+    label=f'{geometry.prefix}_29_Scutum' if growth else 'ALI_cape_30_Lamella'
+    ob=mesh(label,[points[i]for i in used],faces,material,[True]*len(faces))
+    uv=ob.data.uv_layers.new(name='Growth' if growth else 'Rays')
+    def mapping(x,y):
+        if not growth:return (.04+.94*x/(n-1),1.-y/(m-1))
+        i,j=min(n-2,int(x)),min(m-2,int(y))
+        u,v=x-i,y-j
+        first=j*n+i
+        a,b=growth[first:first+2];c,d=growth[first+n:first+n+2]
+        def at(k):
+            return ((1-u)*a[k]+u*b[k])*(1-v)+((1-u)*c[k]+u*d[k])*v
+        return (at(0),1.-at(1))
+    mapped=[mapping(*p) for p in coords]
+    for loop in ob.data.loops:
+        uv.data[loop.index].uv=mapped[loop.vertex_index]
 
 
 def fan(s):
@@ -330,16 +333,16 @@ def fan(s):
     for bay in range(14):
         # Clusters of perforations follow the soft portions of the margin.
         # Leave a strip of intact film at the seam and around each rib.
-        for j in range(23):
-            rx,ry=wear.choice(((2,2),(3,2),(2,1)))if j<2 else (1,1)
+        for j in range(32):
+            rx,ry=wear.choice(((2,2),(2,2),(2,1)))if j<1 else (1,1)
             x=bay*step+wear.randrange(1,step-2*rx)
-            y=m-2-ry*2-int(wear.random()**1.7*8)
+            y=m-2-ry*2-int(wear.random()**2.1*6)
             cells={(u,v)for u in range(x,x+2*rx)for v in range(y,y+2*ry)}
             if cells&occupied:continue
             pores.append((x,y,rx,ry,wear.uniform(0,tau)))
             occupied.update((u,v)for u in range(x-1,x+2*rx+1)for v in range(y-1,y+2*ry+1))
-    lengths=[.013*sin(2.14*j+.82*s)+.0082*cos(j*3.1-.6*s)for j in range(15)]
-    tension=[wear.uniform(.013,.041)for j in range(15)]
+    lengths=[.012*sin(2.14*j+.82*s)+.0093*cos(j*3.1-.6*s)for j in range(15)]
+    tension=[wear.uniform(.009,.026)for j in range(15)]
     for j in range(m):
         u=j/(m-1);row=[]
         for i in range(n):
@@ -356,10 +359,10 @@ def fan(s):
             # The leading edge drapes toward the breastbone. Broader rays
             # lift over the shoulder and curl behind it at the rear.
             front=(1.-t)**4
-            endX=.091+.253*arch+.010*sin(t*8.)+.021*t
+            endX=.103+.263*arch+.016*sin(t*8.)+.023*t
             endX+=.013*sin(9.7*t+1.8*s)+.006*sin(19*t-1.116*s)
-            endY=1.326+.136*arch+.062*t+.014*sin(t*12+.97*s)-.023*front
-            endZ=-.319+.589*t+.011*sin(t*8+.812*s)-.012*front
+            endY=1.323+.144*arch+.084*t+.012*sin(t*12+.97*s)-.031*front
+            endZ=-.321+.61*t+.014*sin(t*8+.812*s)-.012*front
             # A curved film between two rays. Tips finish in a small rounded
             # thickening, with just a few exposed ends extending past it.
             fraction=(sqrt(.021+4*a*(1-a))-.145)*1.155
@@ -372,7 +375,7 @@ def fan(s):
             billow=sin(pi*u)
             flow=cos(2.1*pi*t+1.2*s)
             x=abs(start.x)+(endX-abs(start.x))*u
-            x+=(-.027*arch+.0061*phase+.0091*flow-.014*front)*billow
+            x+=(-.012*arch+.0041*phase+.016*flow-.012*front)*billow
             x+=.0037*sin(46*t+u*9)*u
             y=start.y*(1-u)+endY*u+.0038*phase*billow
             y+=(.0091*sin(5*u+4*t)-.004*arch)*billow
@@ -406,18 +409,18 @@ def fan(s):
                 throat=throat*throat*(3.-2.*throat)
                 bud=bud.lerp(cheek,throat)
                 r=r.lerp(V((.77*s,.26,-.412)),throat).normalized()
-                arch_height=(.007+.006*sin(t*pi)**.58+.003*sin(t*21+.7*s))*sin(pi*min(1.,u/.779))
+                arch_height=(.014+.018*sin(t*pi)**.58+.0036*sin(t*21+.7*s))*sin(pi*min(1.,u/.779))
                 between=(.0051+.0038*phase)*sin(min(1.,u/.132)*pi*.5)
                 curl=(.006+.023*arch)*sin(pi*min(1.,u/.805))
-                bend=V((s*(.091+.083*arch)*u,arch_height-(.138+.054*arch)*u,
-                        (.038-.153*t)*u-curl*.65))
+                bend=V((s*(.091+.129*arch)*u,arch_height-(.12+.059*arch)*u,
+                        (.029-.141*t)*u-curl*.674))
                 p=(bud+bend+r*between).lerp(p,crest)
             row.append(p)
         rows.append(row)
     lace(rows,pores,s)
     for i in range(0,n,step):
         path=[row[i]+V((s*.00138,0,0)) for row in rows]
-        r=.00176 if i in (0,n-1) else rand.uniform(.00089,.00196)
+        r=.00176 if i in (0,n-1) else rand.uniform(.00079,.00172)
         # A tapered cartilage ridge continues into the forehead. Its width
         # peaks at the arch then dwindles almost to the width of a vessel.
         strength=(1.-.46*i/(n-1))*(1.+.11*sin(i*1.79))

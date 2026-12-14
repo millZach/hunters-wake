@@ -56,7 +56,7 @@ flush()
 # Tailor Kestrel's jacket, limbs and webbing to the narrow shoulder profile.
 # Joint pivots follow the same lateral adjustment in rig.skeleton.
 for ob in bpy.context.scene.objects:
-    if ob.type=='MESH' and ob.name.startswith(('ALI_head','ALI_cape')):
+    if ob.type=='MESH' and ob.name.startswith(('ALI_head','ALI_cape','ALI_gular')):
         # Lift the crown and taper the transition to the anchored gill tips.
         # Both surfaces share this rest-space profile before the skin binds.
         for v in ob.data.vertices:

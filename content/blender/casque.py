@@ -21,10 +21,10 @@ def path_sample(keys,t):
 # Midline height, forward position, half width, lateral height/depth offsets.
 # The flare over each orbit is one continuous surface with the nose keel.
 crown=[(1.518,-.342,.002,.003,.003),(1.563,-.356,.027,.02,.019),
-       (1.604,-.357,.046,.041,.041),(1.646,-.347,.079,.028,.059),
-       (1.697,-.317,.118,-.048,.091),(1.754,-.255,.136,-.091,.097),
-       (1.806,-.177,.132,-.118,.082),(1.824,-.094,.119,-.12,.065),
-       (1.814,-.021,.098,-.112,.06),(1.775,.062,.075,-.081,.038),
+       (1.604,-.357,.046,.041,.041),(1.646,-.344,.076,.026,.057),
+       (1.697,-.316,.121,-.046,.091),(1.752,-.263,.139,-.09,.106),
+       (1.801,-.188,.139,-.107,.087),(1.823,-.096,.128,-.115,.067),
+       (1.815,-.017,.105,-.109,.064),(1.775,.062,.075,-.081,.038),
        (1.703,.105,.049,-.059,.016),(1.617,.125,.019,-.026,.006)]
 
 def surface(t,s):
@@ -37,7 +37,7 @@ def surface(t,s):
     # its lower edge grows into the frontal ridge.
     shelf=math.exp(-((t-3.97-.51*u)/.62)**2-((u-.69)/.33)**2)
     groove=math.exp(-((t-4.11-.56*u)/.62)**2-((u-.466)/.112)**2)
-    d=(undulate+crest+.0147*shelf-.00336*groove)*rise
+    d=(undulate+crest+.0108*shelf-.0021*groove)*rise
     # Shallow growth folds in the shell itself. Individual filaments
     # along this close-fitting curve would flicker at playing distance.
     root=math.exp(-((t-4.54)/.562)**2-((u-.691)/.197)**2)
@@ -59,25 +59,25 @@ def grid(mat,rows,flip=False):
 def socket(s):
     # A single, continuous orbit. A lenticular cap closes the elliptical
     # aperture, joining both lids along their complete circumference.
-    o=V((s*.071,1.622,-.299))
-    out=V((s*.609,.04,-.794)).normalized()
+    o=V((s*.0707,1.622,-.302))
+    out=V((s*.584,.059,-.812)).normalized()
     right=V((s*.792,.392,.621)).normalized()
     right=(right-out*right.dot(out)).normalized()
     up=right.cross(out)*s
     def orbital(a,r,depth):
         x,y=cos(a),sin(a)
-        h=.0168 if y>0 else .0176
-        return o+right*(.0267*r*x)+up*(h*r*y*(1-.287*x*x-.107*x)+.0067*x*r)+out*(depth-.0023*x*x*r*r)
+        h=.0196 if y>0 else .0202
+        return o+right*(.0287*r*x)+up*(h*r*y*(1-.186*x*x-.093*x)+.0042*x*r)+out*(depth-.0023*x*x*r*r)
     # Close the cornea with a single pole and continuous rings. No UV
     # or normal seam crosses the glint. Both eyes use the same nasal
     # corner as the origin of the protective membrane's sweep.
-    lens=[orbital(0.,0.,.01164)];disc=[(.5,.5)];faces=[]
+    lens=[orbital(0.,0.,.01305)];disc=[(.5,.5)];faces=[]
     for j in range(1,23):
         r=j/22
         for k in range(60):
             a=k*tau/60
             i=len(lens);n=i+1 if k<59 else i-59
-            lens.append(orbital(a,r,.002+.00964*(1-r*r)))
+            lens.append(orbital(a,r,.002+.01105*(1-r*r)))
             disc.append((.5+.5*r*cos(a),.5+.5*r*sin(a)))
             f=(0,n,i) if j==1 else (i-60,n-60,n,i)
             faces.append(tuple(reversed(f)) if s<0 else f)
@@ -94,7 +94,7 @@ def socket(s):
             q=V((s*(.069+.063*x-.013*max(0,y)),1.609+.044*y+.034*x,
                  -.286+.062*x+.032*x*x-.017*y))
             p=p.lerp(q,u**1.38)
-            p+=out*((.0036+.0083*slack)*sin(u*pi)+.00042*sin(26*a-u*10)*min(1.,u*20))
+            p+=out*((.00312+.0072*slack)*sin(u*pi)+.00042*sin(26*a-u*10)*min(1.,u*20))
             row.append(p)
         rows.append(row)
     grid((31,'292426'),rows[:4],s<0)
@@ -126,9 +126,9 @@ def socket(s):
 
 def mandible(s):
     """The jaw, lower cheek and return to the neck form a closed arch."""
-    upper=[(.0,1.519,-.341),(.022,1.566,-.346),(.046,1.594,-.32),
-           (.081,1.616,-.277),(.113,1.644,-.224),(.114,1.632,-.118)]
-    edge=[(.0,1.514,-.339),(.03,1.524,-.331),(.058,1.549,-.307),
+    upper=[(.0,1.519,-.341),(.022,1.564,-.346),(.046,1.584,-.317),
+           (.081,1.606,-.275),(.113,1.639,-.224),(.114,1.632,-.118)]
+    edge=[(.0,1.514,-.339),(.03,1.527,-.333),(.058,1.548,-.308),
           (.086,1.569,-.278),(.12,1.593,-.201),(.105,1.548,-.128)]
     inner=[(.0,1.514,-.337),(.0,1.509,-.304),(.0,1.504,-.281),
            (.0,1.503,-.244),(.0,1.499,-.207),(.0,1.509,-.143)]
@@ -149,8 +149,8 @@ def mandible(s):
                 p.z-=.0063*sin(pi*u)*w
             else:
                 bead=sin(pi*v)**.7
-                g=(.0098*sin(pi*v)+.00073*sin(5*pi*v+.71*sin(t*2))+
-                   .00054*sin(t*11+v*29)-.00228*math.exp(-((v-.605)*14.)**2))
+                g=(.0075*sin(pi*v)+.00073*sin(5*pi*v+.71*sin(t*2))+
+                   .00054*sin(t*11+v*29)-.0018*math.exp(-((v-.552)*16.)**2))
                 p.x+=g*w
                 p.z-=(g*.79+.0034)*w*bead
             p.x*=s
@@ -176,8 +176,8 @@ def crown_shell():
     for i in range(100):
         t=i/9
         f=max(0.,min(1.,(i-10)/11))
-        center=.188+.022*sin(f*pi*.814)+.218*f
-        span=.009+.149*sin(pi*f)**.568*(.468+.779*f)
+        center=.142+.027*sin(f*pi*.814)+.188*f
+        span=.005+.113*sin(pi*f)**.632*(.54+.65*f)
         def lateral(j):
             a=abs(j)
             low=center-span

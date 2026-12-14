@@ -44,7 +44,19 @@ def weights(tag,p,alien):
     x,y,z=p.x,p.z,-p.y
     left=x>0
     if tag=='head':
-        return transition(y,1.546 if alien else 1.526,.038,4,3)
+        # The tip of the casque lies below the jaw hinge. Both the
+        # mandible and the eye rims belong to the same rigid shell.
+        if alien:
+            height=transition(y,1.546,.038,4,3)[0][1]
+            shell=transition(-z,.154,.052,4,3)[0][1]
+            head=1-(1-height)*(1-shell)
+            return [(4,head),(3,1-head)]
+        return transition(y,1.526,.038,4,3)
+    if tag=='gular':
+        # Blend the mobile throat behind the jaw into the sternum.
+        neck=transition(y,1.455,.096,3,2)[0][1]
+        head=transition(y,1.532,.085,4,3)[0][1]
+        return [(4,head),(3,neck*(1-head)),(2,(1-neck)*(1-head))]
     if tag=='cape':
         # The long anterior rays turn with the face. Those over the
         # clavicle anchor closer to the torso to avoid folding into the arm.
