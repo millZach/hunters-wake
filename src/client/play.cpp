@@ -245,8 +245,8 @@ void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
     v.localStride=std::fmod(v.localStride+strideRate(std::hypot(predicted.velocity.x,predicted.velocity.z))*delta,6.2831853f);
     v.localLow=std::clamp((eyeStanding-eyeHeight)/(eyeStanding-eyeLow),0.f,1.f);
     v.remoteLow=std::lerp(v.remoteLow,float(other.crouched),approach(17.f,delta));
-    v.localAim=std::lerp(v.localAim,float(predicted.aiming),approach(15.f,delta));
-    v.remoteAim=std::lerp(v.remoteAim,float(other.aiming),approach(15.f,delta));
+    v.localAim=sensorLift(v.localAim,predicted.aiming,delta);
+    v.remoteAim=sensorLift(v.remoteAim,other.aiming,delta);
     blend=std::lerp(blend,(state.phase==Phase::Hunt||state.phase==Phase::Result)?1.f:0.f,approach(3.4f,delta));
     v.hunt=blend; v.seconds=time;
     feedback=std::max(0.f,feedback-delta*3.38f);v.feedback=feedback;

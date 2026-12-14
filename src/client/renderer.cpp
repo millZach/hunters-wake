@@ -1,5 +1,6 @@
 #include "device.hpp"
 #include "motion.hpp"
+#include "tracks.hpp"
 #include "gear.hpp"
 #include "telemetry.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -31,7 +32,8 @@ float fingerFlex(const PoseFrame& v,int i) {
     const float speed=std::hypot(p.velocity.x,p.velocity.z);
     const float run=glm::smoothstep(1.38f,6.42f,speed);
     const float relax=.203f+.042f*std::sin(v.seconds*(alien?1.84f:2.17f));
-    const float intent=std::max({alien?0.f:(i==v.seat?v.localAim:v.remoteAim),
+    const float check=motion::sample(motion::reform,escapeWindow*dt-v.hands[i].protectedFor).a;
+    const float intent=std::max({.73f*check,(alien?.61f:1.f)*v.tracing,alien?0.f:(i==v.seat?v.localAim:v.remoteAim),
         glm::smoothstep(.04f,.69f,v.contactReach),
         p.vault?1.f:0.f,glm::smoothstep(0.f,.31f,
             std::max({v.hands[i].collect,v.hands[i].place,v.hands[i].drop}))});

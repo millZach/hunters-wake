@@ -66,6 +66,20 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
     // Inverse heading transforms world velocity into body-local travel.
     const vec3 along=vec3(std::cos(p.yaw)*p.velocity.x+std::sin(p.yaw)*p.velocity.z,0,
                            -std::sin(p.yaw)*p.velocity.x+std::cos(p.yaw)*p.velocity.z)/std::max(.05f,speed);
+    gait.active=p.active;
+    const float weight=std::min(1.f,speed/1.23f);
+    gait.drive={std::min(1.f,speed/6.6f),moving,along.x*weight,-along.z*weight,
+                gait.ready?1.f:0.f,!p.grounded&&p.active&&!p.vault?1.f:0.f};
+    // A visible reach makes Kestrel brace. If the rival disappears the
+    // arms still have to come back down from the last visible posture.
+    const auto& other=v.match.players[1-index];
+    if(!alien && other.active && !p.escape) {
+        const auto gap=xyz(bodyOrigin(other))-xyz(bodyOrigin(p));
+        if(length(gap)<=reachStart+.24f) {
+            const float facing=gap.x*std::sin(p.yaw)-gap.z*std::cos(p.yaw);
+            gait.guard=glm::smoothstep(.09f,.58f,facing)*v.contactReach;
+        }
+    }
     // Keep a separate lane for each sole. Shorten lateral ground contact
     // instead of clamping a planted foot while the body keeps travelling.
     const float lateral=std::abs(along.x);
@@ -179,6 +193,12 @@ void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& 
         const auto& p=v.match.players[i];
         auto& previous=v.gait[i];
         auto next=planStride(v,i,rigs[int(p.role)],world);
+        if(previous.active && next.active) {
+            // Preserve upper body momentum on an abrupt stop, turn or
+            // first vault tick, without delaying the player's view.
+            next.drive.easeFrom(previous.drive,1-std::exp(-13.2f*delta));
+            next.guard=std::max(next.guard,previous.guard-4.65f*delta);
+        }
         // Redirecting a stride can select another tread during a single
         // tick. Limit the correction before inverse kinematics so the leg
         // lengths remain exact. Preserve the analytical stance on level runs.

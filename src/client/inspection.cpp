@@ -371,8 +371,8 @@ std::vector<View> replayViews(const World& w,const Options& opt,const std::array
         v.localStride=advance(v.localStride,me);
         v.localLow=std::lerp(v.localLow,float(me.crouched),1-std::exp(-19.f*dt));
         v.remoteLow=std::lerp(v.remoteLow,float(other.crouched),1-std::exp(-17.f*dt));
-        v.localAim=std::lerp(v.localAim,float(me.aiming),1-std::exp(-15.f*dt));
-        v.remoteAim=std::lerp(v.remoteAim,float(other.aiming),1-std::exp(-15.f*dt));
+        v.localAim=sensorLift(v.localAim,me.aiming,dt);
+        v.remoteAim=sensorLift(v.remoteAim,other.aiming,dt);
         v.match=m;
         if(v.captions) {
             v.yaw=me.yaw;
@@ -413,6 +413,9 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
         p.yaw=angle(p.yaw,q.yaw);p.pitch=std::lerp(p.pitch,q.pitch,t);
         p.focus=std::lerp(p.focus,q.focus,t);
         auto& gait=v.gait[i];
+        gait.drive=b.gait[i].drive;
+        gait.drive.easeFrom(a.gait[i].drive,t);
+        gait.guard=std::lerp(a.gait[i].guard,b.gait[i].guard,t);
         if(gait.ready&&b.gait[i].ready) {
             gait.low=std::lerp(gait.low,b.gait[i].low,t);
             gait.load=std::lerp(gait.load,b.gait[i].load,t);
@@ -427,7 +430,8 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
             }
         }
         v.recall[i].age=std::lerp(a.recall[i].age,b.recall[i].age,t);
-        for(auto member:{&PoseFrame::Handling::collect,&PoseFrame::Handling::place,&PoseFrame::Handling::drop}) {
+        for(auto member:{&PoseFrame::Handling::collect,&PoseFrame::Handling::place,&PoseFrame::Handling::drop,
+                         &PoseFrame::Handling::protectedFor,&PoseFrame::Handling::veilFor}) {
             const float f=a.hands[i].*member,g=b.hands[i].*member;
             if(f>=g)v.hands[i].*member=std::lerp(f,g,t);
         }
@@ -441,6 +445,7 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
     v.match.water=std::lerp(a.match.water,b.match.water,t);
     v.contactReach=std::lerp(a.contactReach,b.contactReach,t);
     v.focusLight=std::lerp(a.focusLight,b.focusLight,t);
+    v.tracing=std::lerp(a.tracing,b.tracing,t);
     v.finishAge=std::lerp(a.finishAge,b.finishAge,t);
     v.remoteAim=std::lerp(a.remoteAim,b.remoteAim,t);
     v.localAim=std::lerp(a.localAim,b.localAim,t);

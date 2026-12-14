@@ -557,6 +557,53 @@ void checkEquipment(const Scene& scene,Role role) {
     }
 }
 
+// Verify real wrist positions from both seats. A confirmed trace is
+// separate from holding the sensor button, and a pulse cancels it.
+void checkFeedback(const Scene& scene,const World& world,Role role) {
+    for(int seat:{0,1}) {
+        View v{};
+        v.seat=seat;
+        v.match.phase=Phase::Hunt;
+        const int k=role==Role::Alien?1-seat:seat;
+        auto& me=v.match.players[seat];
+        me.grounded=me.active=true;
+        me.role=role;
+        me.feet={1.8f,3.6f,-2};
+        v.match.players[1-seat].role=role==Role::Alien?Role::Cyborg:Role::Alien;
+        const auto& bind=scene.bind[int(role)];
+        auto previous=vec3{};
+        for(int tick=0;tick<=117;++tick) {
+            Match next=v.match;
+            ++next.tick;
+            auto& self=next.players[seat];
+            self.velocity=tick<5?Vec3{4.19f,0,.19f}:Vec3{};
+            self.yaw=tick<11?2.31f:2.25f;
+            next.players[k].focus=tick>=22&&tick<48?.49f:0.f;
+            if(tick>=48)next.players[1-k].pulse=veilCycle-(tick-48);
+            if(tick>=72) {self.recalled=true;self.escape=escapeWindow-(tick-72);}
+            updateGestures(v,next,dt,world);
+            v.match=next;
+            v.seconds=next.tick*dt;
+            v.localStride=5.12f;
+            v.localAim=sensorLift(v.localAim,seat==k&&tick>=13&&tick<=48,dt);
+            advanceStride(v,scene.bind,world,dt);
+            Matrices pose{};
+            animate(pose,scene.bind,v,world);
+            const auto wrist=[&](int j){return vec3(pose[jointCount+j]*glm::vec4(xyz(bind[j]),1));};
+            const auto left=wrist(8);
+            if(tick==5&&distance(left,previous)>.138f)throw std::runtime_error("Arm snapped on stop");
+            if(tick==21&&v.tracing!=0)throw std::runtime_error("Button hold revealed an unconfirmed trace");
+            if(tick==44&&(left.y<1.24f||left.z>-.34f||left.x>-.155f))
+                throw std::runtime_error("Tracking gesture missing or obscuring the centre");
+            if(tick==48&&v.focusLight!=0)throw std::runtime_error("Trace illuminated a veiled rival");
+            if(tick==66&&v.tracing!=0)throw std::runtime_error("Trace failed to clear");
+            if(tick==91&&(wrist(12).y<1.26f||wrist(12).x<.127f))
+                throw std::runtime_error("Missing return gesture");
+            previous=left;
+        }
+    }
+}
+
 void checkRecall(const World& w,const Scene& scene,Role role) {
     View v{};
     v.match.phase=Phase::Hunt;
@@ -600,6 +647,7 @@ int main(int argc,char** argv) try {
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
         checkVault(scene,w,role);
         checkRecall(w,scene,role);
+        checkFeedback(scene,w,role);
         checkTransfer(w,scene,role);
         checkEquipment(scene,role);
         checkSideStep(w,scene,role);

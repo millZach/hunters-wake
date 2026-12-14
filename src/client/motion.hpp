@@ -14,6 +14,11 @@ inline float bodyShift(const Hunter& p,float low) {
     const float planted=glm::smoothstep(.0f,.288f,t)*(1-glm::smoothstep(.60f,.952f,t));
     return (.158f+.16f*low)*(1.f-planted);
 }
+// Animate the sensor reach on a bounded ramp. The simulation still acts
+// on the first valid input, independently of the fingertip position.
+inline float sensorLift(float previous,bool aiming,float delta) {
+    return glm::clamp(previous+(aiming?4.15f:-4.83f)*delta,0.f,1.f);
+}
 inline float strideMetres(float speed) {
     return glm::mix(1.38f,2.91f,glm::smoothstep(1.25f,6.65f,speed));
 }

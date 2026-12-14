@@ -88,8 +88,15 @@ inline constexpr Key vault[]={
     {0,0,0,0},{.074f,.69f,.27f,.031f},{.14f,1,.38f,.055f},
     {.361f,1,.679f,.32f},{.549f,1,.955f,.95f},{.642f,.83f,1,1},
     {.78f,.0f,.68f,.741f},{.919f,0,.31f,.27f},{1,0,0,0}};
+// The reappearing hunter checks the right wrist, turns it over, then
+// sweeps the hand away. A shorter check precedes the end of protection.
+inline constexpr Key reform[]={
+    {0,0,0,0},{.099f,.392f,.287f,.25f},{.224f,.965f,.875f,.09f},
+    {.31f,1,1,0},{.491f,.97f,.619f,.37f},{.656f,.74f,.191f,.866f},
+    {.93f,0,0,1},{3.32f,0,0,0},{3.56f,.938f,.651f,.31f},
+    {3.713f,.965f,.362f,.475f},{4,0,0,1}};
 // Mantle clears both arms to cast its veil, then draws the elbows back.
 inline constexpr Key veil[]={
-    {0,0,0,0},{.075f,.22f,-.21f,.08f},{.18f,1,.57f,.82f},
-    {.33f,.79f,.32f,1},{.56f,.36f,.07f,.63f},{1,0,0,0}};
+    {0,0,0,0},{.081f,.235f,-.17f,.08f},{.237f,1,.57f,.82f},
+    {.407f,.79f,.32f,1},{.644f,.36f,.07f,.63f},{1,0,0,0}};
 } // namespace undertow::motion

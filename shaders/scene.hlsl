@@ -1851,18 +1851,28 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         surf+=spill*glow*(.171+.067*cos(f.eyeTime.w*(f.beacon.w==4.?9.1:3.6)))*(.61+wet*.39);
     }
     surf=lerp(surf,c*(1.2+.13*emissive),saturate(emissive));
-    if(hunter && i.rest.x>.228 && i.rest.y<.974) {
-        float charge=item.animation.z>1.5?f.grip.w:(item.animation.z<0?f.control.z:f.control.w);
-        if(item.animation.y==1 && i.rest.y>.882 && i.rest.x>.293) {
+    bool local=item.animation.z<0;
+    float grace=item.animation.z>1.5?0.:(local?f.interaction.z:f.interaction.w);
+    if(hunter && abs(i.rest.x)>.228 && i.rest.y<.974) {
+        // The right wrist powers up at a transfer or recall. The left
+        // answers only an actual, confirmed trace, even with the HUD off.
+        bool right=i.rest.x>0;
+        float charge=item.animation.z>1.5?f.grip.w:(local?f.control.z:f.control.w);
+        float protection=smoothstep(.0,.091,grace);
+        float tracking=item.animation.z>1.5?0.:f.interaction.x;
+        charge=right?max(charge,protection):smoothstep(.02,.16,tracking);
+        if(item.animation.y==1 && i.rest.y>.882 && abs(i.rest.x)>.293) {
             // Use the existing wrist transducer, including the dark bezel.
             float2 uv=i.rest.yz-float2(.91,-.051);
             float2 lens=abs(uv)/float2(.0057,.016);
             float face=1.-smoothstep(.92,1.06,max(lens.x,lens.y));
             float bars=1.-smoothstep(.31,.51,abs(frac(uv.y*87.+.5)-.5));
             float3 lamp=float3(.047,.934,.813);
+            float lit=smoothstep(-.044,.044,(right?grace:tracking)-(.5+uv.y/.032));
+            if(!right || protection>.0)lamp*=.23+1.95*lit;
             surf=lerp(surf,lamp*(.42+.74*bars),face*charge);
             surf+=lamp*.136*exp(-.84*dot(lens,lens))*charge;
-        } else if(item.animation.y==2 && i.rest.x>.431 && charge>.0) {
+        } else if(item.animation.y==2 && abs(i.rest.x)>.431 && charge>.0) {
             // Irregular, narrow windows between the growth lines in the
             // outer forearm plate. They remain part of the moving shell.
             float2 local=i.rest.yz-float2(.783,-.039);
@@ -1871,15 +1881,19 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             float row=floor(.5+uv.x/.018);
             float y=uv.y-.0065*sin(row*3.47);
             float2 q=float2((uv.x-.018*row)/.0041,y/(.039-.004*min(3.,abs(row))));
-            float amount=saturate((3.-abs(row))*.89)*charge*smoothstep(.445,.472,i.rest.x);
+            float amount=saturate((3.-abs(row))*.89)*charge*smoothstep(.445,.472,abs(i.rest.x));
             float glow=exp(-dot(q,q));
             float halo=exp(-.073*dot(q,q));
             float3 gold=lerp(float3(.956,.302,.057),float3(1.17,.767,.231),glow);
+            if(!right) {
+                float wave=.28+.96*smoothstep(.0,.16,tracking-(row+2.)*.165);
+                gold=wave*float3(.184,.908,.984);
+                halo*=.17;
+            }
             surf=lerp(surf,gold,amount*saturate(1.57*glow));
             surf+=float3(.232,.082,.019)*halo*amount;
         }
     }
-    bool local=item.animation.z<0;
     if(hunter) {
         // A real light sweeps the visible material. Depth testing keeps it
         // off hidden opponents and the effect is absent on a lost track.
@@ -1921,7 +1935,6 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
                 surf+=float3(.96,.306,.107)*(-veil)*(.184*edge+.121*pits+.256*fan);
             }
         }
-        float grace=local?f.interaction.z:f.interaction.w;
         if(grace>0.) {
             float pulse=.5+.5*sin(grace*48.);
             float3 halo=item.animation.y==1?float3(.21,.83,.85):float3(1.,.61,.24);

@@ -108,7 +108,7 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
 // both sides of the blend and solve the elbow at the true segment lengths.
 enum class Palm { Free, Planted, Gear };
 void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float amount,
-              vec3 desired,vec3 direction,Palm mode=Palm::Free) {
+              vec3 desired,vec3 direction,Palm mode=Palm::Free,float roll=0) {
     const bool plant=mode!=Palm::Free;
     const bool gear=mode==Palm::Gear;
     if(amount<.0001f)return;
@@ -146,8 +146,8 @@ void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float a
         (side>0?vec3(.217f,.709f,-.095f):vec3(-.199f,.732f,-.096f));
     if(plant) {
         // Hold the palm against the surface while the elbow moves behind it.
-        const auto press=handBasis(direction,{0,1,0})*transpose(handBasis(finger-wrist,{side,0,0}));
-        const auto q=slerp(quat_cast(mat3(skin[i+2])),quat_cast(press),glm::smoothstep(.02f,gear?.936f:.693f,amount));
+        const auto press=handBasis(direction,{side*std::sin(roll),std::cos(roll),0})*transpose(handBasis(finger-wrist,{side,0,0}));
+        const auto q=slerp(quat_cast(mat3(skin[i+2])),quat_cast(press),glm::smoothstep(.02f,gear?.936f:.866f,amount));
         skin[i+2]=move(end)*mat4_cast(q)*move(-wrist);
         // Start from the palm and carry its roll back to the elbow.
         // This keeps the blended wrist from collapsing as the hand turns.
@@ -235,7 +235,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const bool alien=p.role==Role::Alien;
     const float time=v.seconds;
     const float stride=own?v.localStride:v.stride;
-    const auto gait=v.gait[index].ready?v.gait[index]:planStride(v,index,bind,world);
+    const auto gait=v.gait[index].active?v.gait[index]:planStride(v,index,bind,world);
     const bool tagged=(v.match.outcome==Outcome::Focus||v.match.outcome==Outcome::Contact)&&
                       v.match.winner==1-index;
     const auto stagger=motion::sample(motion::stagger,tagged?v.finishAge:0.f);
@@ -256,13 +256,11 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     }
     const float low=std::lerp(gait.low,alien?1.f:std::lerp(std::max(.604f,gait.low),.816f,kneel),collapse);
     const float aim=(own?v.localAim:v.remoteAim)*(1-stagger.b);
-    const float speed=p.vault?0.f:std::hypot(p.velocity.x,p.velocity.z);
-    const float run=std::clamp(speed/6.6f,0.f,1.f)*(1.f-.66f*low);
-    const float moving=std::clamp(speed/2.19f,0.f,1.f);
-    const float lateral=(p.velocity.x*std::cos(p.yaw)+p.velocity.z*std::sin(p.yaw))/std::max(speed,1.23f);
-    const float lead=(p.velocity.x*std::sin(p.yaw)-p.velocity.z*std::cos(p.yaw))/std::max(speed,1.23f);
+    const auto& drive=gait.drive;
+    const float run=drive.run*(1.f-.66f*low);
+    const float moving=drive.moving,lateral=drive.lateral,lead=drive.lead;
     const float strafe=std::abs(lateral);
-    const float jump=(!p.grounded&&p.active&&!p.vault)?1.f:0.f;
+    const float jump=drive.jump;
     const float climbTime=p.vault?1.f-float(p.vault)/vaultTicks:0.f;
     const auto brace=motion::sample(motion::vault,climbTime);
     const auto hold=p.vault?vaultHold(world,p):VaultHold{};
@@ -271,7 +269,9 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const auto root=xyz(bodyOrigin(p));
     const float advanced=p.vault?std::hypot(root.x-p.vaultFrom.x,root.z-p.vaultFrom.z):0.f;
     const float push=sidestepping(p)?std::sin(3.14159f*float(sidestepCycle-p.burst)/sidestepTicks):0.f;
-    const float surge=veiled(p)?1.f:0.f;
+    const float veilTime=veilCycle*dt-v.hands[index].veilFor;
+    const float surge=glm::smoothstep(0.f,.159f,veilTime)*
+                      (1-glm::smoothstep(veilDuration*dt-.15f,veilDuration*dt,veilTime));
     const float breathe=std::sin(time*(alien?2.01f:2.91f));
     const auto& gear=v.hands[index];
     const auto take=motion::sample(motion::pickup,1-gear.collect);
@@ -281,16 +281,15 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                                 std::max({take.b,place.b,deposit.b}),take.c+place.c+deposit.c};
     const auto follow=motion::sample(motion::finish,v.finishAge);
     const float flinch=tagged?follow.b:0.f;
-    const auto pulse=motion::sample(motion::veil,alien?(veilCycle-p.pulse)*dt:.0f);
-    const auto pursuit=motion::sample(motion::intercept,alien?v.contactReach:0.f);
+    const auto reform=motion::sample(motion::reform,escapeWindow*dt-gear.protectedFor);
+    const auto pulse=motion::sample(motion::veil,alien?veilTime:.0f);
+    const auto pursuit=motion::sample(motion::intercept,alien&&!p.escape?v.contactReach:0.f);
     const float tag=pursuit.a;
     // Flinch towards a visible reaching arm. A rear approach must not
     // silently warn the player. No camera or movement input is taken over.
     const auto gap=xyz(bodyOrigin(v.match.players[1-index]))-root;
     const float facing=gap.x*std::sin(p.yaw)-gap.z*std::cos(p.yaw);
-    const float guard=(alien || !v.match.players[1-index].active || glm::length(gap)>reachStart+.24f)?0.f:
-        glm::smoothstep(.09f,.58f,facing)*
-        std::max(v.contactReach,flinch*.93f);
+    const float guard=std::max(gait.guard,alien?0.f:glm::smoothstep(.09f,.58f,facing)*flinch*.93f);
     const auto protect=motion::sample(motion::protect,guard);
     const auto carry=motion::sample(motion::weight,glm::fract(stride/6.2831853f+.19f));
     const float sway=std::cos(stride)*moving;
@@ -298,7 +297,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     // Rest principally on one foot. The pelvis settles over it while the
     // free shoulder and the head balance the weight in opposite directions.
     const float quiet=(1-moving)*(1-low)*(1-aim)*(1-std::max({pursuit.b,protect.b,task.b,flinch}));
-    const float idle=quiet*(p.grounded&&!p.vault?1.f:0.f)*(1-stagger.a);
+    const float idle=quiet*drive.rest*(1-stagger.a);
     const float poise=idle*(alien?-.91f:1.f)*(.84f+.19f*std::sin(.93f*time+.72f));
     const float settle=std::sin(time*(alien?1.27f:1.68f)+.8f);
     const float tuck=gait.tuck;
@@ -403,17 +402,17 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         // Arms move past the hips in counterphase. At a sprint, anticipate
         // the opposite heel strike without copying the foot's abrupt landing.
         const float wave=side*std::cos(stride+1.016f)*moving;
-        const float drive=std::lerp(-phase,wave,.86f*run);
-        const float swing=(.221f+(alien?.57f:.632f)*run)*drive*lead;
+        const float momentum=std::lerp(-phase,wave,.86f*run);
+        const float swing=(.221f+(alien?.426f:.602f)*run)*momentum*lead;
         const float hang=idle*(-.059f+side*.043f+.018f*breathe+.021f*side*settle);
         const float reach=pulse.a*(s?.59f:.83f);
         const float operate=s?task.a:place.a;
         const float extend=std::max(tag*(side==v.contactSide?.23f:.33f),operate*(s?.45f:.20f));
         const float retreat=std::max(0.f,-lead);
         const float balance=(alien?.267f:.053f)*strafe+(alien?.098f:.048f)*retreat;
-        const float windup=side*lateral*(.143f+.072f*drive);
+        const float windup=side*lateral*(.143f+.072f*momentum);
         const float raised=balance+windup+(own&&!v.observer?.134f:.017f)*run+(alien?.229f:.654f+.096f*side)*low+.08f*jump+.41f*flinch;
-        const float elbow=(alien?.067f:-.055f)+(.16f+.11f*drive*lead)*moving+balance+
+        const float elbow=(alien?.067f:-.055f)+(.16f+.11f*momentum*lead)*moving+balance+
                           idle*(s?(alien?.318f:.266f):.116f)+(.023f*settle)*idle;
         // Mantle's knuckles pass beside the knee even on a shallow diagonal.
         const float room=alien?.178f*glm::smoothstep(.0f,.492f,strafe):.042f*strafe;
@@ -432,6 +431,26 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         skin[arm+3]=skin[arm+2]*spin(pivot(arm+3),{
             -.11f+.113f*run+.032f*breathe+.12f*extend,side*(.13f+.91f*extend+.183f*idle),side*.09f*run});
         if(!alien && aim>.0001f)scanPose(skin,bind,arm+1,side,glm::smoothstep(.0f,1.f,aim)*(1-task.a));
+        // The free hand turns towards a confirmed trace. Keep the other
+        // hand free for Kestrel's sensor, or a separate return gesture when
+        // the anchor has fired. A vault, transfer or contact takes priority
+        // through its existing blend with this pose.
+        const float display=s?reform.a:glm::smoothstep(.0f,1.f,v.tracing);
+        if(display>.001f) {
+            const float slope=std::clamp(p.pitch,-.63f,.42f);
+            const float twist=s?reform.b:v.focusLight;
+            const float travel=s?reform.c:.0f;
+            const bool ward=alien&&!s;
+            const float spread=(ward?.352f:(alien?.286f:.229f))+.047f*travel;
+            const float height=(ward?1.291f:(alien?1.354f:1.445f))-.574f*low+.391f*slope+.031f*twist;
+            const float ahead=(alien?.578f:.479f)+.081f*travel+.38f*shift;
+            const vec3 target{side*spread,height,-ahead};
+            const vec3 fingers=ward?vec3(.025f,.144f+.071f*slope,-.197f):
+                vec3(side*(.108f*travel-.099f),.023f+.122f*slope+.051f*twist,-.192f);
+            const float roll=ward?.784f+.396f*twist:(alien?.654f:.29f)*travel-.269f*twist;
+            const auto natural=point(skin[arm+2],pivot(arm+3));
+            taskPose(skin,bind,arm+1,side,alien,display,mix(natural,target,display),fingers,Palm::Gear,roll);
+        }
         if(p.vault) {
             // Lift out of the grip before the forearm returns to its stride.
             // The longer hand needs more clearance, especially on a high lip.
@@ -450,13 +469,13 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 const float out=glm::smoothstep(.041f,.325f,climbTime);
                 goal=mix(from,goal,vec3(take,up,out));
                 const float arc=4.f*take*(1-take);
-                goal.y+=(alien?.17f:.141f)*arc;
+                goal.y+=(alien?.191f:.162f)*arc;
                 goal.x+=side*(alien?.093f:.072f)*arc;
                 // Keep the advancing fingertips outside the landing face
                 // until the wrist crests the lip. Only the hand on the
                 // near side of a diagonal entry has to sweep out.
                 const float separation=dot(goal-vec3(0,0,advanced-shift-lip),hold.outward);
-                const float extent=alien?.319f:.199f;
+                const float extent=alien?.364f:.244f;
                 const float pullIn=glm::smoothstep(.0f,.118f,climbTime);
                 const float height=glm::smoothstep(1.04f,1.63f,p.vaultTo.y-p.vaultFrom.y);
                 const float clear=1.f-glm::smoothstep(.124f+.018f*height,.31f+.008f*height,climbTime);
@@ -466,12 +485,14 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 // so this correction cannot undo the palm clearance.
                 const auto shoulder=point(skin[arm],pivot(arm+1));
                 const vec3 across=side*vec3(hold.outward.z,0,-hold.outward.x);
-                const float space=(alien?.216f:.143f)*glm::smoothstep(.009f,.152f,climbTime);
+                const float space=(alien?.216f:.143f)*glm::smoothstep(.009f,alien?.098f:.152f,climbTime);
                 const float away=1-glm::smoothstep(.135f,.325f,climbTime);
                 goal+=across*(away*std::max(0.f,space-dot(across,goal-shoulder)));
             }
-            const float liftFingers=glm::smoothstep(0.f,.115f,climbTime)*(1.f-glm::smoothstep(.184f,.31f,climbTime));
-            const vec3 fingers{.014f*side,-.039f+.283f*liftFingers,-.183f+.121f*liftFingers};
+            const float liftFingers=glm::smoothstep(0.f,.115f,climbTime)*(1.f-glm::smoothstep(.12f,.307f,climbTime));
+            // Clear the corner with the wrist. Raising the fingertips
+            // vertically here forced two rapid changes of direction.
+            const vec3 fingers{.014f*side,-.039f+.051f*liftFingers,-.183f};
             taskPose(skin,bind,arm+1,side,alien,amount,goal,fingers,Palm::Planted);
         } else if(operate>.001f) {
             // A second input can arrive mid-reach. Keep each confirmed
@@ -591,7 +612,7 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     if(fresh) {
         v.hands={};v.contactReach=0;v.observed={};v.recall={};v.gait={};
         v.returning={};
-        v.focusLight=0;v.contactLatched=false;v.finishAge=2;
+        v.focusLight=v.tracing=0;v.contactLatched=false;v.finishAge=2;
     }
     const int remote=1-v.seat;
     const auto& last=v.match.players[remote];
@@ -613,6 +634,15 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         const auto& after=m.players[i];
         auto& hand=v.hands[i];
         auto decay=[&](float& clock){clock=std::max(0.f,clock-delta/.68f);};
+        // Advance at display rate between server updates. Correct small
+        // offsets gradually so a burst of packets cannot jerk the wrist.
+        auto follow=[delta](float current,int ticks) {
+            const float remaining=ticks*dt,estimate=std::max(0.f,current-delta);
+            return current==0 || !ticks || std::abs(estimate-remaining)>.145f?remaining:
+                std::lerp(estimate,remaining,1-std::exp(-5.f*delta));
+        };
+        hand.protectedFor=follow(hand.protectedFor,after.escape);
+        hand.veilFor=follow(hand.veilFor,after.pulse);
         decay(hand.collect);decay(hand.place);decay(hand.drop);
         const unsigned flags=unsigned(after.carrying)+2u*after.deployed+4u*after.recalled+8u*after.lureUsed;
         const unsigned events=flags&~v.observed[i];
@@ -666,6 +696,7 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     if(contact<.01f&&v.contactReach<.067f)v.contactLatched=false;
     const float track=m.outcome==Outcome::Focus?1-glm::smoothstep(.026f,.196f,v.finishAge):recalled==alien?1.f:
                       (won||a.escape||c.escape)?0.f:c.focus;
+    v.tracing=std::clamp(v.tracing+delta*(track>0&&!veiled(a)?3.57f:-3.84f),0.f,1.f);
     v.focusLight=veiled(a)?0.f:std::lerp(v.focusLight,track,1-std::exp(-delta*(track>0?36.f:13.f)));
 }
 
