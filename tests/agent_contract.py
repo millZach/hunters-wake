@@ -54,8 +54,11 @@ def check():
         bots = dict(p0={"bot": True}, p1={"bot": True})
         assert a.reset(**settings) == reference.reset(**settings)
         assert a.observe()["players"][0]["role"] == "alien"
-        held = a.step(2790, **bots)
-        assert held == reference.step(2790, **bots)
+        # Exercise the same early-hunt moment if preparation length changes.
+        early_hunt = a.request("describe")["capabilities"]["prepare_ticks"] + 90
+        held = a.step(early_hunt, until="result", **bots)
+        assert held == reference.step(early_hunt, until="result", **bots)
+        assert held["phase"] == "hunt" and held["round"] == 1
         for invalid in ({"seed": -1}, {"seed": 2**32}, {"tactics": ["rush", "typo"]},
                         {"levels": ["relaxed"]}, {"swapped": "yes"}, {"tick": -1},
                         {"delay_ticks": 25}, {"delay_ticks": -1}, {"delay_ticks": 1.5}):
@@ -102,7 +105,7 @@ def evidence():
     rounds = [row for row in rows if row["kind"] == "round"]
     assert [r["swapped"] for r in rounds] == [False, True]
     assert all(r["seed"] == 38 and len(r["positions"]) == len(r["tactics"]) == 2 for r in rounds)
-    for name in ("by_route", "by_tactic", "by_lane", "by_alien", "by_cyborg"):
+    for name in ("by_route", "by_tactic", "by_lane", "by_alien", "by_cyborg", "by_lure"):
         assert sum(row["rounds"] for row in rows if row.get("group") == name) == 2
     print("Evidence contract passed / tag causes, seat swaps, streamed totals")
 

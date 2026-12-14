@@ -15,7 +15,7 @@ void check(bool value, const char* what) {
 World fixture() {
     World w;
     w.spawns = {Spawn{{-3,0,16},0},Spawn{{5,0,-20},pi}};
-    w.pickups = {Vec3{-2,0,11},Vec3{4,0,-15},Vec3{7.5f,0,-2}};
+    w.pickups = {Vec3{-2,0,11},Vec3{4,0,-15},Vec3{7.5f,0,-2},Vec3{-9.65f,0,3.51f},Vec3{11.65f,0,-7.51f}};
     w.solids = {
         {{-15,-1,-24},{21,0,20}},
         {{-11,3.15f,-6},{15,3.6f,2}},
@@ -201,6 +201,10 @@ void gear(const World& w) {
     m.players[1].feet = {7.5f,0,w.divideZ-.5f};
     Input take{1,0,0,0,0,Interact};
     step(w,m,{take,take});
+    check(m.pickupOwner[2]==-1,"shared cell reachable through divider");
+    m.phase=Phase::Hunt;m.remaining=huntTicks;
+    m.players[1].escape=escapeWindow;
+    step(w,m,{take,take});
     check(m.pickupOwner[2] != -1 && m.players[0].carrying != m.players[1].carrying,
           "duplicate or missing shared pickup");
     m = live(w,Phase::Prepare);
@@ -239,6 +243,44 @@ void gear(const World& w) {
     check(m.phase == Phase::Hunt,"focus too early");
     focus(1,0);
     check(m.winner == 0 && m.score[0] == 1,"cyborg tag");
+}
+
+void signals() {
+    const auto w=fixture();
+    auto m=live(w);
+    auto& c=m.players[0];auto& a=m.players[1];
+    c.deployed=true;c.shelter={7.55f,0,3};c.feet=w.pickups[3];
+    const Input take{0,0,0,0,0,Interact};
+    const Input put{0,0,0,0,0,Shelter};
+    step(w,m,{take,Input{}});
+    check(hasLure(c)&&m.pickupOwner[3]==0,"second cell");
+    step(w,m,{put,Input{}});
+    check(c.lure==lureTicks&&c.deployed&&lureBeat(c)<0,"arming a lure consumed the shelter");
+    for(int i=0;i<lureDelay;++i)step(w,m,{});
+    check(lureBeat(c)==0,"lure not audible at first step");
+    c.feet=w.pickups[0];
+    for(int i=0;i<lureTicks;++i)step(w,m,{take,Input{}});
+    check(!c.lure && c.lureUsed && !c.carrying && m.pickupOwner[0]<0,"lure reused");
+    m=live(w);m.remaining=beaconTicks+1;
+    c.feet=w.beacon;
+    step(w,m,{});
+    check(beaconActive(m)&&!m.control[0],"early control");
+    step(w,m,{});
+    check(m.control[0]==1,"uncontested beacon");
+    a.feet=w.beacon;a.feet.x+=1.68f;
+    step(w,m,{});
+    check(m.control[0]==1 && !m.control[1],"contested beacon");
+    m.remaining=1;
+    step(w,m,{});
+    check(m.winner==0 && m.outcome==Outcome::Beacon,"beacon tiebreak");
+    m=live(w);m.remaining=1;c.recalled=true;
+    step(w,m,{});
+    check(m.winner==1 && m.outcome==Outcome::Recall,"tag lead at the bell");
+    m=live(w);m.remaining=1;m.control[0]=99;
+    c.feet=w.beacon;a.feet=w.beacon;a.feet.x+=.98f;
+    step(w,m,{});
+    check(m.winner==1&&m.outcome==Outcome::Contact,"last-tick tag lost to control");
+    std::cout<<"Field signals passed / lure, contest, timer and last tick priority\n";
 }
 
 void delayedSight() {
@@ -397,7 +439,8 @@ void botRound(const World& w, int bot, Vec3 opponent, Role role) {
 int main(int argc, char** argv) try {
     if(argc==2&&std::string_view(argv[1])=="--traversal"){traversal();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--sight"){delayedSight();return 0;}
-    traversal();delayedSight();
+    if(argc==2&&std::string_view(argv[1])=="--signals"){signals();gear(fixture());return 0;}
+    traversal();delayedSight();signals();
     const bool flag = argc > 1 && std::string_view(argv[1]) == "--map";
     if (flag && argc < 3) throw std::runtime_error("Missing --map path");
     const auto map = argc > 1 ? readWorld(argv[flag ? 2 : 1]) : fixture();

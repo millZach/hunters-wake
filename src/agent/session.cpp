@@ -109,6 +109,8 @@ Json snapshot(const World& w, const Match& m) {
             {"feet",vec(p.feet)},{"velocity",vec(p.velocity)},{"eye",vec(view)},
             {"yaw",p.yaw/radians},{"pitch",p.pitch/radians},{"grounded",p.grounded},{"crouched",p.crouched},
             {"carrying",p.carrying},{"shelter",p.deployed?vec(p.shelter):Json(nullptr)},
+            {"lure_ready",hasLure(p)},{"lure_ticks",p.lure},{"lure_spent",p.lureUsed},
+            {"lure_origin",p.lure?vec(p.lureOrigin):Json(nullptr)},{"on_beacon",onBeacon(w,p)},
             {"can_place",canBuild},{"placement",canBuild?vec(prospective):Json(nullptr)},
             {"splashing",p.splashing},{"focus",p.focus},{"focus_grace",p.grace},{"aiming",p.aiming},
             {"veil_ticks",std::max(0,int(p.pulse)-veilCycle+veilDuration)},
@@ -121,8 +123,9 @@ Json snapshot(const World& w, const Match& m) {
                 !p.escape && !m.players[1-i].escape},{"ready",p.ready},{"nearby",near},
             {"sees_other_eye",lineOfSight(w,m,view,target)}});
     }
-    for(int i=0;i<3;i++) pickups.push_back({{"id",i},{"feet",vec(w.pickups[i])},{"owner",int(m.pickupOwner[i])}});
+    for(unsigned i=0;i<supplyCount;i++) pickups.push_back({{"id",i},{"feet",vec(w.pickups[i])},{"owner",int(m.pickupOwner[i])}});
     Json result={{"tick",m.tick},{"round",m.round},{"remaining",m.remaining},{"phase",phase(m.phase)},
+        {"beacon_active",beaconActive(m)},{"control_ticks",m.control},{"outcome",outcomeName(m.outcome)},
         {"water",m.water},{"winner",int(m.winner)},{"score",m.score},{"players",players},{"pickups",pickups}};
     // Cosmetics must not invalidate a deterministic physics recording.
     std::uint64_t h=w.mapId;
@@ -137,13 +140,14 @@ Json level(const World& w) {
     Json boxes=Json::array();
     for(auto& b:w.solids) boxes.push_back({{"lo",vec(b.lo)},{"hi",vec(b.hi)},
          {"kind",b.shape==Shape::Solid?"box":b.shape==Shape::OpenRail?"open_rail":"ramp"},{"climb",b.climb}});
-    return {{"name","Tide Station"},{"divide_z",w.divideZ},{"colliders",boxes},
+    return {{"name","Tide Station"},{"divide_z",w.divideZ},{"beacon",vec(w.beacon)},{"colliders",boxes},
         {"spawns",Json::array({vec(w.spawns[0].feet),vec(w.spawns[1].feet)})},
         {"ramp_axes","+1 east, -1 west, +2 south, -2 north"}};
 }
 Json info(){
     return {{"commands",{"describe","map","reset","observe","step","expect","frames"}},
         {"ticks_per_second",tickRate},{"prepare_ticks",prepTicks},{"hunt_ticks",huntTicks},
+        {"flood_ticks",floodTicks},{"beacon_ticks",beaconTicks},{"beacon_radius_m",beaconRadius},
         {"coordinates","metres [x,y,z], +Y up, zero yaw faces -Z, positive yaw turns right, pitch up is positive"},
         {"inputs",{{"yaw","absolute degrees, -360 to 360"},{"pitch","absolute degrees, -89 to 89"},
             {"forward","-1 to 1"},{"strafe","-1 to 1, positive right"},{"buttons",actions()},
@@ -151,6 +155,9 @@ Json info(){
         {"role_rules",{{"cyborg","Hold focus on a visible opponent. Cover or a mantle pulse breaks the track."},
             {"alien","Contact wins. Focus starts a speed and evasion pulse that temporarily disables contact."},
             {"shelter","One recall to the shelter on first tag. Neither hunter can score during escape."},
+            {"lure","After building, take another cell. During the hunt use shelter on the ground to leave a footstep lure."},
+            {"lure_ticks",lureTicks},{"lure_delay",lureDelay},
+            {"beacon","The final 25 seconds score uncontested ticks on the upper beacon. At timeout compare ticks, then tags."},
             {"ready","With both shelters built, both players can ready to open early. Ready at result swaps roles."},
             {"vault","Jump while moving forward into low cargo. The landing must be clear."},
             {"vault_ticks",vaultTicks},{"sidestep_ticks",sidestepTicks},{"sidestep_cycle",sidestepCycle},
@@ -268,7 +275,7 @@ std::string Session::execute(std::string_view line) {
             if(old.phase==Phase::Hunt) {
                 for(int i=0;i<2;++i)
                     if(!old.players[i].recalled&&m.players[i].recalled)tagged=i;
-                if(m.phase==Phase::Result&&m.winner>=0)tagged=1-m.winner;
+                if(m.outcome==Outcome::Focus||m.outcome==Outcome::Contact)tagged=1-m.winner;
                 if(tagged>=0) {
                     const int attacker=1-tagged;
                     events.push_back({{"tick",m.tick},{"seat",attacker},{"action","tag"},{"target",tagged},
@@ -300,9 +307,18 @@ std::string Session::execute(std::string_view line) {
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","escaped"},
                                       {"target",1-i},{"reason",why}});
                 }
-                if(!old.players[i].carrying&&m.players[i].carrying)events.push_back({{"tick",m.tick},{"seat",i},{"action","pickup"}});
+                if(!old.players[i].carrying && m.players[i].carrying)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action",hasLure(m.players[i])?"lure_ready":"pickup"}});
+                if(!old.players[i].lureUsed&&m.players[i].lureUsed)
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","lure"},{"feet",vec(m.players[i].lureOrigin)}});
+                if(old.control[i]==0 && m.control[i])
+                    events.push_back({{"tick",m.tick},{"seat",i},{"action","control"}});
                 if(!old.players[i].deployed&&m.players[i].deployed)events.push_back({{"tick",m.tick},{"seat",i},{"action","shelter"}});
             }
+            if(beaconActive(m)&&!beaconActive(old))
+                events.push_back({{"tick",m.tick},{"action","beacon"}});
+            if(old.water<.75f && m.water>=.75f)
+                events.push_back({{"tick",m.tick},{"action","high_tide"}});
             // Actions precede their consequences. Clients can stop on the final result event.
             if(old.phase!=m.phase) {
                 Json event={{"tick",m.tick},{"phase",phase(m.phase)},{"round",m.round}};
@@ -310,7 +326,8 @@ std::string Session::execute(std::string_view line) {
                     event["winner"]=int(m.winner);
                     event["hunt_ticks"]=m.huntElapsed;
                     event["score"]=m.score;
-                    event["reason"]=m.winner<0?"timeout":m.players[m.winner].role==Role::Alien?"contact":"focus";
+                    event["reason"]=outcomeName(m.outcome);
+                    event["control_ticks"]=m.control;
                 }
                 events.push_back(event);
             }

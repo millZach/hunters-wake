@@ -243,14 +243,14 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             if(nearbyPickup(w,m,seat)>=0) {cmd.buttons=Interact;return done("collect");}
             float best=1e6f;
             Vec3 target{};
-            for(int i=0;i<3;++i) {
+            for(int i=0;i<int(w.pickups.size());++i) {
                 if(m.pickupOwner[i]!=-1 || !homeSide(w,seat,w.pickups[i].z,.01f)) continue;
                 const float d=flatDistance(p.feet,w.pickups[i]);
                 if(d<best) {best=d;target=w.pickups[i];}
             }
             if(best<1e6f){steer(w,m,seat,cmd,target);return done("salvage");}
         }
-        if(p.carrying) {
+        if(p.carrying && !hasLure(p)) {
             constexpr float buildX[]{-4.35f,6.12f,13.9f,-2.16f};
             const Vec3 build=yard(buildX[routeId],routeId==2?9.f:11.9f);
             if(!closeTo(p.feet,build,.50f)) steer(w,m,seat,cmd,build);
@@ -268,6 +268,22 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         if(p.deployed && m.players[1-seat].ready) {
             cmd.buttons=Ready;
             return done("ready");
+        }
+        // Decide whether to spend the remaining preparation time on a
+        // second cell or go straight to cover. Never cross the closed gate.
+        if(p.deployed && !hasLure(p) && !rushing && !rookie && m.remaining>tickRate*(9+int((key>>6)%3))) {
+            if(nearbyPickup(w,m,seat)>=0) {cmd.buttons=Interact;return done("pack lure");}
+            float best=1e6f;Vec3 cache{};
+            for(unsigned i=0;i<supplyCount;++i) {
+                const auto point=w.pickups[i];
+                if(m.pickupOwner[i]!=-1 || !homeSide(w,seat,point.z,.01f))continue;
+                const float gap=flatDistance(p.feet,point);
+                if(gap<best){best=gap;cache=point;}
+            }
+            if(best<25.f) {
+                steer(w,m,seat,cmd,cache);
+                return done("second cell");
+            }
         }
         // Scout inside the home half, then set up behind a chosen lane. Vary
         // routes by round and role so swapping seats is consequential.
@@ -313,9 +329,15 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         return done("escape");
     }
     const auto& other=m.players[1-seat];
-    const float bearing=angleDelta(yawTo(p.feet,other.feet)-p.yaw);
-    const float range=flatDistance(p.feet,other.feet);
-    const Vec3 chest=above(other.feet,height(other)*.70f);
+    const auto rival=bodyOrigin(other);
+    const float bearing=angleDelta(yawTo(p.feet,rival)-p.yaw);
+    const float range=flatDistance(p.feet,rival);
+    const Vec3 chest=above(rival,height(other)*.70f);
+    // The same binary warning a human hears. No access to the rival's
+    // precise progress, aim input or cooldown is needed to time a response.
+    if(!alien || other.focus<=0)warningSince=0;
+    else if(!warningSince)warningSince=m.tick;
+    const auto warned=warningSince?m.tick-warningSince:0;
     const bool open=lineOfSight(w,m,eyes(p),chest);
     const float sight=rookie?23.f:veteran?36.f:32.f;
     const bool sees=range<sight && (std::abs(bearing)<(rookie?.85f:1.02f) || range<1.35f) &&
@@ -332,7 +354,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         // Even the fastest practice rival must visually reacquire a lost track.
         if(seenTicks>=reaction) {
             if(m.tick>=nextScan || seenTicks==reaction || heard || !stimulus) {
-                lastSample=memory=other.feet;
+                lastSample=memory=rival;
                 nextScan=m.tick+(rookie?9:veteran?3:4)+(key>>8)%5;
             }
             stimulus=m.tick;
@@ -341,13 +363,35 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     } else {
         saw=false;
         seenTicks=0;
-        if(range<audible*(open?1.f:.51f)*(rookie?.71f:1.f) && m.tick>=nextScan) {
-            memory={2.f*std::round(other.feet.x*.5f),other.feet.y>2.75f?3.6f:0.f,
-                    2.f*std::round(other.feet.z*.5f)};
-            stimulus=m.tick;
-            heard=true;
-            nextScan=m.tick+23;
+        if(m.tick>=nextScan) {
+            auto point=rival;
+            float strength=audible*(open?1.f:.51f)-range;
+            if(lureBeat(other)>=0) {
+                const auto source=other.lureOrigin;
+                const float reach=source.y<m.water?18.f:13.f;
+                const float lureStrength=reach*(lineOfSight(w,m,eyes(p),above(source,.42f))?1.f:.51f)
+                    -flatDistance(p.feet,source);
+                if(lureStrength>strength){point=source;strength=lureStrength;}
+            }
+            if(strength>(rookie?2.1f:.0f)) {
+                memory={2.f*std::round(point.x*.5f),point.y>2.75f?3.6f:0.f,2.f*std::round(point.z*.5f)};
+                stimulus=m.tick;heard=true;nextScan=m.tick+23;
+            }
         }
+    }
+    if(!sees && p.grounded && hasLure(p) && !p.escape && !beaconActive(m)) {
+        const auto wait=(stalking?7:ambush?5:3)*tickRate+int(key%121);
+        if(elapsed>=unsigned(wait) && (!stimulus || m.tick-stimulus>41)) {
+            cmd.buttons=Shelter;
+            return done("lure");
+        }
+    }
+    if(beaconActive(m) && !sees && m.control[seat]<=m.control[1-seat]+m.remaining) {
+        if(onBeacon(w,p)) {
+            cmd.buttons=Crouch;
+            cmd.yaw=angleDelta(p.yaw+.019f*float(ticks));
+        } else steer(w,m,seat,cmd,w.beacon);
+        return done("beacon");
     }
     // Move into cover while a pulse is recovering. Let the other player
     // pass, then check a different angle instead of chasing a stale position.
@@ -362,7 +406,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         }
     }
     if(alien && !rookie && sees && seenTicks>=reaction && m.tick>=coverCheck && !rushing) {
-        const bool danger= range>11.9f && (other.focus>.10f || (p.pulse && !veiled(p)));
+        const bool danger= range>11.9f && (warned>8 || (p.pulse && !veiled(p)));
         if(danger) {
             coverCheck=m.tick+38;
             if(nearbyHide(w,m,seat,lastSample,refuge)) {
@@ -407,7 +451,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         // Pulse interrupts an incoming track. It prevents contact during the
         // burst, so reserve it for closing a gap or crossing exposed ground.
         if(!p.pulse && range>(rookie?7.1f:5.2f) &&
-           (other.focus>(rookie?.61f:veteran?.18f:.23f) || (range<(rushing?14.4f:12.72f) && range>8.f)))
+           (warned>(rookie?38u:veteran?12u:16u) || (range<(rushing?14.4f:12.72f) && range>8.f)))
             cmd.buttons|=Focus;
         if(flanking && range>6.8f && range<10.4f && veiled(p)) {
             const float direction=std::atan2(cmd.strafe,cmd.forward)+(key&256?.28f:-.28f);

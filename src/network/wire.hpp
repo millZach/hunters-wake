@@ -9,7 +9,7 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x06575455; // UTW, revision 6
+constexpr std::uint32_t protocol = 0x07575455; // UTW, revision 7
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
 constexpr std::array<std::uint16_t,4> pulse{Jump,Interact,Shelter,Ready};
@@ -20,7 +20,7 @@ struct Command {
     std::array<std::uint32_t,4> presses{};
 };
 // Three previous ticks allow a late packet to fill a short gap without
-// waiting for round-trip retransmission. Fits under the same 256-byte limit.
+// waiting for round-trip retransmission. Fits under the same message limit.
 struct CommandBatch {
     std::array<Command,4> data{};
     std::uint8_t count{};
@@ -38,7 +38,7 @@ inline bool newer(std::uint32_t a, std::uint32_t b) {
 
 // Fixed fields avoid transmitting compiler padding or C++ bool representations.
 struct Writer {
-    std::array<std::uint8_t,256> bytes{};
+    std::array<std::uint8_t,320> bytes{};
     std::size_t used{};
     template<class T> void scalar(T value) {
         static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>);
@@ -111,12 +111,16 @@ inline Writer encode(const Match& m, int seat) {
     w.scalar(m.phase); w.scalar(m.winner); w.scalar(m.water);
     for (auto id : m.pickupOwner) w.scalar(id);
     for (auto score : m.score) w.scalar(score);
+    w.scalar(m.outcome);
+    for(auto ticks:m.control)w.scalar(ticks);
     for (const auto& p : m.players) {
         w.vec(p.feet); w.vec(p.velocity); w.vec(p.shelter);
         w.scalar(p.yaw); w.scalar(p.pitch); w.scalar(p.focus);
         w.scalar(p.pulse); w.scalar(p.grace); w.scalar(p.jumpWindow); w.scalar(p.groundWindow);
         w.scalar(p.vault);w.scalar(p.burst);w.scalar<std::uint8_t>(p.sideHeld);
         if(p.vault){w.vec(p.vaultFrom);w.vec(p.vaultTo);}
+        w.scalar(p.lure);w.scalar<std::uint8_t>(p.lureUsed);
+        if(p.lure)w.vec(p.lureOrigin);
         w.scalar(p.ack); w.scalar(p.role); w.scalar(p.escape); w.scalar<std::uint8_t>(p.aiming);
         w.scalar<std::uint8_t>(int(p.active) | p.grounded<<1 | p.crouched<<2 | p.carrying<<3 |
                                p.deployed<<4 | p.splashing<<5 | p.ready<<6 | p.recalled<<7);
@@ -136,6 +140,10 @@ inline bool decode(Reader r, Snapshot& out) {
         if (id < -1 || id > 1) return false;
     }
     for (auto& score : m.score) score = r.scalar<std::uint16_t>();
+    m.outcome=r.scalar<Outcome>();
+    if(m.outcome>Outcome::Draw)return false;
+    for(auto& ticks:m.control)ticks=r.scalar<std::uint16_t>();
+    if(m.control[0]+m.control[1]>beaconTicks)return false;
     for (auto& p : m.players) {
         p.feet = r.vec(); p.velocity = r.vec(); p.shelter = r.vec();
         p.yaw = r.scalar<float>(); p.pitch = r.scalar<float>(); p.focus = r.scalar<float>();
@@ -148,6 +156,11 @@ inline bool decode(Reader r, Snapshot& out) {
         p.sideHeld=heldSide!=0;
         if(p.vault){p.vaultFrom=r.vec();p.vaultTo=r.vec();}
         else p.vaultFrom=p.vaultTo={};
+        p.lure=r.scalar<std::uint16_t>();
+        const auto spent=r.scalar<std::uint8_t>();
+        if(p.lure>lureTicks||spent>1||(!spent&&p.lure))return false;
+        p.lureUsed=spent!=0;
+        p.lureOrigin=p.lure?r.vec():Vec3{};
         p.ack = r.scalar<std::uint32_t>(); p.role = r.scalar<Role>();
         p.escape = r.scalar<std::uint8_t>();
         const auto aiming=r.scalar<std::uint8_t>();

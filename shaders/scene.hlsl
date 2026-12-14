@@ -404,10 +404,22 @@ float3 illuminate(Surface i, bool mirror) {
     } else if(i.kind==5 || i.kind==9) {
         c*=(.69+.61*flake.r)*(.74+.41*patch);
         rough=.75;
+    } else if(i.kind==46) {
+        float pulse=.5+.5*cos(f.eyeTime.w*(f.beacon.w==4.?9.1:3.6));
+        float3 signal=f.beacon.w==2.?float3(.23,1.,.96):f.beacon.w==3.?float3(1.,.41,.097):
+                      f.beacon.w==4.?float3(1.,.28,.095):float3(.95,.87,.63);
+        c=f.beacon.w>0.?signal*(1.25+.94*pulse):float3(.197,.234,.21);
+        emissive=f.beacon.w>0.?1.:.133;
+        rough=.28;
     } else if(i.kind==7||i.kind==8||i.kind==23){
         c=i.color;
         if(i.kind==8)c=lerp(c,float3(.33,.91,.86),f.state.x);
         emissive=i.kind==23?1.0+.18*sin(f.eyeTime.w*4):1.;
+        if(item.animation.y==3 && item.animation.w>=1.) {
+            c=float3(.21,1.,.79);
+            if(item.animation.w==2.)emissive=.045;
+            if(item.animation.w==3.)emissive=.66+.34*cos(f.eyeTime.w*20.944);
+        }
     } else if(i.kind==29) {
         float3 q=i.rest;
         float axis=length(float2(q.x*.76,q.z-.045));
@@ -745,7 +757,18 @@ float3 illuminate(Surface i, bool mirror) {
         float halo=exp(-.82*side*side-.77*tier*tier-.5*abs(p.x+38.51))*smoothstep(5.,8.,corridor);
         surf+=float3(.78,.361,.113)*(inner+.78*halo)*(.32+c);
     }
-    if(item.animation.y==3) surf+=float3(.044,.018,.002)*(.8+.2*sin(f.eyeTime.w*4));
+    if(item.animation.y==3) {
+        float3 spill=item.animation.w>=1.?float3(.001,.031,.026):float3(.044,.018,.002);
+        surf+=spill*(.8+.2*sin(f.eyeTime.w*4));
+    }
+    if(f.beacon.w>0. && p.y>3.51 && abs(p.x-f.beacon.x)<4 && abs(p.z-f.beacon.z)<4) {
+        float3 d=p-f.beacon.xyz;
+        float rim=abs(length(d.xz)-2.08);
+        float3 spill=f.beacon.w==2.?float3(.083,.88,.83):f.beacon.w==3.?float3(1.,.33,.07):
+                     f.beacon.w==4.?float3(1.,.15,.06):float3(.91,.81,.56);
+        float glow=exp(-7.*rim-4.*abs(d.y))+.94*exp(-2.94*length(d));
+        surf+=spill*glow*(.171+.067*cos(f.eyeTime.w*(f.beacon.w==4.?9.1:3.6)))*(.61+wet*.39);
+    }
     surf=lerp(surf,c*(1.2+.13*emissive),saturate(emissive));
     bool hunter=item.animation.y==1 || item.animation.y==2;
     bool local=item.animation.z<0;

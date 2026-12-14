@@ -1,5 +1,5 @@
 {"op":"reset"}
-{"op":"step","ticks":9900}
+{"op":"step","ticks":8640}
 {"op":"expect","path":"/phase","equals":"result"}
 {"op":"expect","path":"/winner","equals":-1}
 {"op":"step","p0":{"buttons":["ready"]}}

@@ -168,8 +168,9 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
     auto cast=readGlb(hunters);
     World w; Scene scene;
     std::array<std::vector<const cgltf_node*>,AssetCount> groups;
-    constexpr std::array<std::string_view,5> markers={"SPAWN_S","SPAWN_N","CELL0","CELL1","CELL2"};
-    std::array<bool,5> seen{};
+    constexpr std::array<std::string_view,supplyCount+3> markers={
+        "SPAWN_S","SPAWN_N","CELL0","CELL1","CELL2","CELL3","CELL4","BEACON"};
+    std::array<bool,markers.size()> seen{};
     for(std::size_t i=0;i<data->nodes_count;++i) {
         const auto& node=data->nodes[i];
         const std::string_view name=node.name?node.name:"";
@@ -181,6 +182,7 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
             seen[index]=true;
             const auto p=Matrix(&node).point();
             if(index<2) w.spawns[index]={p,index==0?0.f:std::numbers::pi_v<float>};
+            else if(name=="BEACON")w.beacon=p;
             else w.pickups[index-2]=p;
         } else if(node.mesh) {
             const auto id=group(name);
@@ -210,7 +212,7 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
     auto checked=readScene(out,loaded.fingerprint);
     auto manifest=out;manifest.replace_extension(".json");
     std::ofstream file(manifest);
-    file<<"{\n  \"map\": \"Tide Station\",\n  \"version\": 1,\n  \"fingerprint\": \""<<std::hex<<std::setfill('0')<<std::setw(16)<<hash<<"\",\n  \"map_id\": \""<<std::setw(16)<<loaded.mapId<<std::dec
+    file<<"{\n  \"map\": \"Tide Station\",\n  \"version\": 2,\n  \"fingerprint\": \""<<std::hex<<std::setfill('0')<<std::setw(16)<<hash<<"\",\n  \"map_id\": \""<<std::setw(16)<<loaded.mapId<<std::dec
         <<"\",\n  \"colliders\": "<<w.solids.size()<<",\n  \"vertices\": "<<checked.vertices.size()
         <<",\n  \"triangles\": "<<checked.indices.size()/3<<"\n}\n";
     file.close();

@@ -21,6 +21,8 @@ bool canPlace(const World& w, const Match& m, int seat, Vec3& position) {
     position = {p.feet.x+2.05f*std::sin(p.yaw),p.feet.y,p.feet.z-2.05f*std::cos(p.yaw)};
     if (!p.active || !p.grounded || !p.carrying || p.deployed ||
         (m.phase != Phase::Prepare && m.phase != Phase::Hunt)) return false;
+    if(std::abs(position.y-w.beacon.y)<.2f && flatDistance(position,w.beacon)<beaconRadius+1.2f)
+        return false;
     const Collider box = cover(position);
     const auto base = bounds(w);
     if (box.lo.x < base.lo.x || box.hi.x > base.hi.x ||
@@ -62,11 +64,12 @@ bool sim::focused(const World& w, const Match& m, const Hunter& c, const Hunter&
 int nearbyPickup(const World& w, const Match& m, int seat) {
     if (seat < 0 || seat > 1 || (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt)) return -1;
     const auto& p = m.players[seat];
-    if (!p.active || p.carrying || p.deployed || p.recalled) return -1;
+    if (!p.active || p.carrying || p.lureUsed || p.vault) return -1;
     float best = reach*reach;
     int id = -1;
-    for (int i = 0; i < 3; ++i) {
+    for (int i=0;i<int(w.pickups.size());++i) {
         const auto v = w.pickups[i];
+        if(m.phase==Phase::Prepare&&!homeSide(w,seat,v.z,.01f))continue;
         if (m.pickupOwner[i] != -1) continue;
         const float dx = p.feet.x-v.x, dy = p.feet.y-v.y, dz = p.feet.z-v.z;
         const float d = dx*dx+dy*dy+dz*dz;
@@ -81,12 +84,19 @@ int nearbyPickup(const World& w, const Match& m, int seat) {
 namespace {
 void interact(const World& w, Match& m, int seat, std::uint16_t buttons) {
     auto& p = m.players[seat];
+    if(p.lure && !--p.lure)p.lureOrigin={};
     if (buttons & Interact) {
         const int id = nearbyPickup(w,m,seat);
         if (id >= 0) {
             m.pickupOwner[id] = static_cast<std::int8_t>(seat);
             p.carrying = true;
         }
+    }
+    if((buttons&Shelter) && hasLure(p) && m.phase==Phase::Hunt && p.grounded &&
+       !p.escape && !p.lureUsed) {
+        p.lureOrigin=p.feet;
+        p.lure=lureTicks;p.lureUsed=true;p.carrying=false;
+        return;
     }
     Vec3 position;
     if ((buttons & Shelter) && canPlace(w,m,seat,position)) {
@@ -96,7 +106,8 @@ void interact(const World& w, Match& m, int seat, std::uint16_t buttons) {
     }
 }
 
-void finish(Match& m, int winner) {
+void finish(Match& m,int winner,Outcome reason) {
+    m.outcome=reason;
     m.winner = static_cast<std::int8_t>(winner);
     m.phase = Phase::Result;
     m.remaining = 0;
@@ -112,7 +123,7 @@ void finish(Match& m, int winner) {
 void tag(Match& m,int winner) {
     auto& victim=m.players[1-winner];
     if (!victim.deployed || victim.recalled) {
-        finish(m,winner);
+        finish(m,winner,m.players[winner].role==Role::Cyborg?Outcome::Focus:Outcome::Contact);
         return;
     }
     // A shelter is a one-use anchor. Its own volume has already passed the
@@ -147,6 +158,22 @@ void reset(const World& w, Match& m, bool rematch) {
     m = next;
 }
 } // namespace
+
+const char* outcomeName(Outcome reason) {
+    switch(reason) {
+        case Outcome::Contact:return "contact";
+        case Outcome::Focus:return "focus";
+        case Outcome::Beacon:return "beacon";
+        case Outcome::Recall:return "recall";
+        case Outcome::Draw:return "timeout";
+        default:return "pending";
+    }
+}
+
+bool onBeacon(const World& w,const Hunter& p) {
+    return p.active && p.grounded && !p.escape && std::abs(p.feet.y-w.beacon.y)<.095f &&
+           flatDistance(p.feet,w.beacon)<=beaconRadius;
+}
 
 // Test a single historical pose, with the local hunter at the predicted
 // location. Present cover, range, recall and veil always take precedence.
@@ -247,8 +274,19 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
         tag(m,cyborg);
         if(m.phase==Phase::Result)return;
     }
+    if(beaconActive(m)) {
+        const bool left=onBeacon(w,m.players[0]),right=onBeacon(w,m.players[1]);
+        if(left!=right)++m.control[left?0:1];
+    }
     --m.remaining;
-    m.water = -.25f+std::min(1.f,(huntTicks-m.remaining)/(40.f*tickRate));
-    if (m.remaining == 0) finish(m,-1);
+    m.water = -.25f+std::min(1.f,float(m.huntElapsed)/floodTicks);
+    if (!m.remaining) {
+        // Tags always win on the final tick. At the bell compare uncontested
+        // presence, then prior tags. A true tie never awards a seat by order.
+        if(m.control[0]!=m.control[1])finish(m,m.control[0]>m.control[1]?0:1,Outcome::Beacon);
+        else if(m.players[0].recalled!=m.players[1].recalled)
+            finish(m,m.players[0].recalled?1:0,Outcome::Recall);
+        else finish(m,-1,Outcome::Draw);
+    }
 }
 } // namespace undertow

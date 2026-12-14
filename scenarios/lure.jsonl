@@ -1,0 +1,14 @@
+{"op":"reset","seed":28,"tactics":["flank","stalk"]}
+{"op":"step","ticks":1440,"p0":{"bot":true},"p1":{"bot":true}}
+{"op":"expect","path":"/players/0/lure_ready","equals":true}
+{"op":"expect","path":"/players/0/can_place","equals":false}
+{"op":"step","p0":{"buttons":["shelter"],"yaw":0,"pitch":-41}}
+{"op":"expect","path":"/players/0/lure_ticks","equals":480}
+{"op":"expect","path":"/players/0/lure_spent","equals":true}
+{"op":"step","ticks":22,"p0":{"forward":-1,"yaw":0,"pitch":-43}}
+{"op":"step","ticks":80,"p0":{"buttons":["shelter"]}}
+{"op":"expect","path":"/players/0/lure_ticks","equals":378}
+{"op":"step","ticks":378}
+{"op":"expect","path":"/players/0/lure_ticks","equals":0}
+{"op":"expect","path":"/players/0/lure_ready","equals":false}
+{"op":"step","ticks":50}

@@ -17,12 +17,14 @@ struct Collider {
     // +1 = positive X, -1 = negative X, +2 = positive Z, -2 = negative Z.
     std::int32_t climb{};
 };
+inline constexpr unsigned supplyCount=5;
 struct World {
     std::uint64_t fingerprint{}; // Full content pair, including the visible scene.
     std::uint64_t mapId{};       // Playable geometry and markers, independent of cosmetics.
     float divideZ{-2.0f};
     std::array<Spawn, 2> spawns{};
-    std::array<Vec3, 3> pickups{};
+    std::array<Vec3, supplyCount> pickups{};
+    Vec3 beacon{1.8f,3.6f,-2.f};
     std::vector<Collider> solids;
 };
 // Throws std::runtime_error if the cooked content is invalid.

@@ -74,8 +74,10 @@ class Mixer {
     }
     Place locate(const View& v,int seat) const {
         if(seat==v.seat)return local;
-        auto a=v.match.players[v.seat].feet;
-        auto b=v.match.players[seat].feet;
+        return spatial(v,bodyOrigin(v.match.players[seat]));
+    }
+    Place spatial(const View& v,Vec3 b) const {
+        auto a=bodyOrigin(v.match.players[v.seat]);
         const auto d=xyz(b)-xyz(a);
         const float dist=std::max(.1f,glm::length(d));
         const float right=(d.x*std::cos(v.yaw)+d.z*std::sin(v.yaw))/dist;
@@ -118,6 +120,16 @@ class Mixer {
                 tone(m.winner==v.seat?587.f:111.f,1.91f,.072f);
             }
         }
+        if(beaconActive(m)&&!beaconActive(last)){
+            const auto at=spatial(v,world.beacon);
+            // Partials of the station bell. Keep its tail in the lane
+            // above the listener even when a ceiling muffles its attack.
+            for(float f:{216.f,321.f,488.f,750.f,964.f})
+                tone(f,2.44f,21.f/f,0,at.pan*.74f);
+            play(Grate+2,at,.49f,.59f);
+        }
+        if(beaconActive(m)&&m.control[v.seat]&&!last.control[v.seat])
+            tone(541,.25f,.062f);
         if(m.phase==Phase::Prepare && m.remaining<=180 && (m.remaining+59)/60!=(last.remaining+59)/60)
             tone(528,.21f,.095f);
         if(!last.players[v.seat].carrying && me.carrying) {
@@ -132,6 +144,22 @@ class Mixer {
         for(int i=0;i<2;i++) {
             const auto& p=m.players[i];const auto& was=last.players[i];
             const auto source=locate(v,i);
+            if(p.carrying&&!was.carrying) {
+                play(Servo+3,source,.39f,hasLure(p)?1.31f:.87f);
+                play(Grate,source,.18f,.83f);
+            }
+            if(p.vault && !was.vault)play(Grate+2,source,.216f,.79f);
+            if(was.vault>vaultTicks/3 && p.vault<=vaultTicks/3 && p.vault)
+                play(Boot+1,source,.431f,.85f);
+            if(sidestepping(p)&&!sidestepping(was))play(Servo+1,source,.343f,1.163f);
+            if(p.lure && !was.lure)play(Servo+4,source,.27f,1.46f);
+            const auto beat=lureBeat(p);
+            if(m.phase==Phase::Hunt && beat>=0 && beat!=lureBeat(was)) {
+                const auto f=spatial(v,p.lureOrigin);
+                const auto sound=p.lureOrigin.y<m.water?Water:Boot;
+                play(sound+(beat*3+1)%5,f,.49f,p.role==Role::Cyborg?.986f:.78f);
+                if(sound==Water)play(Splash+(beat&1),f,.164f,.92f);
+            }
             if(p.deployed&&!was.deployed) {
                 play(Grate+1,source,.43f,.66f);play(Servo+2,source,.26f,.52f);
                 tone(98,.44f,.139f*source.gain,-60,source.pan);

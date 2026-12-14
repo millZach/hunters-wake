@@ -52,6 +52,48 @@ def registration(mat,center,s,scale,number):
                 box(mat,(x+s*u*scale,y+v*scale,z),(w*scale,h*scale,.0024))
 
 
+def tide_beacon(center):
+    """Flush bronze deck receiver. Lamps on the two housings guide the approach."""
+    set_group('BEAM')
+    origin=V(center)
+    up=V((0,1,0))
+    lens=(46,'d9e7d7')
+    brass=(6,'a78354')
+    for h,r,mat in ((.006,.637,GASKET),(.011,.614,MOUNT),(.014,.562,brass),
+                    (.017,.467,FLOOR),(.021,.351,TRIM),(.024,.236,GASKET),(.026,.182,lens)):
+        tube(mat,origin+up*(h-.004),origin+up*h,r,72,smooth=False)
+    for j in range(28):
+        theta=tau*j/28
+        radial=V((cos(theta),0,sin(theta)))
+        tangent=V((-sin(theta),0,cos(theta)))
+        p=origin+up*.015+radial*.527
+        tube(DARK,p,p+up*.003,.019,10)
+        tube(STEEL,p,p+up*.0055,.013,6,smooth=False)
+        p=origin+up*.018+radial*.404
+        beam(DARK,p-tangent*.007-radial*.027,p+tangent*.007+radial*.027,.009,.018)
+        p=origin+up*.006+radial*2.08
+        beam(MOUNT,p-tangent*.191,p+tangent*.191,.124,.014)
+        beam(GASKET,p+up*.006-tangent*.166,p+up*.006+tangent*.166,.081,.009)
+        beam(lens,p+up*.009-tangent*.156,p+up*.009+tangent*.156,.049,.008)
+        if j%7==0:
+            for s in (-1,1):
+                beam(CASE,p+radial*.22+up*.005,p+radial*.367+s*tangent*.115+up*.005,.047,.009)
+    for s in (-1,1):
+        # Directional beacons above the doors at either end of the catwalk.
+        x=1.8+2.484*s
+        z=-2
+        for end in (-1,1):
+            p=V((x,6.384,z+end*1.756))
+            tube(DARK,p+V((s*.724,0,0)),p,.039,10)
+            tube(GASKET,p-up*.245,p-up*.129,.163,24)
+            tube(lens,p-up*.129,p+up*.181,.119,32)
+            tube(MOUNT,p+up*.181,p+up*.235,.157,24,.138)
+            for j in range(7):
+                offset=V((cos(j*tau/7)*.137,0,sin(j*tau/7)*.137))
+                tube(METAL,p+offset-up*.141,p+offset+up*.19,.008,6)
+    set_group('STATION')
+
+
 def energy_cell():
     set_group("CELL")
     casing(GASKET,(0,.061,0),(.719,.089,.458),.041)

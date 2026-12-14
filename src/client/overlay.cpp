@@ -132,17 +132,21 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
             const auto movement=v.pad?"Left stick":v.keys[0]+" "+v.keys[2]+" "+v.keys[1]+" "+v.keys[3];
             const auto run=v.pad?"LB to run, B to crouch":v.keys[4]+" to run, "+v.keys[5]+" to crouch";
             const std::array<std::pair<std::string,std::string>,5> rows{{
-                {movement,run},{v.pad?"X":v.keys[7],"Take a glowing cell"},
-                {v.pad?"Y":v.keys[8],"Face open ground and place shelter"},
-                {v.pad?"A":v.keys[6],"Jump"},{v.pad?"Back":v.keys[9],"Toggle senses"}}};
+                {movement,run},{v.pad?"A":v.keys[6],"Jump or vault low cargo"},
+                {v.pad?"X":v.keys[7],"Get a cell. A second powers a lure."},
+                {v.pad?"Y":v.keys[8],"Build shelter or set a footstep lure"},
+                {v.pad?"Back":v.keys[9],"Toggle senses"}}};
             float y=189;
             for(auto& [a,b]:rows) {
                 row(a,0,y,16,color,.4f);
                 row(b,117,y,b.size()>37?15.f:17.f,white);y+=31;
             }
-            row("Your shelter brings you back once.",0,365,17,white);
-            row(m.phase==Phase::Prepare?(v.pad?"Both built? D-pad up to request an early start.":"Both built? Enter to request an early start."):
-                "After that, a tag ends the hunt.",0,391,17,white);
+            row(synth?"Sprint sideways to dodge. Shelter recalls you once.":
+                      "You move faster in deep water. Shelter recalls you once.",0,353,16,white);
+            if(m.phase==Phase::Prepare)
+                row(v.pad?"Both built? D-pad up to start early.":"Both built? Enter to start early.",0,379,16,white);
+            else row("At the last bell, hold the beacon on the upper walk.",0,379,16,white);
+            row("At timeout, time on the beacon wins. Tags break ties.",0,405,16,white);
         } else {
             static const char* names[]{"Look speed","Vertical field of view","Sound","Senses size","High contrast",
                                        "Invert vertical look","Keyboard","Restore defaults"};
@@ -192,7 +196,8 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
         const bool win=m.winner==v.seat;
         const auto headline=m.winner<0?"Time expired":win?"You won the hunt":"Your rival won";
         text(headline,{left,y-114*u},45*u,ink(white),0);
-        const char* cause=m.winner<0?"No tag":m.players[m.winner].role==Role::Alien?"Contact":"Focus";
+        const char* cause=m.outcome==Outcome::Beacon?"Beacon control":m.outcome==Outcome::Recall?"Tag lead":
+                          m.winner<0?"Level at the bell":m.players[m.winner].role==Role::Alien?"Contact":"Focus";
         const auto us=m.score[v.seat],them=m.score[1-v.seat];
         const char* state=us==them?"Tied":us>them?"You lead":"You trail";
         const auto seconds=m.huntElapsed/tickRate;
@@ -217,7 +222,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
     } else if(v.hud) {
         auto total=(m.remaining+tickRate-1)/tickRate;
         const bool prep=m.phase==Phase::Prepare;
-        std::snprintf(buf,sizeof buf,"%s    %02u:%02u",prep?"PREPARE":"HUNT",total/60,total%60);
+        std::snprintf(buf,sizeof buf,"%s    %02u:%02u",prep?"PREPARE":beaconActive(m)?"BEACON":"HUNT",total/60,total%60);
         msg(buf,37*s,16,color,1.55f);
         if(synth){
             quad(middle-vec2(1.45f*s),middle+vec2(1.45f*s),white);
@@ -239,18 +244,30 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height) {
         const char* hint=nullptr;
         const auto& rival=m.players[1-v.seat];
         if(me.escape||rival.escape)hint=me.escape?"Recalled   /   Break away":"Rival recalled";
-        else if(me.carrying) {
+        else if(!synth && rival.focus>0)hint="Tracked";
+        else if(!synth && recovering(me))hint=veiled(me)?"Pulsing":"Recovering";
+        else if(beaconActive(m)) {
+            std::snprintf(buf,sizeof buf,"Upper beacon    %.1f s  /  %.1f s",m.control[v.seat]*dt,m.control[1-v.seat]*dt);
+            hint=buf;
+        } else if(me.vault)hint=nullptr;
+        else if(hasLure(me) && !prep) {
+            std::snprintf(buf,sizeof buf,"%s    Set footstep lure",v.pad?"Y":v.keys[8].c_str());
+            hint=me.grounded?buf:nullptr;
+        } else if(me.carrying && !hasLure(me)) {
             std::snprintf(buf,sizeof buf,"%s    Place shelter",v.pad?"Y":v.keys[8].c_str());
             hint=v.placeable?buf:"Find open ground";
-        } else if(v.nearby&&!me.deployed) {
-            std::snprintf(buf,sizeof buf,"%s    Gather cell",v.pad?"X":v.keys[7].c_str());hint=buf;
+        } else if(v.nearby) {
+            std::snprintf(buf,sizeof buf,"%s    %s",v.pad?"X":v.keys[7].c_str(),
+                          me.deployed||me.recalled?"Take lure cell":"Gather cell");hint=buf;
         } else if(prep && me.deployed && rival.deployed) {
             hint=me.ready?"Ready    /    Waiting for rival":v.pad?"D-pad up    Ready to hunt":"Enter    Ready to hunt";
-        } else if(!synth && recovering(me))hint=veiled(me)?"Pulsing":"Recovering";
-        else if(!synth && rival.focus>0)hint="Tracked";
+        } else if(prep && !me.deployed)hint="Find a glowing cell";
         else if(!synth && me.pulse) {
             std::snprintf(buf,sizeof buf,"Pulse    %.1f s",me.pulse*dt);hint=buf;
-        } else if(me.splashing)hint="Splashing";
+        } else if(synth && me.burst) {
+            std::snprintf(buf,sizeof buf,"Dodge    %.1f s",me.burst*dt);hint=buf;
+        } else if(me.lure)hint="Lure active";
+        else if(me.splashing)hint="Splashing";
         if(hint)msg(hint,float(height)-61*s,18,white);
     }
     if(v.debug) {

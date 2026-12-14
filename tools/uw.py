@@ -22,7 +22,7 @@ SERVER = BIN / "undertow_server.exe"
 VIEWS = ("low", "high", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel", "mantle", "encounter", "overlook",
          "portrait", "carapace", "claws", "pack", "cell", "run", "run-alien",
          "crouch", "crouch-alien", "focus", "shelter", "stairs", "bay",
-         "temple", "nape", "crest", "gills", "profile", "profile-alien", "back", "back-alien")
+         "temple", "nape", "crest", "gills", "profile", "profile-alien", "back", "back-alien", "beacon", "guide", "guide-alien")
 CAMERAS = ("first", "rear", "front", "left", "right")
 PORT = 27631
 

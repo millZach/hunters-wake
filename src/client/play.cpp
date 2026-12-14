@@ -64,9 +64,9 @@ void Play::confirm(const Snapshot& snap) {
         std::cout<<"Seat "<<seat<<" / round "<<m.round<<" / "<<phase<<" / "
                  <<(me.role==Role::Alien?"alien":"cyborg")<<" / tick "<<m.tick<<" / water "<<m.water<<std::endl;
     }
-    if(!reset && ((me.carrying&&!before.carrying)||(me.deployed&&!before.deployed))) {
+    if(!reset && ((me.carrying&&!before.carrying)||(me.deployed&&!before.deployed)||(me.lureUsed&&!before.lureUsed))) {
         feedback=1;
-        std::cout<<"Confirmed "<<(me.carrying?"pickup":"shelter")<<" / tick "<<m.tick<<std::endl;
+        std::cout<<"Confirmed "<<(me.carrying?hasLure(me)?"lure cell":"pickup":me.lureUsed?"lure":"shelter")<<" / tick "<<m.tick<<std::endl;
     }
     if(reset){
         yaw=me.yaw;pitch=me.pitch;

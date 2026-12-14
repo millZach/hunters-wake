@@ -11,6 +11,7 @@ from tidelands import tidelands
 from causeway import causeway
 from coast import finish_forest
 from station import deck, details
+from outfitting import tide_beacon
 from actors import kestrel, mantle, equipment
 from rig import bind
 from contact import accessibility
@@ -33,9 +34,12 @@ if not cast_only:
     finish_forest()
     tidelands()
     equipment()
+    beacon=(1.8,3.60,-2)
+    tide_beacon(beacon)
     for name, xyz in (
         ('SPAWN_S',(-3,0,16)),('SPAWN_N',(5,0,-20)),
-        ('CELL0',(-2,0,11)),('CELL1',(4,0,-15)),('CELL2',(7.5,0,-2))
+        ('CELL0',(-2,0,11)),('CELL1',(4,0,-15)),('CELL2',(7.5,0,-2)),
+        ('CELL3',(-9.65,0,3.51)),('CELL4',(11.65,0,-7.51)),('BEACON',beacon)
     ):
         marker(name, xyz)
 

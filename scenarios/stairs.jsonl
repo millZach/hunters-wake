@@ -13,7 +13,7 @@
 {"op":"expect","path":"/players/0/feet/1","equals":3.6,"tolerance":0.001}
 {"op":"step","ticks":64,"p0":{"forward":1,"buttons":["sprint"]}}
 {"op":"expect","path":"/players/0/feet/2","equals":-1.68,"tolerance":0.001}
-{"op":"step","ticks":4779}
+{"op":"step","ticks":2499}
 {"op":"expect","path":"/phase","equals":"hunt"}
 {"op":"expect","path":"/water","equals":0.75}
 {"op":"step","ticks":155,"p0":{"forward":1,"buttons":["sprint"]}}

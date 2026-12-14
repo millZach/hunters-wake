@@ -15,7 +15,7 @@ python tools/uw.py sim --describe
 
 A fresh checkout reports `ready: false` until the first build. `build --agent` fetches three hash-checked upstream archives and compiles the level cooker and agent. It uses MSVC on Windows and `c++` or `CXX` on Linux. Rebuild after editing native code or the level. Use `--offline` once dependencies are cached.
 
-`check` replays [first-cell](scenarios/first-cell.jsonl) twice. Expect a pickup at tick 81, shelter at 82, the hunt at 2700 and water at 0.75 m at tick 5100. Other fixtures cover [the timer and role swap](scenarios/role-swap.jsonl) and [a complete practice duel](scenarios/first-hunt.jsonl). A failed expectation returns a nonzero status and identifies the command, tick, expected value and observation.
+`check` replays [first-cell](scenarios/first-cell.jsonl) twice. Expect a pickup at tick 81, shelter at 82, the hunt at 1440 and water at 0.75 m at tick 2820. Other fixtures cover [the timer and role swap](scenarios/role-swap.jsonl) and [a complete practice duel](scenarios/first-hunt.jsonl). A failed expectation returns a nonzero status and identifies the command, tick, expected value and observation.
 
 ## Choose an interface
 
@@ -44,7 +44,7 @@ with Session() as match:
     match.reset(seed=28, swapped=True, tactics=["ambush", "stalk"],
                 levels=["standard", "veteran"])
     both = {"p0": {"bot": True}, "p1": {"bot": True}}
-    end = match.step(9900, until="result", **both)
+    end = match.step(8640, until="result", **both)
     print(end["winner"], end["tick"], end["digest"])
 ```
 
@@ -68,6 +68,8 @@ with Session() as match:
 - Read `state.players[i].nearby`, `can_place`, `placement` and `sees_other_eye` before deciding what to do. The latter tests one sightline. A tag can also succeed on visible body regions.
 - To vault, approach low cargo, verify `can_vault`, then jump with forward input. Look for `vault_ticks`, `landing` and the `vault` event. Kestrel's lateral sprint fires `sidestep`. Check `sidestep_cooldown` before trying it again.
 - `expect` takes a JSON pointer relative to `state`. Give numeric comparisons an absolute `tolerance` when appropriate. The [stairs fixture](scenarios/stairs.jsonl) covers a crouched reversal, crossing the upper deck and splashing on descent.
+- After building, a second `interact` at a new supply arms a one-shot lure. See [the lure fixture](scenarios/lure.jsonl) for `lure_ready`, `lure_ticks` and `lure_spent`. Use `shelter` again during the hunt to deploy it.
+- [The beacon fixture](scenarios/beacon.jsonl) checks the final bell at tick 7140, control for 1500 ticks and a win by presence. Read `outcome` for the reason and `control_ticks` in seat order. A beacon win, tag lead at timeout or draw emits no extra tag.
 - `events` reports interactions and phase transitions. A `tag` names its attacker, `target`, `reason` (`focus` or `contact`) and `outcome` (`recall` or `win`). An `escaped` event explains an interrupted track. A recall and a tracking escape never describe the same tag. `"until":"result"` stops a step on the first result even if the bots would immediately start another round.
 - A digest identifies the observable state and map for regression checks on the same build. Floats may vary across compilers. For long-lived scenarios, assert the mechanics that matter.
 
@@ -93,12 +95,12 @@ For a bad transition, shorten a replay to the last good command, reduce the next
 .\uw.cmd gallery --replay scenarios/climb.jsonl --camera right --ticks 99 109 121 133 --output out/climb
 .\uw.cmd bench --duel --impaired --seconds 6 --record out/network.jsonl
 .\uw.cmd check --file out/network.jsonl
-.\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 2700 --seat 1 --output out/views
-.\uw.cmd pace --replay scenarios/first-hunt.jsonl --from-tick 2700 --seat 0 --frames 121 --fps 120 --output out/end.png
-.\uw.cmd listen --replay scenarios/first-hunt.jsonl --from-tick 2490 --seat 0 --output out/hunt.wav
+.\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 1440 --seat 1 --output out/views
+.\uw.cmd pace --replay scenarios/first-hunt.jsonl --from-tick 1440 --seat 0 --frames 121 --fps 120 --output out/end.png
+.\uw.cmd listen --replay scenarios/first-hunt.jsonl --from-tick 1230 --seat 0 --output out/hunt.wav
 ```
 
-- `sweep` is portable. Each seed runs once per starting seat for Kestrel. The matrix repeats the pair for all 16 tactic matchups. Read the per-role, per-seat and per-tactic results together. This measures automated opponents only. Use `--details` for one JSON object or `--jsonl` to consume a header, one row per round, group rows and a final summary. Positions and tactics list cyborg then alien. The interval across seed means treats swapped rounds and tactic combinations with the same seed as related.
+- `sweep` is portable. Each seed runs once per starting seat for Kestrel. The matrix repeats the pair for all 16 tactic matchups. Read the per-role, per-seat and per-tactic results together. This measures automated opponents only. Use `--details` for one JSON object or `--jsonl` to consume a header, one row per round, group rows and a final summary. Positions, lure states and tactics list cyborg then alien. Compare first contact, time between tags, setup and control with each tactic. A correlation between loadout and win rate can also reflect the pilot’s chosen route. The interval across seed means treats swapped rounds and tactic combinations with the same seed as related.
 - `bench` uses a dedicated server and actual Windows client processes. It runs without graphics by default. `--impaired` adds 32–48 ms each way and simulates 1% packet loss. `--render` enables Vulkan. Frame intervals in a capped run describe pacing at that cap. They do not measure uncapped throughput. Inspect `playing_correction_m`, `rival_recall_correction_m`, `final_freeze_m` and `worst_playing` separately. Local recalls are intentional and excluded from these corrections. `input_queue` measures outstanding commands and pauses before acknowledgement.
 - `--record` on the bench writes the commands the server accepted. Each `frames` block has a starting tick and map ID followed by a digest checkpoint. The bench replays the recording before reporting success. Use a fresh path for each take.
 - Set `delay_ticks` on reset to 1–24 for delayed bot observations at 30 Hz with predicted local movement. Zero restores current information at 60 Hz. `focus_view_age` reports how many ticks the server looked back for the last focus check. Only a live `bench --duel --impaired` exercises packet loss, queues and transport.

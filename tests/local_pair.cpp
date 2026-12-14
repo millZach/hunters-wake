@@ -32,20 +32,22 @@ void checkWire() {
     m.score = {1,2};
     m.phase = Phase::Result;
     m.winner = 1;
-    m.pickupOwner = {0,1,-1};
+    m.pickupOwner = {0,1,-1,1,0};
+    m.control={16,349};m.outcome=Outcome::Beacon;
     for(auto& p:m.players) {
         p.vault=vaultTicks-1;p.vaultFrom={1,2,3};p.vaultTo={4,5,6};
-        p.burst=sidestepCycle;p.sideHeld=true;
+        p.burst=sidestepCycle;p.sideHeld=true;p.lure=lureTicks;p.lureUsed=true;p.lureOrigin={1,2,3};
     }
     auto bytes = net::encode(m,1);
     net::Reader reader{{bytes.bytes.data(),bytes.used}};
     Snapshot snap;
     require(net::decode(reader,snap) && snap.match.score == m.score && snap.match.winner == 1 &&
             snap.match.players[1].ack == 34 && snap.match.players[1].splashing &&
+            snap.match.control==m.control && snap.match.outcome==m.outcome &&
             snap.match.players[0].carrying && snap.match.pickupOwner == m.pickupOwner,"snapshot encoding");
     for(const auto& p:snap.match.players)
         require(p.vault==vaultTicks-1 && p.vaultFrom.z==3 && p.vaultTo.y==5 &&
-                p.burst==sidestepCycle && p.sideHeld,"missing movement state");
+                p.burst==sidestepCycle && p.sideHeld && p.lure==lureTicks && p.lureOrigin.z==3,"missing movement state");
     net::CommandBatch commands;
     for(unsigned n=1;n<=4;++n)commands.append({Input{n,0,1,0,0,Focus,n+120}});
     const auto payload=net::encode(commands);

@@ -47,9 +47,12 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
         raise ValueError("Use 0..24 ticks of pilot observation delay")
     actions, causes = Counter(), Counter()
     starts = set()
-    groups = {name: defaultdict(list) for name in ("by_tactic", "by_lane", "by_route", "by_cyborg", "by_alien")}
+    groups = {name: defaultdict(list) for name in ("by_tactic", "by_lane", "by_route", "by_cyborg", "by_alien", "by_lure")}
     durations, records, built, idle, gaps = [], [], [], [], []
-    full_water = quick = flood = ready = 0
+    full_water = quick = flood = ready = second_chances = 0
+    first_contacts, first_tags, exchanges, complete = [], [], [], []
+    starts_with = Counter()
+    breaks = Counter()
     levels = (cyborg, alien)
     both = {"p0": {"bot": True}, "p1": {"bot": True}}
     with Session() as sim:
@@ -73,6 +76,11 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
                 players = opening["state"]["players"]
                 role_players = players[::-1] if swapped else players
                 setup = [e["tick"] for e in opening["events"] if e.get("action") == "shelter"]
+                starts_with.update(e["action"] for e in opening["events"] if "action" in e)
+                packed = tuple(p["lure_ready"] for p in role_players)
+                loadouts = [e["tick"] for e in opening["events"] if e.get("action") in ("lure_ready", "shelter")]
+                if loadouts:
+                    complete.append(max(loadouts)/hz)
                 if all(p["shelter"] for p in players):
                     ready += 1
                     if setup:
@@ -103,16 +111,27 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
                 counts = Counter(e["action"] for e in reply["events"] if "action" in e)
                 cause = next(e["reason"] for e in reply["events"] if e.get("phase") == "result")
                 causes[cause] += 1
+                tag_ticks = [e["tick"] for e in reply["events"] if e.get("action") == "tag"]
+                contact = [e["tick"] for e in reply["events"] if e.get("action") in ("tag", "tracking", "pulse")]
+                if contact:
+                    first_contacts.append((contact[0]-prep)/hz)
+                if tag_ticks:
+                    first_tags.append((tag_ticks[0]-prep)/hz)
+                exchanges.extend((b-a)/hz for a, b in zip(tag_ticks, tag_ticks[1:]))
+                breaks.update(e["reason"] for e in reply["events"] if e.get("action") == "escaped")
+                second_chances += counts["recall"] == 2
                 actions.update(counts)
                 r = dict(seed=seed, swapped=swapped, winner=winner, role=role, tactics=policies_used,
                          ticks=state["tick"], starts=signature, actions=counts, digest=state["digest"],
                          positions=route, reason=cause, hunt_s=round(elapsed, 3), distance_m=round(distance, 2),
-                         shelters=[p["shelter"] for p in role_players],
+                         shelters=[p["shelter"] for p in role_players], lure_ready=packed,
+                         tag_s=[round((t-prep)/hz, 3) for t in tag_ticks],
                          setup_s=[round(t/hz, 3) for t in setup], high_tide=state["water"] >= .75)
                 records.append(r)
                 groups["by_tactic"]["/".join(policies_used)].append(r)
                 groups["by_lane"][str(signature[::-1] if swapped else signature)].append(r)
                 groups["by_route"][str(coarse)].append(r)
+                groups["by_lure"]["/".join("armed" if x else "none" for x in packed)].append(r)
                 groups["by_cyborg"][policies_used[0]].append(r)
                 groups["by_alien"][policies_used[1]].append(r)
                 if stream:
@@ -123,10 +142,13 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
                    distinct_start_pairs=len(starts), levels=levels, matrix=matrix, both_built=ready,
                    under_five_seconds=quick, wet_floor=flood, high_tide=full_water, actions=actions,
                    reasons=causes, seconds=percentiles(durations), both_built_s=percentiles(built),
+                   opening_actions=starts_with, both_recalled=second_chances, track_breaks=breaks,
+                   last_build_or_pack_s=percentiles(complete), first_track_pulse_or_tag_s=percentiles(first_contacts),
+                   first_tag_s=percentiles(first_tags), between_tags_s=percentiles(exchanges),
                    after_build_s=percentiles(idle), distance_m=percentiles(gaps),
                    cyborg_seed_interval_95=seed_stats(records),
                    scope="Seeded practice pilots. Approximate interval across seed means for >=20 seeds. No human estimate.",
-                   order="Tactics, levels, positions, shelters and lane groups list cyborg then alien. Starts and wins use seat order. Routes use 2 m bins.")
+                   order="Tactics, levels, positions, shelters, lures and lane groups list cyborg then alien. Starts and wins use seat order. Routes use 2 m bins.")
     if matrix or details or stream:
         for name, buckets in groups.items():
             rows = {key: outcome(bucket) for key, bucket in sorted(buckets.items())}

@@ -11,7 +11,7 @@ namespace undertow {
 namespace {
 using Bytes = std::vector<std::byte>;
 namespace fs = std::filesystem;
-constexpr std::uint32_t worldId=0x31575455, sceneId=0x344d5455; // UTW1 / UTM4
+constexpr std::uint32_t worldId=0x32575455, sceneId=0x344d5455; // UTW2 / UTM4
 static_assert(std::endian::native==std::endian::little && sizeof(Collider)==32);
 struct Header { std::uint32_t magic, size; std::uint64_t otherHash; };
 static_assert(sizeof(Header)==16);
@@ -102,6 +102,7 @@ void validate(const World& w) {
     };
     for (auto& s:w.spawns) {require(std::isfinite(s.yaw),"Invalid heading");checkFloor(s.feet);}
     for (auto p:w.pickups) checkFloor(p);
+    checkFloor(w.beacon);
 }
 void validate(const Scene& s) {
     require(!s.vertices.empty() && s.vertices.size()<=5000000 && s.indices.size()<=18000000,
@@ -127,7 +128,7 @@ void validate(const Scene& s) {
 std::uint64_t writeContent(const std::filesystem::path& p, const World& w, const Scene& s) {
     validate(w);validate(s);
     Bytes b,m;
-    append(b,w.divideZ);append(b,w.spawns);append(b,w.pickups);appendList(b,w.solids);
+    append(b,w.divideZ);append(b,w.spawns);append(b,w.pickups);append(b,w.beacon);appendList(b,w.solids);
     append(m,s.draws);append(m,s.bind);appendList(m,s.vertices);appendList(m,s.indices);
     const auto wh=hash(b),mh=hash(m),id=combined(wh,mh);
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
@@ -138,6 +139,7 @@ std::uint64_t writeContent(const std::filesystem::path& p, const World& w, const
 World readWorld(const std::filesystem::path& p) {
     World w;auto bytes=load(p,worldId,w.fingerprint);w.mapId=hash(bytes); Reader r{bytes};
     w.divideZ=r.take<float>();w.spawns=r.take<decltype(w.spawns)>();w.pickups=r.take<decltype(w.pickups)>();
+    w.beacon=r.take<Vec3>();
     r.list(w.solids,4096);require(r.data.empty(),"Unexpected bytes in world");
     validate(w);return w;
 }

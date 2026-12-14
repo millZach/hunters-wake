@@ -4,14 +4,18 @@ A first-person survival duel at Tide Station, built on **Undertow**, a custom C+
 
 ![Looking from the upper walk towards the shell settlement at high water, captured in the Vulkan client with the HUD off](docs/tide-station.png)
 
-Two hunters start on opposite sides of the station. There are 45 seconds to salvage a yellow cell, choose a route and put up cover. Your shelter blocks sight and brings you back once. If you both build one, you can both ready up to start early.
+Two hunters start on opposite sides of the station. There are 24 seconds to salvage a yellow cell, choose a route and put up cover. Your shelter blocks sight and brings you back once. If you both build one, you can both ready up to start early.
 
-When the barriers drop, the hunt lasts up to two minutes. The lower yard floods over the first 40 seconds. Mantle moves through deep water more easily. Kestrel can stay dry and keep a long sightline on the exposed upper walk.
+After you build, you can spend time on a second cell or take up a position. Two spare cells lie near the sides of the lower yard. The cell under the bridge becomes available when the divider opens. A second cell powers a single lure. Set it on the ground during the hunt, slip away and listen for the false footsteps.
+
+When the barriers drop, the hunt lasts up to two minutes. The lower yard floods over the first 23 seconds. Mantle moves through deep water more easily. Kestrel can stay dry and keep a long sightline on the exposed upper walk.
 
 - **Kestrel**, the cyborg, needs 1.15 seconds of focus within 25 metres. You can correct a brief slip in aim. Solid cover and Mantle’s pulse break the track immediately.
 - **Mantle**, the alien, tags by closing to just over a metre. Pulse to break a track and sprint through open ground. You can’t tag during the 1.4-second pulse or the following third of a second. The pulse recharges after eight seconds.
 
-A first tag consumes the victim’s shelter and gives both sides four seconds to separate. A tag without a shelter wins. A timeout is a draw. Ready up to trade roles and play another round.
+A first tag consumes the victim’s shelter and gives both sides four seconds to separate. A tag without a shelter wins. Ready up to trade roles and play another round.
+
+The final bell opens the upper beacon for the last 25 seconds. Standing alone inside its lights earns control time. A tag can still win on the last tick. At timeout the longer hold wins. Equal control goes to whoever forced a recall, with a draw if both records match.
 
 This first playable build covers the station, a practice opponent and local multiplayer. The shell settlement across the water is a landmark. The larger island, wildlife and final character art are still in development.
 
@@ -48,7 +52,7 @@ Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker 
 | Move and look | WASD and mouse | Left and right sticks |
 | Sprint | Left Shift | Left shoulder or press left stick |
 | Crouch, jump | Left Ctrl or C, Space | B, A |
-| Gather a nearby cell, place shelter | E, Q | X, Y |
+| Gather a cell, build shelter or place a lure | E, Q | X, Y |
 | Hold focus or trigger pulse | Left mouse | Right trigger |
 | Start early or swap roles at the result | Enter | D-pad up |
 | Toggle senses | H | Back |
@@ -87,8 +91,8 @@ with Session() as match:
 .\uw.cmd build
 .\uw.cmd build --offline
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
-.\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 2700 --seat 1 --output out/match
-.\uw.cmd pace --replay scenarios/first-hunt.jsonl --from-tick 2700 --frames 121 --output out/release.png
+.\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 1440 --seat 1 --output out/match
+.\uw.cmd pace --replay scenarios/first-hunt.jsonl --from-tick 1440 --frames 121 --output out/release.png
 .\uw.cmd listen --replay scenarios/first-hunt.jsonl --seat 0 --output out/round.wav
 ```
 

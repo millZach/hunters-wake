@@ -111,6 +111,13 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     const auto k=v.still?std::min(frameNumber,3u):frameNumber%4;
     const auto jitter=v.temporal?pattern[k]:glm::vec2(0);
     auto frame=uniforms(v,size,jitter);
+    float signal=0.f;
+    if(beaconActive(v.match)||v.match.outcome==Outcome::Beacon) {
+        signal=1.f;
+        for(const auto& p:v.match.players)if(onBeacon(footing,p))
+            signal=signal>1.f?4.f:p.role==Role::Cyborg?2.f:3.f;
+    }
+    frame.beacon=vec4(xyz(footing.beacon),signal);
     const float stillWeight=frameNumber<4?float(frameNumber)/float(frameNumber+1):1.f;
     const float weight=cut||!v.temporal?0.f:(v.still?stillWeight:.8f);
     frame.previousViewProj=lastViewProj;
@@ -186,9 +193,17 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             if(v.match.pickupOwner[i]>=0) continue;
             auto p=xyz(pickups[i]);
             p.y=std::max(p.y,v.match.water-.075f+.025f*std::sin(v.seconds*2.9f+float(i)));
-            if(frustum.sees(p,vec3(.72f)))draw(Supply,glm::rotate(moveTo(p),float(i)*.9f+.26f,vec3(0,1,0)));
+            if(frustum.sees(p,vec3(.72f)))draw(Supply,glm::rotate(moveTo(p),float(i)*.9f+.26f,vec3(0,1,0)),0.f,i>=3?1.f:0.f);
         }
-        for(const auto& p:v.match.players) if(p.deployed) draw(Cover,moveTo(xyz(p.shelter)));
+        for(const auto& p:v.match.players) {
+            if(p.deployed)draw(Cover,moveTo(xyz(p.shelter)));
+            if(p.lure) {
+                auto point=xyz(p.lureOrigin);
+                point.y=std::max(point.y,v.match.water-.01f+.018f*std::sin(v.seconds*3.31f));
+                if(frustum.sees(point,vec3(.37f)))
+                    draw(Supply,glm::scale(moveTo(point),vec3(.39f)),0.f,lureBeat(p)>=0?3.f:2.f);
+            }
+        }
         if(v.match.phase==Phase::Prepare || v.match.phase==Phase::Waiting) {
             // The last three warning chimes precede the gate folding into the deck.
             const float t=v.match.phase==Phase::Waiting?1.f:glm::smoothstep(0.f,.52f,v.match.remaining*dt);

@@ -148,7 +148,7 @@ void pose(Pose skin,const BindPose& bind,const View& v,bool own,const World& wor
     const float t=1.f-std::abs(action);
     const auto task=action<0?motion::sample(motion::unfold,t):motion::sample(motion::pickup,t);
     const auto follow=motion::sample(motion::finish,v.finishAge);
-    const bool tagged=v.match.phase==Phase::Result&&v.match.winner==1-index;
+    const bool tagged=(v.match.outcome==Outcome::Focus||v.match.outcome==Outcome::Contact)&&v.match.winner==1-index;
     const float flinch=tagged?follow.b:0.f;
     const auto pulse=motion::sample(motion::veil,alien?(veilCycle-p.pulse)*dt:.0f);
     const float tag=alien?v.contactReach:0.f;
@@ -270,17 +270,21 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         const auto& after=m.players[i];
         auto& phase=v.reach[i];
         phase=std::copysign(std::max(0.f,std::abs(phase)-delta/.68f),phase);
-        const unsigned flags=unsigned(after.carrying)+2u*after.deployed+4u*after.recalled;
+        const unsigned flags=unsigned(after.carrying)+2u*after.deployed+4u*after.recalled+8u*after.lureUsed;
         const unsigned events=flags&~v.observed[i];
         v.observed[i]=std::uint8_t(flags);
         if(events&1) {
             phase=1.f;
             for(std::size_t j=0;j<m.pickupOwner.size();++j)
-                if(m.pickupOwner[j]==i)v.handTarget[i]=xyz(w.pickups[j])+glm::vec3(0,.29f,0);
+                if(m.pickupOwner[j]==i&&v.match.pickupOwner[j]!=i)v.handTarget[i]=xyz(w.pickups[j])+glm::vec3(0,.29f,0);
         }
         if(events&2) {
             phase=-1.f;
             v.handTarget[i]=xyz(after.shelter)+glm::vec3(0,1.03f,0);
+        }
+        if(events&8) {
+            phase=1.f;
+            v.handTarget[i]=xyz(after.lureOrigin)+glm::vec3(.14f,.31f,.17f);
         }
         auto& trace=v.recall[i];
         trace.age=std::min(1.f,trace.age+delta);
@@ -292,7 +296,7 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     const auto& a=m.players[alien];
     const auto& c=m.players[1-alien];
     float contact=0;
-    const bool won=result&&m.winner==alien;
+    const bool won=m.outcome==Outcome::Contact;
     const float release=motion::sample(motion::finish,v.finishAge).a;
     if((m.phase==Phase::Hunt||won) && !a.escape&&!c.escape) {
         const auto d=xyz(c.feet)-xyz(a.feet);
@@ -321,7 +325,7 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     else if(recalled==1-alien) v.contactReach=1.f;
     else v.contactReach=std::lerp(v.contactReach,contact,1-std::exp(-delta*(contact>0?21.f:9.f)));
     if(contact<.01f&&v.contactReach<.067f)v.contactLatched=false;
-    const float track=(recalled==alien || (result && m.winner==1-alien))?1.f:
+    const float track=(recalled==alien || m.outcome==Outcome::Focus)?1.f:
                       (won||a.escape||c.escape)?0.f:c.focus;
     v.focusLight=std::lerp(v.focusLight,track,1-std::exp(-delta*(track>0?36.f:13.f)));
 }

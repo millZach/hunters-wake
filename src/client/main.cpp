@@ -164,7 +164,7 @@ struct PracticeServer {
 View stationStudy(const World& w,std::wstring_view name) {
     View v{};v.match=newMatch(w);v.connected=true;v.showRemote=false;v.seconds=7.125f;
     auto& m=v.match;
-    m.phase=Phase::Prepare;m.remaining=32*tickRate;
+    m.phase=Phase::Prepare;m.remaining=prepTicks;
     for(auto& p:m.players)p.active=true;
     v.eye={-3,eyeStanding,16};v.pitch=.073f;
     if(name==L"low"||name==L"high"){
@@ -173,6 +173,12 @@ View stationStudy(const World& w,std::wstring_view name) {
         v.eye={7.56f,1.54f,5.74f};v.yaw=-.039f;
     } else if(name==L"roost") {
         v.eye={-14.42f,1.68f,4.86f};v.yaw=-1.651f;v.pitch=.237f;
+    } else if(name==L"beacon"){
+        v.eye=xyz(w.beacon)+glm::vec3(.15f,1.621f,3.47f);
+        v.yaw=-.022f;v.pitch=-.48f;
+        m.water=.75f;m.phase=Phase::Hunt;m.remaining=beaconTicks-60;v.hunt=1;
+    } else if(name==L"guide"||name==L"guide-alien"){
+        v.help=true;v.seat=name==L"guide"?0:1;v.eye={-4.2f,1.65f,19.65f};
     } else if(name==L"bridge") {
         v.eye={1.88f,5.20f,1.68f};v.yaw=-1.95f;v.pitch=-.145f;
     } else if(name==L"alien" || name==L"cyborg") {
@@ -392,7 +398,7 @@ int run(const Options& opt) {
     if(opt.help){
         std::cout<<"Hunters Wake  /  Undertow\n"
             "  --practice (default) [--record match.jsonl] | --join [--port N] [--impaired]\n"
-            "  --view low|high|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay\n"
+            "  --view low|high|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay|beacon|guide|guide-alien\n"
             "         temple|nape|crest|gills|profile|profile-alien|back|back-alien\n"
             "  --role kestrel|mantle --difficulty relaxed|standard|veteran --seed N  Practice settings\n"
             "  --gallery folder --view A --view B  Batch live Vulkan views in one session\n"
