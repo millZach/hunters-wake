@@ -215,7 +215,7 @@ void checkVault(const Scene& scene,const World& w,Role role) {
         }
     }
     float penetration=0,gap=0,drift=0,bend=0,plantBend=0;
-    float wristStep=0,elbowStep=0;
+    float wristStep=0,elbowStep=0,tipStep=0;
     struct Attempt { Vec3 from;float yaw; };
     const Attempt reel{{11.546512f,0,-16.858658f},4.73672f};
     const Attempt crate{{11.005f,0,9.334954f},1.63529f};
@@ -225,9 +225,10 @@ void checkVault(const Scene& scene,const World& w,Role role) {
     // Begin almost flush with these faces. The wrist can pass right
     // beside the shoulder at these angles, especially with long hands.
     const Attempt close{{-7.8f,0,-8.513f},-.67f};
+    const Attempt flush{{-7.8f,0,-8.513f},0.f};
     const Attempt shortEdge{{-9.94f,0,-8.943f},.67f};
     const Attempt corner{{11.7f,0,-11.993f},.67f};
-    for(auto start:{reel,crate,low,right,left,close,shortEdge,corner})for(bool remote:{false,true}) {
+    for(auto start:{reel,crate,low,right,left,close,flush,shortEdge,corner})for(bool remote:{false,true}) {
         View v{};
         v.seat=remote?1:0;
         v.observer=remote;
@@ -246,7 +247,7 @@ void checkVault(const Scene& scene,const World& w,Role role) {
         if(found==w.solids.end())throw std::runtime_error("Missing grip surface");
         const auto& box=*found;
         const float c=std::cos(p.yaw),s=std::sin(p.yaw);
-        std::array<vec3,2> hold{},lastWrist{},lastElbow{};
+        std::array<vec3,2> hold{},lastWrist{},lastElbow{},lastTip{};
         for(int j=1;j<vaultTicks;++j) {
             p.vault=std::uint8_t(vaultTicks-j);
             v.seconds=46.f+j*dt;
@@ -266,12 +267,17 @@ void checkVault(const Scene& scene,const World& w,Role role) {
                     return root+vec3(c*q.x-s*q.z,q.y,s*q.x+c*q.z);
                 };
                 const auto& bind=scene.bind[int(role)];
+                // The long fingers amplify rotation even with a steady wrist.
+                const auto tip=world(alien?vec3(h?.344f:-.344f,.370f,-.130f):
+                    (h?vec3(.217f,.709f,-.095f):vec3(-.199f,.732f,-.096f)));
                 const auto wrist=world(xyz(bind[8+4*h]));
                 const auto elbow=vec3(pose[index-1]*glm::vec4(xyz(bind[7+4*h]),1));
                 if(j>1) {
+                    tipStep=std::max(tipStep,glm::distance(tip,lastTip[h]));
                     wristStep=std::max(wristStep,glm::distance(wrist,lastWrist[h]));
                     elbowStep=std::max(elbowStep,glm::distance(elbow,lastElbow[h]));
                 }
+                lastTip[h]=tip;
                 lastWrist[h]=wrist;
                 lastElbow[h]=elbow;
                 float nearest=10;
@@ -295,8 +301,8 @@ void checkVault(const Scene& scene,const World& w,Role role) {
     }
     std::cout<<"Vault hands, penetration "<<penetration<<", gap "<<gap<<", drift "<<drift
              <<", wrist radians "<<bend<<", planted "<<plantBend
-             <<", step at wrist "<<wristStep<<", elbow "<<elbowStep<<'\n';
-    if(elbowStep>(alien?.23f:.16f)||wristStep>(alien?.25f:.19f))
+             <<", step at wrist "<<wristStep<<", elbow "<<elbowStep<<", fingertip "<<tipStep<<'\n';
+    if(tipStep>(alien?.26f:.21f)||elbowStep>(alien?.23f:.16f)||wristStep>(alien?.25f:.19f))
         throw std::runtime_error("Vault arm snapped");
     if(bend>2.25f||plantBend>1.49f)throw std::runtime_error("Wrist folded on the climb");
     if(penetration>.01f||gap>.012f||drift>.012f)throw std::runtime_error("Missed vault edge");

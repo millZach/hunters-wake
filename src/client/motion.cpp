@@ -106,7 +106,7 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
 
 // Bring a wrist to a world-anchored task. Preserve the authored arm roll on
 // both sides of the blend and solve the elbow at the true segment lengths.
-enum class Palm { Free, Planted, Gear };
+enum class Palm { Free, Approach, Planted, Gear };
 void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float amount,
               vec3 desired,vec3 direction,Palm mode=Palm::Free,float roll=0) {
     const bool plant=mode!=Palm::Free;
@@ -130,7 +130,7 @@ void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float a
         const float cosine=dot(rest,along);
         const auto swing=cosine<-.99999f?angleAxis(3.14159265f,tangent):
             normalize(quat(1.f+cosine,cross(rest,along)));
-        const float guide=glm::smoothstep(0.f,gear?.551f:.245f,amount);
+        const float guide=glm::smoothstep(0.f,mode==Palm::Planted?.245f:.551f,amount);
         const auto hinge=angleAxis(side*1.70f*guide*amount,along)*swing*tangent;
         pole=mix(oldHinge-root,hinge,guide);
     }
@@ -147,7 +147,10 @@ void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float a
     if(plant) {
         // Hold the palm against the surface while the elbow moves behind it.
         const auto press=handBasis(direction,{side*std::sin(roll),std::cos(roll),0})*transpose(handBasis(finger-wrist,{side,0,0}));
-        const auto q=slerp(quat_cast(mat3(skin[i+2])),quat_cast(press),glm::smoothstep(.02f,gear?.936f:.866f,amount));
+        // Turn as the arm rises. Easing both the reach and the rotation
+        // concentrated most of the fingertip travel in a few frames.
+        const float turnIn=mode==Palm::Approach?amount:glm::smoothstep(.02f,gear?.936f:.866f,amount);
+        const auto q=slerp(quat_cast(mat3(skin[i+2])),quat_cast(press),turnIn);
         skin[i+2]=move(end)*mat4_cast(q)*move(-wrist);
         // Start from the palm and carry its roll back to the elbow.
         // This keeps the blended wrist from collapsing as the hand turns.
@@ -314,7 +317,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     // come up. Transfer it over the wrists once both palms are down.
     const float climbLean=(.41f+.316f*glm::smoothstep(.146f,.323f,climbTime))*brace.b;
     const float load=glm::smoothstep(.0f,.122f,climbTime)*(1-glm::smoothstep(.176f,.332f,climbTime));
-    const auto backStep=hold.outward*((alien?.176f:.10f)*load);
+    const auto backStep=hold.outward*((alien?.205f:.10f)*load);
     const float lean=.047f+.301f*fold+(alien?0.f:.099f)*braceWeight+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.124f:.021f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
         .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+climbLean+stagger.b*(alien?.352f:.073f)-.449f*kneel;
     const float recoil=tagged?follow.c:0.f;
@@ -456,7 +459,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         if(p.vault) {
             // Lift out of the grip before the forearm returns to its stride.
             // The longer hand needs more clearance, especially on a high lip.
-            const float take=glm::smoothstep(.0f,.325f,climbTime);
+            const float take=std::min(1.f,climbTime/.325f);
             const float lowLip=1.f-glm::smoothstep(1.04f,1.31f,p.vaultTo.y-p.vaultFrom.y);
             const float release=glm::smoothstep(s?.542f-.073f*lowLip:.454f,s?.874f:.793f,climbTime);
             const float amount=take*(1.f-release);
@@ -466,21 +469,22 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 goal=mix(from,goal,amount);
                 goal+=vec3(side*(alien?.196f:.104f),alien?.348f:.244f,-.082f)*(4*release*amount);
             } else {
-                const float climb=std::min(1.f,climbTime/.255f);
+                const float climb=std::min(1.f,climbTime/.247f);
                 const float up=std::lerp(climb,glm::smoothstep(0.f,1.f,climb),.52f);
                 const float out=glm::smoothstep(.041f,.325f,climbTime);
                 goal=mix(from,goal,vec3(take,up,out));
                 const float arc=4.f*take*(1-take);
-                goal.y+=(alien?.191f:.162f)*arc;
+                goal.y+=(alien?.201f:.170f)*arc;
+                goal.y+=.059f*glm::smoothstep(.096f,.19f,climbTime)*(1.f-glm::smoothstep(.21f,.314f,climbTime));
                 goal.x+=side*(alien?.093f:.072f)*arc;
                 // Keep the advancing fingertips outside the landing face
                 // until the wrist crests the lip. Only the hand on the
                 // near side of a diagonal entry has to sweep out.
                 const float separation=dot(goal-vec3(0,0,advanced-shift-lip),hold.outward);
-                const float extent=alien?.364f:.244f;
+                const float extent=alien?.372f:.249f;
                 const float pullIn=glm::smoothstep(.0f,.118f,climbTime);
                 const float height=glm::smoothstep(1.04f,1.63f,p.vaultTo.y-p.vaultFrom.y);
-                const float clear=1.f-glm::smoothstep(.124f+.018f*height,.31f+.008f*height,climbTime);
+                const float clear=1.f-glm::smoothstep(.106f+.018f*height,.317f+.008f*height,climbTime);
                 goal+=hold.outward*(pullIn*clear*std::max(0.f,extent-separation));
                 if(alien)goal.z+=.024f*(1.f-glm::smoothstep(.0f,.154f,climbTime));
                 // Leave room for the elbow to fold. Glide along the edge
@@ -495,7 +499,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             // Clear the corner with the wrist. Raising the fingertips
             // vertically here forced two rapid changes of direction.
             const vec3 fingers{.014f*side,-.039f+.051f*liftFingers,-.183f};
-            taskPose(skin,bind,arm+1,side,alien,amount,goal,fingers,Palm::Planted);
+            taskPose(skin,bind,arm+1,side,alien,amount,goal,fingers,release>0?Palm::Planted:Palm::Approach);
         } else if(operate>.001f) {
             // A second input can arrive mid-reach. Keep each confirmed
             // action on its own clock and combine the wrist goals before
