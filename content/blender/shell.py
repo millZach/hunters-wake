@@ -264,7 +264,7 @@ def soles(s):
             strand((31,'67524a' if k>0 else '4c3f3c'),stride,[.0024,.0087,.0094,.0007])
 
 
-def lace(rows,pores):
+def lace(rows,pores,s):
     """Continuous film around a field of rounded openings between the rays."""
     n=len(rows[0]);m=len(rows)
     points=[blender(p)for row in rows for p in row]
@@ -310,7 +310,7 @@ def lace(rows,pores):
     used=sorted({i for face in faces for i in face})
     remap={i:j for j,i in enumerate(used)}
     coords=[coords[i]for i in used]
-    faces=[tuple(remap[i]for i in face)for face in faces]
+    faces=[tuple(remap[i]for i in (reversed(face) if s<0 else face))for face in faces]
     ob=mesh('ALI_cape_30_Lamella',[points[i]for i in used],faces,GILL,[True]*len(faces))
     uv=ob.data.uv_layers.new(name='Rays')
     for poly in ob.data.polygons:
@@ -338,8 +338,8 @@ def fan(s):
             if cells&occupied:continue
             pores.append((x,y,rx,ry,wear.uniform(0,tau)))
             occupied.update((u,v)for u in range(x-1,x+2*rx+1)for v in range(y-1,y+2*ry+1))
-    lengths=[.010*sin(2.14*j+.82*s)+.0058*cos(j*3.1-.6*s)for j in range(15)]
-    tension=[wear.uniform(.014,.037)for j in range(15)]
+    lengths=[.013*sin(2.14*j+.82*s)+.0082*cos(j*3.1-.6*s)for j in range(15)]
+    tension=[wear.uniform(.013,.041)for j in range(15)]
     for j in range(m):
         u=j/(m-1);row=[]
         for i in range(n):
@@ -353,9 +353,13 @@ def fan(s):
             # Each ray starts on the orbital keel. The outer rays bridge
             # the shoulder with a single slope, ending in independent tips.
             start=surface(3.42+7.18*t,.951*s)+V((-.0031*s,-.004,.0018))
-            endX=.096+.272*arch+.014*sin(t*8.)+.014*t
-            endY=1.328+.134*arch+.079*t+.011*sin(t*13+.8*s)
-            endZ=-.317+.584*t+.019*sin(t*9+.51)
+            # The leading edge drapes toward the breastbone. Broader rays
+            # lift over the shoulder and curl behind it at the rear.
+            front=(1.-t)**4
+            endX=.091+.253*arch+.010*sin(t*8.)+.021*t
+            endX+=.013*sin(9.7*t+1.8*s)+.006*sin(19*t-1.116*s)
+            endY=1.326+.136*arch+.062*t+.014*sin(t*12+.97*s)-.023*front
+            endZ=-.319+.589*t+.011*sin(t*8+.812*s)-.012*front
             # A curved film between two rays. Tips finish in a small rounded
             # thickening, with just a few exposed ends extending past it.
             fraction=(sqrt(.021+4*a*(1-a))-.145)*1.155
@@ -368,12 +372,18 @@ def fan(s):
             billow=sin(pi*u)
             flow=cos(2.1*pi*t+1.2*s)
             x=abs(start.x)+(endX-abs(start.x))*u
-            x+=(.002+.0046*phase+.015*flow)*billow
+            x+=(-.027*arch+.0061*phase+.0091*flow-.014*front)*billow
             x+=.0037*sin(46*t+u*9)*u
             y=start.y*(1-u)+endY*u+.0038*phase*billow
-            y+=.009*sin(5*u+4*t)*billow
+            y+=(.0091*sin(5*u+4*t)-.004*arch)*billow
             z=start.z*(1-u)+endZ*u+.0022*sin(tau*a)*billow
-            z+=(-.013*cos(t*pi)+.0103*flow)*billow
+            z+=(-.011*cos(t*pi)+.0131*flow+.031*front)*billow
+            # Gravity draws each unsupported end down. A gentle twist
+            # uncouples the two sides without pinching neighbouring rays.
+            fold=u**3*math.cos(pi*t)
+            x-=.009*fold*(.62+.38*sin(t*20+1.492*s))
+            y-=.009*fold
+            z-=.016*fold*cos(.8*s+8*t)
             p=V((s*x,y,z))
             # Turn the first cartilage ribs out of the brow, over the ear
             # and down into the free web. Here the direction of growth is
@@ -399,12 +409,12 @@ def fan(s):
                 arch_height=(.007+.006*sin(t*pi)**.58+.003*sin(t*21+.7*s))*sin(pi*min(1.,u/.779))
                 between=(.0051+.0038*phase)*sin(min(1.,u/.132)*pi*.5)
                 curl=(.006+.023*arch)*sin(pi*min(1.,u/.805))
-                bend=V((s*(.081+.136*arch)*u,arch_height-(.138+.054*arch)*u,
-                        (.021-.117*t)*u-curl*.42))
+                bend=V((s*(.091+.083*arch)*u,arch_height-(.138+.054*arch)*u,
+                        (.038-.153*t)*u-curl*.65))
                 p=(bud+bend+r*between).lerp(p,crest)
             row.append(p)
         rows.append(row)
-    lace(rows,pores)
+    lace(rows,pores,s)
     for i in range(0,n,step):
         path=[row[i]+V((s*.00138,0,0)) for row in rows]
         r=.00176 if i in (0,n-1) else rand.uniform(.00089,.00196)
@@ -449,7 +459,7 @@ def fan(s):
         tip=path[-1]+(path[-1]-path[-2]).normalized()*rand.uniform(.0006,.0064)
         strand((30,'784429'),path[-8:]+[tip],[.00092,.00126,.00143,.00162,.0016,.00147,.00131,.00097,.00016],6)
         if rand.random()<.74:
-            bead((56,'84412a'),tip,rand.uniform(.00142,.00285),rand.uniform(.004,.0094))
+            bead((56,'84412a'),tip,rand.uniform(.00176,.0031),rand.uniform(.0054,.0102))
     # A fine continuous lip catches light even at grazing incidence.
     lip=[.00059+.00032*cos(pi*i/step)**4+.00016*sin(.86*i+s) for i in range(n)]
     strand((30,'985531'),rows[-1],lip,6)

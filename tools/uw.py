@@ -24,7 +24,7 @@ VIEWS = ("low", "high", "quay", "pier", "strand", "pumps", "operations", "receiv
          "crouch", "crouch-alien", "focus", "shelter", "stairs", "bay",
          "front", "front-alien", "jacket", "boots", "face", "blink", "chest-alien", "stride-alien",
          "sensor", "sensor-front", "sensor-left", "gate", "gate-sharp", "hall", "hall-sharp",
-         "temple", "nape", "crest", "gills", "profile", "profile-alien", "back", "back-alien", "beacon", "guide", "guide-alien",
+         "temple", "nape", "crest", "gills", "blink-alien", "profile", "profile-alien", "back", "back-alien", "beacon", "guide", "guide-alien",
          "switchgear", "salvage", "roofline", "weather", "inlet", "grove", "apron",
          "shelter-alien", "decoy", "decoy-alien", "spent", "latch", "latch-alien", "shelter-top")
 CAMERAS = ("first", "rear", "front", "left", "right")

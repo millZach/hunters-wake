@@ -141,6 +141,26 @@ void checkFace(const Scene& scene) {
     }
     if(!found)throw std::runtime_error("Missing braid directions");
     if(!lashed[0]||!lashed[1])throw std::runtime_error("Missing upper lashes");
+
+    // Both lenses face outward. The third eyelid relies on an unbroken
+    // disc chart, nasal corner first, even on the reflected half.
+    const auto alien=scene.draws[AlienBody];
+    unsigned chart[2]{};
+    for(auto i=alien.first;i<alien.first+alien.count;++i) {
+        const auto& v=scene.vertices[scene.indices[i]];
+        if(v.material!=27)continue;
+        const bool right=v.position.x>0;
+        const vec3 outward{right?.609f:-.609f,.04f,-.794f};
+        if(glm::dot(outward,xyz(v.normal))<=0.f)throw std::runtime_error("Mantle's cornea faces inward");
+        const float x=v.uv[0]/32767.5f-1.f,y=v.uv[1]/32767.5f-1.f;
+        if(x*x+y*y>1.0001f)throw std::runtime_error("Cornea outside blink chart");
+        if(x<-.98f&&std::abs(v.position.x)<.065f)chart[right]|=1;
+        if(x> .98f&&std::abs(v.position.x)>.065f)chart[right]|=2;
+        if(y<-.98f&&v.position.y<1.68f)chart[right]|=4;
+        if(y> .98f&&v.position.y>1.68f)chart[right]|=8;
+        if(x*x+y*y<.00001f)chart[right]|=16;
+    }
+    if(chart[0]!=31||chart[1]!=31)throw std::runtime_error("Incomplete corneal sweep");
 }
 
 void checkSideStep(const World& w,const Scene& scene,Role role) {

@@ -37,7 +37,7 @@ def surface(t,s):
     # its lower edge grows into the frontal ridge.
     shelf=math.exp(-((t-3.97-.51*u)/.62)**2-((u-.69)/.33)**2)
     groove=math.exp(-((t-4.11-.56*u)/.62)**2-((u-.466)/.112)**2)
-    d=(undulate+crest+.0107*shelf-.00243*groove)*rise
+    d=(undulate+crest+.0147*shelf-.00336*groove)*rise
     # Shallow growth folds in the shell itself. Individual filaments
     # along this close-fitting curve would flicker at playing distance.
     root=math.exp(-((t-4.54)/.562)**2-((u-.691)/.197)**2)
@@ -66,29 +66,40 @@ def socket(s):
     up=right.cross(out)*s
     def orbital(a,r,depth):
         x,y=cos(a),sin(a)
-        h=(.0216 if y>0 else .0199)
-        return o+right*(.0260*r*x)+up*(h*r*y*(1-.146*x*x-.096*x)+.0051*x*r)+out*(depth-.0023*x*x*r*r)
-    def loop(r,depth):
-        return [orbital(k*tau/60,r,depth) for k in range(61)]
-    grid(EYE,[loop(.001+.999*u/19,.002+.0111*(1-(u/19)**2)) for u in range(20)])
+        h=.0168 if y>0 else .0176
+        return o+right*(.0267*r*x)+up*(h*r*y*(1-.287*x*x-.107*x)+.0067*x*r)+out*(depth-.0023*x*x*r*r)
+    # Close the cornea with a single pole and continuous rings. No UV
+    # or normal seam crosses the glint. Both eyes use the same nasal
+    # corner as the origin of the protective membrane's sweep.
+    lens=[orbital(0.,0.,.01164)];disc=[(.5,.5)];faces=[]
+    for j in range(1,23):
+        r=j/22
+        for k in range(60):
+            a=k*tau/60
+            i=len(lens);n=i+1 if k<59 else i-59
+            lens.append(orbital(a,r,.002+.00964*(1-r*r)))
+            disc.append((.5+.5*r*cos(a),.5+.5*r*sin(a)))
+            f=(0,n,i) if j==1 else (i-60,n-60,n,i)
+            faces.append(tuple(reversed(f)) if s<0 else f)
+    geom(EYE,lens,faces,True,disc)
     rows=[]
     for j in range(21):
         u=j/20;row=[]
         for i in range(61):
             a=tau*i/60;x,y=cos(a),sin(a)
             # Heavy dorsal hood over a thin, flexible lower lid.
-            slack=.4+.6*max(0.,y+.17*x)
+            slack=.316+.69*max(0.,y+.119*x)
             lip=.00138*sin(4*pi*u+.26*cos(4*a))*(.42+.58*slack)
-            p=orbital(a,1+u*(.404+.287*slack+.08*cos(3*a)),.00212+lip)
+            p=orbital(a,1+u*(.404+.287*slack+.08*cos(3*a)),.002+lip*min(1.,u*20))
             q=V((s*(.069+.063*x-.013*max(0,y)),1.609+.044*y+.034*x,
                  -.286+.062*x+.032*x*x-.017*y))
             p=p.lerp(q,u**1.38)
-            p+=out*((.00427+.00443*slack)*sin(u*pi)+.00042*sin(26*a-u*10))
+            p+=out*((.0036+.0083*slack)*sin(u*pi)+.00042*sin(26*a-u*10)*min(1.,u*20))
             row.append(p)
         rows.append(row)
-    grid((31,'292426'),rows[:4])
-    grid((29,'504432'),rows[3:8])
-    grid((29,'92816c'),rows[7:])
+    grid((31,'292426'),rows[:4],s<0)
+    grid((29,'504432'),rows[3:8],s<0)
+    grid((29,'92816c'),rows[7:],s<0)
     strand(MOUTH,rows[0],[.0011+.00046*sin(i*pi/30+.4) for i in range(61)],8)
     fold=[rows[4][i] for i in range(33)]
     strand((31,'312826'),fold,[.00017+.00124*sin(i*pi/32)**.61 for i in range(33)],7)
@@ -107,17 +118,17 @@ def socket(s):
         for j in range(11):
             u=j/10
             v=p.lerp(q,u)
-            v+=out*(sin(pi*u)*(.0039+.00087*cos(21*a+u*3)))
+            v+=out*(sin(pi*u)*(.00538+.00093*cos(21*a+u*3)))
             line.append(v)
         lids.append(line)
-    grid((29,'a89781'),lids,s<0)
+    grid((29,'a89781'),lids,s>0)
 
 
 def mandible(s):
     """The jaw, lower cheek and return to the neck form a closed arch."""
-    upper=[(.0,1.524,-.341),(.022,1.57,-.345),(.046,1.595,-.319),
+    upper=[(.0,1.519,-.341),(.022,1.566,-.346),(.046,1.594,-.32),
            (.081,1.616,-.277),(.113,1.644,-.224),(.114,1.632,-.118)]
-    edge=[(.0,1.513,-.339),(.03,1.525,-.331),(.058,1.544,-.307),
+    edge=[(.0,1.514,-.339),(.03,1.524,-.331),(.058,1.549,-.307),
           (.086,1.569,-.278),(.12,1.593,-.201),(.105,1.548,-.128)]
     inner=[(.0,1.514,-.337),(.0,1.509,-.304),(.0,1.504,-.281),
            (.0,1.503,-.244),(.0,1.499,-.207),(.0,1.509,-.143)]
@@ -138,20 +149,20 @@ def mandible(s):
                 p.z-=.0063*sin(pi*u)*w
             else:
                 bead=sin(pi*v)**.7
-                g=(.0113*sin(pi*v)+.00107*sin(5*pi*v+.71*sin(t*2))+
-                   .00054*sin(t*11+v*29)-.0036*math.exp(-((v-.605)*17.)**2))
+                g=(.0098*sin(pi*v)+.00073*sin(5*pi*v+.71*sin(t*2))+
+                   .00054*sin(t*11+v*29)-.00228*math.exp(-((v-.605)*14.)**2))
                 p.x+=g*w
                 p.z-=(g*.79+.0034)*w*bead
             p.x*=s
             row.append(p)
         rows.append(row)
-    grid((29,'94816d'),[r[:19]for r in rows],s<0)
-    grid((31,'503427'),[r[18:]for r in rows],s<0)
+    grid((29,'94816d'),[r[:19]for r in rows],s>0)
+    grid((31,'503427'),[r[18:]for r in rows],s>0)
     for k in (11,19):
         strand(MOUTH if k==11 else ROOT,[r[k]for r in rows],
-               [.00009+(.00091 if k==11 else .00019)*sin(pi*i/50)**1.12 for i in range(51)],6)
+               [.00009+(.00068 if k==11 else .00019)*sin(pi*i/50)**1.12 for i in range(51)],6)
     strand((31,'2d1716'),[r[0]for r in rows[:26]],
-           [.00033+.00171*sin(pi*i/25)for i in range(26)],7)
+           [.00033+.00133*sin(pi*i/25)for i in range(26)],7)
     # The medial lip runs to the lower point. Both halves use the same
     # centreline, including when the upper neck flexes.
     if s>0:
@@ -165,8 +176,8 @@ def crown_shell():
     for i in range(100):
         t=i/9
         f=max(0.,min(1.,(i-10)/11))
-        center=.216+.031*sin(f*pi*.814)+.238*f
-        span=.008+.209*sin(pi*f)**.56*(.628+.58*f)
+        center=.188+.022*sin(f*pi*.814)+.218*f
+        span=.009+.149*sin(pi*f)**.568*(.468+.779*f)
         def lateral(j):
             a=abs(j)
             low=center-span
@@ -174,10 +185,10 @@ def crown_shell():
             u=low*a/12 if a<=12 else low+(a-12)*span/5 if a<=22 else high+(1-high)*(a-22)/24
             return math.copysign(u,j)
         rows.append([surface(t,lateral(j))for j in range(-46,47)])
-    grid(NACRE,rows[:11])
-    grid(NACRE,rows[21:])
+    grid(NACRE,rows[:11],True)
+    grid(NACRE,rows[21:],True)
     for a,b in [(0,24),(34,58),(68,92)]:
-        grid(NACRE,[r[a:b+1]for r in rows[10:22]])
+        grid(NACRE,[r[a:b+1]for r in rows[10:22]],True)
     for start,s in [(24,-1),(58,1)]:
         end=start+10
         rim=rows[10][start:end]+[rows[i][end]for i in range(10,21)]

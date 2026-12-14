@@ -230,7 +230,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         v.eye=xyz(subject.feet)+glm::vec3(full?4.28f:portrait?1.47f:2.03f,y,0);
         v.fov=full?(alien?27.47f:25.9f):portrait?13.8f:name==L"stride-alien"?31.f:20.9f;
         v.yaw=-1.57079633f;v.pitch=0.f;
-    } else if(name==L"temple" || name==L"nape" || name==L"crest" || name==L"gills" ||
+    } else if(name==L"temple" || name==L"nape" || name==L"crest" || name==L"gills" || name==L"blink-alien" ||
               name==L"profile" || name==L"profile-alien" || name==L"back" || name==L"back-alien") {
         const bool alien=name==L"gills" || name==L"crest" || name.ends_with(L"-alien");
         const bool full=name.starts_with(L"profile") || name.starts_with(L"back");
@@ -238,8 +238,9 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         v.showRemote=true;
         auto& subject=m.players[1-v.seat];
         subject.feet={-4.64f,0,8.38f};
+        if(name==L"blink-alien")v.seconds=7.538f;
         subject.yaw=name.starts_with(L"back")?-1.57f:name.starts_with(L"profile")?0.f:
-                    name==L"temple"?.81f:name==L"nape"?-1.232f:name==L"crest"?1.13f:.39f;
+                    name==L"temple"?.81f:name==L"nape"?-1.232f:(name==L"crest"||name==L"blink-alien")?1.13f:.39f;
         subject.pitch=full?0.f:-.08f;
         v.eye=xyz(subject.feet)+glm::vec3(full?3.01f:alien?1.46f:1.14f,full?.962f:alien?1.648f:1.606f,full?0.f:alien?-.19f:-.092f);
         v.fov=full?39.f:alien?29.f:25.f;v.yaw=-1.57079633f;v.pitch=full?-.021f:-.057f;

@@ -64,7 +64,9 @@ def accessibility(prefix, reach, samples=12):
         if convert:
             layer=me.color_attributes.new(name='Pigment',type='BYTE_COLOR',domain='POINT')
             base=tuple((int(hex_color[i:i+2],16)/255)**2 for i in (0,2,4))
-        face=ob.name.startswith("CYB_head_24_Pigment")
+        face=ob.name.startswith(("CYB_head_24_Pigment","ALI_head_27_","ALI_head_29_bcad9f",
+                                 "ALI_head_29_94816d","ALI_head_29_504432","ALI_head_29_92816c",
+                                 "ALI_head_31_292426"))
         values=[exposure(v,face) for v in me.vertices]
         # One ring of Jacobi smoothing tames quantization on smooth cheeks.
         total=[x*3 for x in values]

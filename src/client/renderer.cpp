@@ -105,15 +105,15 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
 }
 // Resolve gaze in the animated head's local space. Nothing here changes
 // targeting, visibility, input or either player's view direction.
-vec4 kestrelExpression(const View& v,const World& world,const FrameData& f) {
+vec4 hunterExpression(const View& v,const World& world,const FrameData& f,int i) {
     const auto& m=v.match;
-    const int i=m.players[0].role==Role::Cyborg?0:1;
     const float aim=i==v.seat?v.localAim:v.remoteAim;
     if(!v.body&&v.showRemote&&v.glance!=0.f&&i!=v.seat) {
         const auto& subject=m.players[i];
         const auto model=glm::rotate(moveTo(xyz(subject.feet)),-subject.yaw,vec3(0,1,0));
         const auto head=model*f.bones[4];
-        const auto eyes=vec3(head*vec4(0,1.634f,-.146f,1));
+        const auto center=subject.role==Role::Cyborg?vec4(0,1.634f,-.146f,1):vec4(0,1.681f,-.311f,1);
+        const auto eyes=vec3(head*center);
         auto local=glm::transpose(glm::mat3(head))*glm::normalize(v.eye-eyes);
         return {std::clamp(local.x,-.64f,.64f),std::clamp(local.y,-.23f,.23f),.19f,-.35f};
     }
@@ -221,7 +221,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     lastViewProj=frame.viewProj;
     lastEye=v.eye;historyRound=v.match.round;++frameNumber;
     animate(frame.bones,bind,v,footing);
-    frame.kestrel=kestrelExpression(v,footing,frame);
+    frame.kestrel=hunterExpression(v,footing,frame,kestrel);
+    frame.mantle=hunterExpression(v,footing,frame,1-kestrel);
     // Anchor soft ground shadows to the same skinned toes as the visible
     // models. A lifted foot loses its contact independently of its partner.
     for(int local=0;local<2;++local) {
