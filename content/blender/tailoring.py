@@ -214,8 +214,8 @@ def shoulders():
                 arch=sin(pi*v)
                 if upper:
                     top=1.432+.019*arch+.004*sin(4*a)
-                    hem=1.278+.069*arch**1.72+.0041*sin(7*a+.92)
-                    ease=.006+.039*t**2+.0073*arch+.0044*sin(9*a+3*t)*t
+                    hem=1.302+.044*arch**1.48+.0041*sin(7*a+.92)
+                    ease=.005+.023*t**2+.0068*arch+.0044*sin(9*a+3*t)*t
                 else:
                     top=1.383+.013*arch
                     hem=1.204+.006*sin(3*a)-.013*arch+.0034*cos(7*a)
@@ -289,12 +289,12 @@ def coat():
 
 
 arm_profile=[
-    (.891,.288,-.056,.043,.042),(.929,.282,-.047,.043,.044),
-    (.966,.281,-.027,.050,.055),(1.041,.275,.008,.057,.061),
-    (1.086,.27,.018,.062,.066),(1.123,.262,.022,.060,.064),
-    (1.17,.251,.017,.059,.062),(1.258,.229,-.002,.065,.075),
-    (1.332,.214,-.009,.066,.083),(1.38,.205,-.013,.065,.085),
-    (1.406,.197,-.014,.062,.079),(1.426,.183,-.012,.051,.062),
+    (.891,.288,-.056,.043,.042),(.929,.282,-.047,.042,.042),
+    (.966,.281,-.027,.046,.049),(1.041,.275,.008,.052,.056),
+    (1.086,.27,.018,.055,.059),(1.123,.262,.022,.050,.053),
+    (1.17,.251,.017,.051,.053),(1.258,.229,-.002,.060,.069),
+    (1.332,.214,-.009,.064,.078),(1.38,.205,-.013,.064,.081),
+    (1.406,.197,-.014,.061,.077),(1.426,.183,-.012,.051,.062),
     (1.445,.166,-.016,.035,.042),(1.452,.151,-.017,.007,.011)]
 
 
@@ -381,7 +381,18 @@ def sleeve(s):
         delta+=elbow*(.0041*cos(5*a+y*21)+.0022*sin(8*a-y*19))
         delta+=bell((y-1.332)*11.)*.0067*pleat((a-1.71)+3.89*(y-1.316),.162)
         delta+=bell((y-1.351)*13.)*.0042*cos(a*9+21*y)
-        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.96-.11*elbow)
+        # Rain cloth draws taut across the outside of the elbow and stacks
+        # in alternating diagonal folds along the inside of the arm.
+        pull=sin(a+.28*s)
+        delta+=bell((y-1.127)/.105)*(
+            .0093*pleat(y-1.128+.038*cos(a-.94*s)+.0036*sin(a*3),.0096)
+            -.0057*pleat(y-1.084-.069*pull,.0084))*(.6+.37*ca)
+        delta+=.0082*pleat(y-1.268+.052*sin(a+.73*s),.014)*bell((y-1.24)/.071)
+        delta+=.0048*pleat(y-1.375-.029*cos(2*a-.82*s),.011)*bell(1.53*sin(.5*(a-1.52)))
+        yoke=bell((y-1.383)/.045)*bell(1.46*sin(.5*(a-2.07)))
+        delta+=yoke*(.0079*pleat(y-1.384+.024*cos(a-.58*s)+.0031*sin(3*a),.012)
+                     +.0041*pleat(y-1.411+.019*cos(a+.29*s),.0076))
+        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.95-.073*elbow)
         d*=1-.094*bell((y-1.30)/.146)-.065*bell((y-1.011)/.106)
         w*=1-.057*bell((y-1.035)/.125)
         return V((s*(x+sa*(w+delta+lift)),y,z-ca*(d+delta+lift)))
@@ -458,58 +469,108 @@ def straps():
                 row.append(v)
             bridge.append(row)
         whole=front+bridge+rear[::-1]
+        # Lay the strap over both shoulders as one piece. Smooth the two
+        # changes of sampling direction without chasing the fabric grain.
+        for _ in range(5):
+            moved=[]
+            for j in range(len(front)-7,len(front)+len(bridge)+7):
+                for i,p in enumerate(whole[j]):
+                    along=(whole[j-1][i]+whole[j+1][i])*.5
+                    across=whole[j][0].lerp(whole[j][-1],i/8)
+                    moved.append((p,p.lerp(along,.53).lerp(across,.21)))
+            for point,value in moved:
+                point[:]=value
         panel(HIDE,whole)
         for col in (0,8):
-            mark(CORD,[r[col]for r in whole],.00174)
+            mark(CORD,[r[col]for r in whole],.00146)
+        for col in (1,7):
+            stitches([row[col]for row in bridge],.005,(0,.00121,0),.0005,EDGE)
         for side,rows in [(-1,front),(1,rear)]:
             out=V((0,0,.00126*side))
             for col in (1,7):
-                stitches([r[col]for r in rows],.0064,out,.00038,EDGE)
-            for i in ((20,58) if side<0 else (22,)):
+                stitches([r[col]for r in rows],.0059,out,.00047,EDGE)
+            for i in ((20,58) if side<0 else (22,71)):
                 adjuster(rows,i,side)
 
 
 def roll():
-    """Canvas wrapped over itself under a pair of tight leather straps."""
+    """A soft tarpaulin roll. The webbing pinches each layer against the belt."""
+    def edge(s,a):
+        return s*(.173+.0031*cos(3*a+s)+.0017*sin(8*a-2*s)+.0011*sin(15*a+s))
+
     def wrap(x,a,lift=0):
         u=abs(x)
-        grip=bell((u-.115)/.021)
-        fold=.0036*cos(3*a+24*x)+.0027*sin(6*a-16*x)+.0019*cos(11*a+8*x)
-        gather=.0029*pleat(u-.147+.009*sin(5*a+4*x),.009)
-        r=.072-.0084*grip+(.99-.84*grip)*(fold+gather)+lift
-        return V((x,1.056-r*cos(a)-.0029*cos(18*x),.175+r*sin(a)))
-    def turn(x):
-        a=2.144+.21*sin(11*x)+.056*cos(51*x)
-        # The last turn ends in an overlapping edge with a stitched hem.
-        return [wrap(x,a+tau*j/76,.0063*(j/76-.7))for j in range(77)]
-    rows=[turn(x*.176/40)for x in range(-40,41)]
-    panel((17,'524437'),rows)
-    for k in (-3,-1):
-        path=[r[k]for r in rows]
-        mark(EDGE if k==-1 else CORD,path,.00172)
-        if k==-3:stitches(path,.006,(0,.0017,.0015),.00062)
+        cuff=bell((u-.112)/.018)
+        fold=.0035*cos(3*a+23*x)+.0029*sin(6*a-13*x)+.0014*cos(11*a+9*x)
+        fold+=.0041*pleat(u-.148+.009*sin(5*a+4*x),.009)
+        fold+=.0037*pleat(sin(a-1.44+.33*sin(14*x)),.17)*(.5+.5*sin(a))
+        r=lift+(.98-.79*cuff)*fold-.008*cuff-.0027*bell((u-.111)/.037)
+        y=1.049-.0048*cos(21*x)-.021*x
+        z=.161+.0032*sin(23*x)
+        return V((x,y-(.058+r)*cos(a)+.0047*sin(a),z+(.062+r)*sin(a)))
+
+    def lip(x):
+        return 1.89+.21*sin(14*x)+.072*cos(43*x)-.034*sin(102*x)
+
+    def turn(t):
+        row=[]
+        for j in range(85):
+            v=j/84
+            a=lip(.173*t)+tau*v
+            x=.173*t+t**5*(abs(edge(1 if t>=0 else -1,a))-.173)
+            row.append(wrap(x,a,.0073*(v-.75)+.0023*bell((v-.98)/.013)))
+        return row
+
+    rows=[turn(k/52)for k in range(-52,53)]
+    panel((17,'483e36'),rows)
+    tail=[r[-1]for r in rows]
+    panel(HIDE,[tail,[p+V((0,-.0017,-.0053))for p in tail]])
+    mark(EDGE,tail,.00137)
+    stitches([r[-3]for r in rows],.0053,(0,.0008,.0013),.00053,EDGE)
     for s in (-1,1):
-        edge=rows[0 if s<0 else -1]
-        center=V((s*.176,1.056,.175))
-        geom(WEB,[center]+edge,[(0,i+2,i+1)if s>0 else(0,i+1,i+2)for i in range(len(edge)-1)])
-        spiral=[]
-        for j in range(286):
-            t=j/285
-            a=2.194+tau*(t-1)*4.68
-            p=center.lerp(wrap(s*.176,a),.073+.904*t)
-            p.x+=s*(.0017+.0026*sin(a*2+t*27))
-            spiral.append(p)
-        strand(HIDE,spiral,.00578,9)
-        mark(EDGE,edge,.0025)
+        rim=rows[0 if s<0 else -1]
+        center=V((s*.172,1.045-.004*s,.16))
+        # Shadow between folded plies. Leave portions of this backing exposed
+        # where the canvas is tucked under itself, especially near the core.
+        recess=V((s*.016,0,0))
+        lining=[p-recess for p in rim]
+        panel(CORD,[rim,lining],flip=s<0)
+        geom((17,'2c2623'),[center-recess]+lining,
+             [(0,i+2,i+1)if s>0 else(0,i+1,i+2)for i in range(len(rim)-1)])
+        plies=[]
+        for j in range(346):
+            t=j/345
+            a=lip(s*.173)+tau*(t-1)*3.61
+            x=edge(s,a)
+            p=wrap(x,a)
+            fold=.0025*sin(3*a+11*t+s)+.0014*cos(8*a+s)
+            step=.062+.922*t+.036*sin(2*a-9*t+s)*(1.-t)
+            # Broad, almost flat doubled fabric with a bevel on the outer
+            # edge of the fold. Avoid a stack of round concentric cords.
+            row=[]
+            for width,bulge in [(-.238,-.006),(-.188,.0008),(-.064,.0022),
+                                (-.032,.0034),(-.012,.0035),(0.,-.0029)]:
+                q=center.lerp(p,max(.015,step+width*min(1.,t*4.)))
+                q.x+=s*((.0026+fold)*(.58+.42*t)+bulge)
+                q.y+=.0031*(1-t)*sin(a*2+s)
+                q.z-=.0042*(1-t)*sin(a-s)
+                row.append(q)
+            plies.append(row)
+        panel(TWILL,plies,flip=s<0)
+        mark((17,'635347'),[r[4]for r in plies],.00126)
+        mark(CORD,rim,.00162)
+        stitches(rim,.0057,(s*.0011,0,0),.00046,EDGE)
         strap=[]
         for j in range(81):
             angle=tau*j/80
-            strap.append([wrap(s*.115+.0035*(k-4),angle,.0052)for k in range(9)])
+            strap.append([wrap(s*.112+.00285*(k-4)+.0015*sin(angle+s),angle,
+                               .0053+.0012*sin(pi*k/8))for k in range(9)])
         panel(WEB,strap,flip=True)
         for k in (0,8):
-            mark(EDGE,[row[k]for row in strap],.00163)
-            stitches([row[1 if k==0 else 7]for row in strap[8:33]],.0059,(0,0,.00139),.00046)
-        adjuster(strap,21,1)
+            path=[row[k]for row in strap]
+            mark(CORD,path,.00151)
+            stitches([row[1 if k==0 else 7]for row in strap[8:33]],.0059,(0,0,.00139),.00046,EDGE)
+        adjuster(strap,19+s,1)
 
 
 def belt():
