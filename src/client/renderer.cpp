@@ -164,8 +164,20 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             const auto role=a==AlienBody?1:0;
             if((a==CyborgBody||a==AlienBody)&&pass!=Terrain)
                 issue((pass==Sun&&!nearTile?visibility.silhouette:visibility.midDetail)[role]);
-            else if(speed<0&&pass==Terrain&&!v.observer)issue(visibility.firstPerson[role]);
-            else issue(draws[a]);
+            else if(speed<0&&pass==Terrain&&!v.observer) {
+                const auto local=std::span(frame.bones).subspan<jointCount,jointCount>();
+                visibility.firstPerson[role].collect(visibleBody,matrix*model,local);
+                for(const auto part:visibleBody)issue(part);
+            } else if(a==CyborgBody || a==AlienBody) {
+                // Use projected size, so a narrow field of view or a higher
+                // output resolution buys back detail at the same distance.
+                const vec3 at=vec3(model[3])+vec3(0,.94f,0);
+                const float nearSide=glm::distance(v.eye,at)-1.03f;
+                const float focal=.5f*float(size.height)/std::tan(glm::radians(v.fov)*.5f);
+                if(nearSide>std::max(8.5f,1.27f*focal*Visibility::mediumCell))issue(visibility.midDetail[role]);
+                else if(nearSide>std::max(3.85f,1.27f*focal*Visibility::nearCell))issue(visibility.nearDetail[role]);
+                else issue(draws[a]);
+            } else issue(draws[a]);
         };
         const auto& other=v.match.players[1-v.seat];
         if(other.active&&v.showRemote) {

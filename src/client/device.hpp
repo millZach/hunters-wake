@@ -97,6 +97,7 @@ struct Renderer::Impl {
     Buffer vertices,indices;
     Visibility visibility;
     std::vector<std::uint32_t> visible;
+    std::vector<Draw> visibleBody;
     std::array<Draw,AssetCount> draws{};
     std::array<Vec3,supplyCount> pickups{};
     std::array<BindPose,2> bind{};

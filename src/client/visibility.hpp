@@ -14,9 +14,22 @@ struct Frustum {
     explicit Frustum(const glm::mat4& viewProjection);
     bool sees(glm::vec3 center,glm::vec3 extent) const;
 };
+// First-person geometry is clustered in its original triangle order, so
+// skipping hidden clusters leaves the depth and material ordering unchanged.
+struct BodyRanges {
+    struct Bound { glm::vec3 center,extent; unsigned joint; };
+    struct Range { Draw draw; std::uint32_t first,end; };
+    std::vector<Bound> bounds;
+    std::vector<Range> ranges;
+    void partition(const Scene&,std::span<const std::uint32_t>,Draw);
+    void collect(std::vector<Draw>& out,const glm::mat4& clip,
+                 std::span<const glm::mat4,jointCount> pose) const;
+};
 struct Visibility {
     std::vector<Batch> chunks;
-    std::array<Draw,2> firstPerson{},silhouette{},midDetail{};
+    static constexpr float mediumCell=.007f, nearCell=.0031f;
+    std::array<Draw,2> silhouette{},midDetail{},nearDetail{};
+    std::array<BodyRanges,2> firstPerson;
     // Reorder the station index range only. Vertices and the other asset
     // offsets retain their cooked layout. Append first-person subsets.
     std::vector<std::uint32_t> partition(const Scene&);

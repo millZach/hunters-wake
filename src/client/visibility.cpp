@@ -10,7 +10,7 @@ using glm::vec3;
 namespace {
 // Use real rigged vertices for lower resolution passes. The representative
 // closest to each cell centre keeps its UVs, skin weights and material.
-// The full-resolution camera always draws the original mesh.
+// Close inspection and active first-person body parts retain the original mesh.
 Draw reducedHunter(const Scene& scene,Draw src,std::vector<std::uint32_t>& packed,float cell) {
     struct Pick {std::uint32_t index;float score;};
     std::unordered_map<std::uint64_t,Pick> groups;
@@ -24,16 +24,18 @@ Draw reducedHunter(const Scene& scene,Draw src,std::vector<std::uint32_t>& packe
         return std::pair{(std::uint64_t(v.material)<<48)|(axis(center.x)<<32)|
                         (axis(center.y)<<16)|axis(center.z),glm::dot(pos-center,pos-center)};
     };
-    std::vector<std::uint64_t> codes(scene.vertices.size(),UINT64_MAX);
+    // Rehashing an unordered_map preserves references to its elements.
+    // Cache the choice per shared vertex to avoid hashing every index again.
+    std::vector<const Pick*> selected(scene.vertices.size());
     for(std::uint32_t i=src.first;i<src.first+src.count;++i) {
         const auto index=scene.indices[i];
-        if(codes[index]!=UINT64_MAX)continue;
+        if(selected[index])continue;
         const auto [code,d]=key(index);
-        codes[index]=code;
         auto [it,inserted]=groups.try_emplace(code,Pick{index,d});
         if(!inserted && d<it->second.score)it->second={index,d};
+        selected[index]=&it->second;
     }
-    const auto vertex=[&](std::uint32_t i) {return groups.at(codes[scene.indices[i]]).index;};
+    const auto vertex=[&](std::uint32_t i) {return selected[scene.indices[i]]->index;};
     Draw result{std::uint32_t(packed.size()),0};
     for(std::uint32_t i=src.first;i<src.first+src.count;i+=3) {
         const auto a=vertex(i),b=vertex(i+1),c=vertex(i+2);
@@ -58,12 +60,70 @@ bool Frustum::sees(vec3 p,vec3 e) const {
     return true;
 }
 
+// A triangle can span a joint, so testing only its strongest influence is
+// unsafe. Enclose each weighted endpoint, then conservatively test the union
+// of all contributing boxes against each plane after skinning.
+void BodyRanges::partition(const Scene& scene, std::span<const std::uint32_t> packed, Draw draw) {
+    constexpr std::uint32_t step=3*224;
+    ranges.clear();bounds.clear();
+    const auto end=draw.first+draw.count;
+    for(auto first=draw.first;first<end;first+=step) {
+        const auto last=std::min(first+step,end);
+        std::array<vec3,jointCount> low{},high{};
+        low.fill(vec3(1e9f));
+        high.fill(vec3(-1e9f));
+        for(auto i=first;i<last;++i) {
+            const auto& vertex=scene.vertices[packed[i]];
+            const auto& p=vertex.position;
+            for(unsigned shift=0;shift<32;shift+=8) {
+                if(!((vertex.weights>>shift)&255))continue;
+                const auto k=(vertex.joints>>shift)&255;
+                if(k>=jointCount)throw std::runtime_error("Invalid joint in body mesh");
+                low[k]=glm::min(low[k],vec3(p.x,p.y,p.z));
+                high[k]=glm::max(high[k],vec3(p.x,p.y,p.z));
+            }
+        }
+        const auto begin=std::uint32_t(bounds.size());
+        for(unsigned i=0;i<jointCount;++i) {
+            if(high[i].x<low[i].x)continue;
+            bounds.push_back({(low[i]+high[i])*.5f,(high[i]-low[i])*.5f+vec3(.001f),i});
+        }
+        if(begin==bounds.size())throw std::runtime_error("Unweighted body mesh");
+        ranges.push_back({{first,last-first},begin,std::uint32_t(bounds.size())});
+    }
+}
+
+void BodyRanges::collect(std::vector<Draw>& out,const glm::mat4& clip,
+                         std::span<const glm::mat4,jointCount> pose) const {
+    out.clear();
+    std::array<std::array<glm::vec4,6>,jointCount> planes;
+    for(unsigned i=0;i<jointCount;++i)planes[i]=Frustum(clip*pose[i]).planes;
+    for(const auto& r:ranges) {
+        unsigned outside=63;
+        for(auto k=r.first;k<r.end && outside;++k) {
+            const auto& b=bounds[k];
+            unsigned rejected=0;
+            for(unsigned i=0;i<6;++i) {
+                const auto& plane=planes[b.joint][i];
+                const vec3 n(plane);
+                const float farthest=glm::dot(n,b.center)+plane.w+glm::dot(glm::abs(n),b.extent);
+                if(farthest<-.0001f)rejected|=1u<<i;
+            }
+            outside&=rejected;
+        }
+        if(outside)continue;
+        if(!out.empty() && out.back().first+out.back().count==r.draw.first)
+            out.back().count+=r.draw.count;
+        else out.push_back(r.draw);
+    }
+}
+
 std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
     struct Cell {
         vec3 low{1e9f},high{-1e9f};
         std::vector<std::uint32_t> indices;
     };
-    std::map<std::array<int,3>,Cell> cells;
+    std::map<std::array<int,4>,Cell> cells;
     std::vector<std::uint32_t> packed=scene.indices;
     const auto position=[&](std::size_t i) {
         const auto& p=scene.vertices[scene.indices[i]].position;
@@ -74,8 +134,11 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         const auto a=position(k),b=position(k+1),c=position(k+2);
         const auto p=(a+b+c)/3.f;
         const float range=std::max(std::abs(p.x),std::abs(p.z));
-        const int scale=range<28?6:range<82?14:48;
-        auto& cell=cells[{int(std::floor(p.x/scale)),int(std::floor(p.z/scale)),scale}];
+        // Do not enlarge a deck cell to include the trees and entire
+        // cliff behind it. Separate slabs also tighten both sun cascades.
+        const int scale=range<28?4:range<82?10:34;
+        auto& cell=cells[{int(std::floor(p.x/scale)),int(std::floor(p.z/scale)),
+                          int(std::floor((p.y+1.5f)/(2*scale))),scale}];
         cell.low=glm::min(cell.low,glm::min(a,glm::min(b,c)));
         cell.high=glm::max(cell.high,glm::max(a,glm::max(b,c)));
         cell.indices.insert(cell.indices.end(),scene.indices.begin()+k,scene.indices.begin()+k+3);
@@ -92,7 +155,7 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
     }
     if(dst!=site.first+site.count)throw std::logic_error("Station index count changed during partition");
     for(unsigned role=0;role<firstPerson.size();++role) {
-        auto& draw=firstPerson[role];
+        Draw draw{};
         draw.first=std::uint32_t(packed.size());
         const auto actor=scene.draws[role?AlienBody:CyborgBody];
         for(auto k=actor.first;k<actor.first+actor.count;k+=3) {
@@ -103,8 +166,10 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
             packed.insert(packed.end(),scene.indices.begin()+k,scene.indices.begin()+k+3);
         }
         draw.count=std::uint32_t(packed.size())-draw.first;
+        firstPerson[role].partition(scene,packed,draw);
         silhouette[role]=reducedHunter(scene,actor,packed,.018f);
-        midDetail[role]=reducedHunter(scene,actor,packed,.007f);
+        midDetail[role]=reducedHunter(scene,actor,packed,mediumCell);
+        nearDetail[role]=reducedHunter(scene,actor,packed,nearCell);
     }
     return packed;
 }
