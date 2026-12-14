@@ -93,6 +93,7 @@ with Session() as match:
 .\uw.cmd build
 .\uw.cmd build --offline
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
+.\uw.cmd gallery front face blink nape front-alien crest gills --width 960 --height 900 --output out/hunters
 .\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 1440 --seat 1 --output out/match
 .\uw.cmd pace --replay scenarios/first-hunt.jsonl --from-tick 1440 --frames 121 --output out/release.png
 .\uw.cmd listen --replay scenarios/first-hunt.jsonl --seat 0 --output out/round.wav

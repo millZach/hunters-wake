@@ -1,5 +1,6 @@
 """Rebuild with tools/build.ps1 -Reexport. No image or video rendering is needed."""
 from pathlib import Path
+import math
 import sys
 import bpy
 
@@ -49,8 +50,23 @@ flush()
 # Tailor Kestrel's jacket, limbs and webbing to the narrow shoulder profile.
 # Joint pivots follow the same lateral adjustment in rig.skeleton.
 for ob in bpy.context.scene.objects:
+    if ob.type=='MESH' and ob.name.startswith(('ALI_head','ALI_cape')):
+        # Lift the crown and taper the transition to the anchored gill tips.
+        # Both surfaces share this rest-space profile before the skin binds.
+        for v in ob.data.vertices:
+            t=max(0.,min(1.,(v.co.z-1.278)/.297))
+            t=t*t*(3.-2.*t)
+            v.co.z+=.059*t
+            v.co.y+=.012*t
+            v.co.x*=1.-.083*t
+        ob.data.update()
     if ob.type=='MESH' and ob.name.startswith('CYB_') and not ob.name.startswith('CYB_head'):
         for v in ob.data.vertices:
+            if ob.name.startswith('CYB_glove'):
+                # Fit the glove to the neutral wrist before binding all hand hardware.
+                v.co.y=.055+(v.co.y-.136)*.94
+                v.co.z=.89+(v.co.z-.887)*.915
+                v.co.x=math.copysign(.288+(abs(v.co.x)-.282)*.908,v.co.x)
             v.co.x*=.872
         ob.data.update()
 for prefix,radius in (('CYB',.088),('ALI',.107),('CELL',.097),('COVER',.16)):

@@ -67,7 +67,7 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
     };
     orient(shoulder,elbow,root,hinge,i);
     orient(elbow,wrist,hinge,end,i+1);
-    const vec3 finger{side*.216f,.685f,-.173f};
+    const vec3 finger{side*.224f,.705f,-.090f};
     // Orient the palm as well as the fingers. A shortest-arc swing alone
     // can present the back of the glove to the sensor during a full fold.
     const auto final=high?point(skin[4],{.069f,1.642f,-.121f}):
@@ -102,7 +102,7 @@ void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float a
     const vec3 end=root+d*along;
     skin[i]=alignBone(root,oldHinge,root,joint)*skin[i];
     skin[i+1]=alignBone(oldHinge,oldTip,joint,end)*skin[i+1];
-    const vec3 finger=wrist+(alien?vec3(.003f*side,-.207f,-.058f):vec3(-.015f*side,-.168f,-.054f));
+    const vec3 finger=wrist+(alien?vec3(-.028f*side,-.293f,-.057f):vec3(-.015f*side,-.168f,-.054f));
     const auto hand=point(skin[i+2],finger);
     const auto tip=end+mix(hand-oldTip,direction,amount);
     skin[i+2]=alignBone(oldTip,hand,end,tip)*skin[i+2];
@@ -171,7 +171,7 @@ void pose(Pose skin,const BindPose& bind,const View& v,bool own,const World& wor
     const auto carry=motion::sample(motion::weight,glm::fract(stride/6.2831853f+.19f));
     const float sway=std::cos(stride)*moving;
     const float pick=task.b*(1-low);
-    const float drop=(alien?.392f:.456f)*low+.021f+.018f*run+carry.a*moving
+    const float drop=(alien?.392f:.456f)*low+(alien?.021f:.005f)+.018f*run+carry.a*moving
         +.013f*aim+(own?.046f*v.landing:0.f)+.193f*pick+.043f*flinch+.142f*brace.b+.084f*push;
     const float lean=.047f+.207f*run+.155f*surge+.61f*low+.082f*aim+
         .501f*task.b+.143f*tag-.256f*flinch+.726f*brace.b;
@@ -184,7 +184,7 @@ void pose(Pose skin,const BindPose& bind,const View& v,bool own,const World& wor
     skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn,0});
     skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch});
     skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch,-.54f*turn-.53f*carry.c*moving,0});
-    skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch+.239f*flinch,
+    skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch+.239f*flinch-(alien?0.f:.069f)*(1.f-aim),
         -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving,.017f*breathe+.108f*flinch});
     // Inverse heading transforms world velocity into body-local travel.
     const vec3 along=vec3(std::cos(p.yaw)*p.velocity.x+std::sin(p.yaw)*p.velocity.z,0,
@@ -232,14 +232,14 @@ void pose(Pose skin,const BindPose& bind,const View& v,bool own,const World& wor
         const float reach=pulse.a*(s?.59f:.83f);
         const float extend=std::max(tag*(side==v.contactSide?.23f:.33f),task.a*(s?.45f:.20f));
         const float raised=(own?.21f:.08f)*run+.12f*low+.08f*jump+.41f*flinch;
-        const float elbow=alien?.195f:.24f;
+        const float elbow=alien?(.034f+.168f*moving):(-.094f+.298f*moving);
         skin[arm]=skin[2]*spin(pivot(arm),{.03f,.052f*phase,side*.036f});
         skin[arm+1]=skin[arm]*spin(pivot(arm+1),{
-            (swing+raised+lean*.58f+reach*.64f)*(1.f-extend)+(1.52f+.37f*lean)*extend,
-            -side*.09f*low+side*.19f*extend,side*(.048f+.15f*run+.2f*low+.283f*pulse.c)*(1.f-extend)});
+            (swing+raised+lean*.58f+reach*.64f-(alien?.057f:.106f)*(1.f-moving))*(1.f-extend)+(1.52f+.37f*lean)*extend,
+            -side*.09f*low+side*.19f*extend,side*((alien?.013f:.048f)+.15f*run+.2f*low+.283f*pulse.c)*(1.f-extend)});
         skin[arm+2]=skin[arm+1]*spin(pivot(arm+2),{
             (elbow+.38f*run+.25f*low+reach*.24f)*(1.f-extend)+.18f*extend,
-            side*(.12f+.42f*pulse.b),-side*.096f});
+            side*(.12f+.42f*pulse.b),-side*(alien?.044f:.061f)});
         skin[arm+3]=skin[arm+2]*spin(pivot(arm+3),{
             -.11f-.17f*run+.032f*breathe+.12f*extend,side*(.13f+.91f*extend),0});
         if(!alien && aim>.0001f)scanPose(skin,bind,arm+1,side,glm::smoothstep(.0f,1.f,aim)*(1-task.a));
@@ -267,7 +267,7 @@ void pose(Pose skin,const BindPose& bind,const View& v,bool own,const World& wor
             auto goal=bodyPoint(p,v.contactTarget,own&&!v.observer?v.yaw:p.yaw,shift);
             goal.z=std::clamp(goal.z,-1.07f,-.31f);
             goal.x=std::clamp(goal.x,-.45f,.45f);
-            const vec3 direction{-.074f*side,.049f,-.199f};
+            const vec3 direction{-.085f*side,.047f,-.278f};
             taskPose(skin,bind,arm+1,side,true,tag,goal-direction,direction);
         }
     }

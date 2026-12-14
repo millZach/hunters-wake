@@ -2,25 +2,81 @@
 from geometry import *
 
 
-def eyes(side, skin_point, strand):
-    brown=(25,'281914')
-    x=side*.0312
-    # The sclera, iris and pupil have different curvatures. Tuck the limbus
-    # just under the lid, above the centre of the palpebral opening.
-    center=(x,1.6331,-.12675)
-    ellipsoid((26,'f0decf'),center,(.0136,.01193,.01348),36,22)
-    ellipsoid((27,'74422a'),(x,1.6342,-.13904),(.00606,.00606,.00188),28,17)
-    ellipsoid((27,'170d09'),(x,1.6342,-.14048),(.0035,.00355,.00067),24,14)
-    ellipsoid((28,'deb693'),(x-.00211,1.63553,-.14111),(.00043,.00031,.00016),12,8)
-    ellipsoid((28,'fdf2da'),(x-.00152,1.63569,-.14118),(.00021,.00031,.00012),10,6)
+def eyelid(side,upper,coords,faces,columns,skin,head):
+    """Match the surrounding skin at the rim including pigment and shading.
 
-    def lid(t, upper):
-        curve=sin(pi*t)**.81
-        px=.017+.0294*t
-        py=1.63269+.00133*t+(.00313 if upper else -.00368)*curve
-        py+=(-.0005 if upper else -.00021)*sin(t*tau)
-        pz=-.14224+.0097*t-.00463*curve
+    Interpolate the existing head's UVs and normals on the boundary. The
+    return from the wet margin through the crease needs a continuous highlight.
+    """
+    def sample(p):
+        q,_,index,_=skin.ray_cast((p.x,p.y,-.34),(0,0,1),.31)
+        if q is None:raise ValueError("No surface under the eyelid")
+        face=head.polygons[index]
+        local=V(blender(q))
+        layers=head.uv_layers.active.data
+        values=head.color_attributes.active_color.data
+        uv=V((0.,0.));rgb=V();normal=V();total=0.
+        # Close to the lid, all incident polygons are very small quads.
+        for l in face.loop_indices:
+            k=head.loops[l].vertex_index
+            vertex=head.vertices[k]
+            w=1./max(1.e-11,(vertex.co-local).length_squared)
+            uv+=w*layers[l].uv
+            rgb+=w*V(values[k].color[:3])
+            normal+=w*vertex.normal
+            total+=w
+        return uv/total,rgb/total,normal.normalized()
+
+    if (side>0)!=upper:faces=[f[::-1]for f in faces]
+    ob=mesh("CYB_head_24_Lid",[blender(q)for q in coords],faces,
+            (24,'945c42'),[True]*len(faces))
+    me=ob.data
+    tex=me.uv_layers.new(name='Head')
+    tint=me.color_attributes.new(name='Pigment',type='BYTE_COLOR',domain='POINT')
+    uv=[];normals=[]
+    for j in range(len(coords)//columns):
+        a=j*columns
+        end,light,edge=sample(coords[a+columns-1])
+        middle,dye,_=sample(coords[a+columns-3])
+        for k in range(columns):
+            t=k/(columns-1)
+            uv.append(middle.lerp(end,t*t))
+            color=dye.lerp(light,t)
+            tint.data[a+k].color=tuple(color)+(1.,)
+            n=me.vertices[a+k].normal
+            if n.dot(edge)<0:n=-n
+            normals.append(n.lerp(edge,.12+.88*t**1.35).normalized())
+    for loop in me.loops:tex.data[loop.index].uv=uv[loop.vertex_index]
+    me.normals_split_custom_set_from_vertices(normals)
+    me.update()
+
+
+def eyes(side, skin_point, strand, skin, head):
+    brown=(25,'281914')
+    def lid(t,upper):
+        curve=sin(pi*t)**.82
+        px=.01746+.02894*t
+        py=1.63257+.00156*t+(.00356 if upper else -.00323)*curve
+        py+=(.00042 if upper else -.00032)*sin(t*tau)
+        py+=.00037*side*t
+        pz=-.14164+.00913*t-.00511*curve
         return V((side*px,py,pz))
+    # Join the lens to the two lids, including both corners. This stops the
+    # sclera escaping through the outside of the eye during a blink.
+    cornea=[];fs=[]
+    for j in range(41):
+        t=j/40
+        a=lid(t,False)
+        b=lid(t,True)
+        for k in range(15):
+            u=k/14
+            q=a.lerp(b,u)
+            q.z-=.00081*sin(pi*u)*sin(pi*t)**.742
+            cornea.append(q)
+            if j and k:
+                h=15*j+k
+                fs.append((h-16,h-15,h,h-1))
+    geom((26,'d5bdaa'),cornea,fs,True)
     for upper in (True,False):
         rim=[lid(k/40,upper)for k in range(41)]
         # Construct the full wedge of skin from the orbital edge to the
@@ -29,33 +85,29 @@ def eyes(side, skin_point, strand):
         for j,p in enumerate(rim):
             t=j/40
             width=sin(pi*t)**.43
-            border=skin_point(p.x,p.y+(.00534 if upper else -.0041)*width,.00022)
+            border=skin_point(p.x,p.y+(.00582 if upper else -.00624)*width,-.00034)
             for k in range(m):
                 u=k/(m-1)
                 q=p.lerp(border,u)
-                q.z-=(.0008 if upper else .00057)*sin(pi*u)*width
+                q.z-=(.00071 if upper else .00059)*sin(pi*u)*width
                 grid.append(q)
                 if j and k:
                     a=j*m+k
                     faces.append((a-m-1,a-m,a,a-1))
-        geom((24,'86523a' if upper else '8f563c'),grid,faces,True)
-        def edge(offset):
-            return [grid[j*m+offset]for j in range(41)]
+        eyelid(side,upper,grid,faces,m,skin,head)
         def taper(width):
             return [.00008+width*sin(pi*i/40)**.59 for i in range(41)]
         if upper:
-            strand((24,'67362a'),edge(6),taper(.00026),6)
-            strand(brown,edge(0),taper(.00037),6)
-            for j in range(36):
-                t=.16+.82*j/36
+            strand(brown,rim,taper(.00043),6)
+            for j in range(52):
+                t=.09+.881*j/52
                 a=lid(t,True)
-                flick=V((side*(.00055+.00075*t),.00047,-.001-.00058*t))
-                strand(brown,[a,a+flick*.5,a+flick+V((side*.00033,.00067,0))],
-                       [.000124,.000086,.000018],4)
+                flick=V((side*(.00062+.00116*t),.00043,-.00149-.0015*t))
+                strand(brown,[a,a+flick*.5,a+flick+V((side*.00022,.00054,-.00013))],
+                       [.000105,.000061,.000013],4)
         else:
-            strand((24,'9c634f'),[p+V((0,.00012,-.00024)) for p in rim],taper(.00019),6)
-            strand((24,'804d3b'),edge(6),taper(.00014),5)
-    ellipsoid((24,'9a5143'),(side*.0186,1.63272,-.1422),(.00148,.00072,.00049),14,9)
+            strand((24,'955749'),[p+V((0,.000097,-.00015)) for p in rim],taper(.000085),5)
+    ellipsoid((24,'9a5143'),(side*.0186,1.63272,-.1422),(.00134,.00055,.00042),14,9)
 
 
 def auricle(side, skin, strand):
@@ -66,29 +118,26 @@ def auricle(side, skin, strand):
         if hit is None:
             return V((side*.059,y,z))
         return hit+V((side*lift,0,0))
-    rail=[contact(y,z,.00173) for y,z in
-        [(1.633,-.046),(1.623,-.033),(1.616,-.028),(1.607,-.027),
-         (1.597,-.029),(1.587,-.03),(1.575,-.027),(1.565,-.021),(1.559,-.016)]]
-    strand((22,'362d28'),rail,[.00337,.0039,.00424,.0047,.00385,.0031,.0029,.0038,.0048],11)
-    strand((6,'78614d'),[p+V((side*.0029,0,0))for p in rail],.00085,6)
-    for j in (2,6):
-        p=rail[j]
-        tube((3,'c2b598'),p,p+V((side*.005,0,0)),.00485,16,.00411)
-        tube((2,'40362b'),p+V((side*.005,0,0)),p+V((side*.0053,0,0)),.00184,9)
-    # Fitted neck plate. Follow the actual local cross section at each height.
-    layers=[(1.579,-.028,.002),(1.572,-.024,.007),(1.566,-.023,.010),
-            (1.56,-.022,.016),(1.55,-.021,.022),(1.534,-.021,.027),
-            (1.519,-.025,.023),(1.503,-.024,.020),(1.491,-.026,.014)]
+    # A ceramic earpiece runs under the ear into the upper neck.
+    hook=[contact(y,z,.00126) for y,z in [
+        (1.632,-.047),(1.635,-.039),(1.634,-.032),(1.631,-.025),
+        (1.627,-.021),(1.619,-.017),(1.609,-.015),(1.602,-.014)]]
+    strand((6,'887663'),hook,[.001,.0021,.0025,.0031,.0033,.00367,.0047,.0052],10)
+    layers=[(1.622,-.014,.002),(1.614,-.013,.006),(1.604,-.011,.009),
+            (1.594,-.013,.015),(1.586,-.015,.019),(1.577,-.016,.023),
+            (1.566,-.017,.024),(1.557,-.018,.024),(1.542,-.019,.024),
+            (1.527,-.021,.028),(1.513,-.023,.028),(1.498,-.026,.022),
+            (1.481,-.026,.016),(1.46,-.027,.011)]
     points=[];faces=[]
     for j,(y,z,w) in enumerate(layers):
         for i in range(13):
             u=i/6-1
-            q=contact(y,z+w*u,.0031+.0007*(1-u*u))
+            q=contact(y,z+w*u,.0023+.0007*(1-u*u))
             points.append(q)
             if i and j:
                 a=j*13+i
                 faces.append((a-14,a-1,a,a-13))
-    geom((3,'bcb09a'),points,faces,True)
+    geom((41,'bdad96'),points,faces,True)
     for i in (0,12):
         strand((22,'393836'),points[i::13],.00112,7)
     strand((6,'85755d'),[p+V((side*.00044,0,0))for p in points[5::13]],.00082,7)
@@ -96,3 +145,39 @@ def auricle(side, skin, strand):
         p=points[j*13+3]
         tube((22,'484138'),p,p+V((side*.001,0,0)),.00196,12)
         tube((6,'625341'),p+V((side*.001,0,0)),p+V((side*.00144,0,0)),.00121,10)
+
+
+def vertebrae(skin,strand):
+    """Three interlocking plates bridge the lower ends of the auricular shells."""
+    def point(x,y,d):
+        v=skin.ray_cast((x,y,.147),(0,0,-1),.174)[0]
+        if v is None:
+            v=V((x,y,.014-6.7*x*x))
+        z=max(v.z,.0141-7.98*x*x+(1.536-y)*.147)
+        return V((x,y,z+d))
+    for j in range(3):
+        mid=1.554-j*.0192
+        rows=[];pts=[];faces=[]
+        for i in range(7):
+            u=i/6
+            row=[]
+            for k in range(25):
+                v=k/12-1
+                x=(.039+.0021*j+.0027*u)*v
+                y=mid+.0097-.021*u-.0074*v*v+.0034*math.exp(-v*v*7)
+                height=.0019+.0022*sin(pi*u)**.55+.0016*math.exp(-v*v*9)
+                p=point(x,y,height)
+                pts.append(p)
+                row.append(p)
+                if i and k:
+                    a=i*25+k
+                    faces.append((a-26,a-1,a,a-25))
+            rows.append(row)
+        geom((41,'cfbc9f'),pts,faces,True)
+        strand((22,'443832'),rows[-1],.00078,7)
+        for k in (2,22):
+            strand((6,'7e6d52'),[r[k]for r in rows],.00042,6)
+        o=point(0.,mid+.002,.0061)
+        ellipsoid((22,'403932'),o,(.0059,.0094,.0024),18,11)
+        ellipsoid((6,'6c5b3d'),o+V((0,0,.00191)),(.00424,.00742,.00151),18,11)
+        ellipsoid((23,'e98c2a'),o+V((0,0,.00311)),(.00257,.00542,.00159),18,11)

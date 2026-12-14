@@ -47,30 +47,36 @@ void expression(inout float3 p, uint kind) {
     float clock=f.eyeTime.w;
     float blinkPhase=fmod(clock+1.751,9.44);
     float span=min(abs(blinkPhase-1.91),abs(blinkPhase-6.17));
-    float blink=1.-smoothstep(.019,.118,span);
+    float blink=1.-smoothstep(.016,.102,span);
     float2 eye=float2(abs(p.x)-.0312,p.y-1.6332);
     float tension=smoothstep(.07,.9,f.interaction.x);
     float thickness=1.-smoothstep(.009,.017,abs(eye.x));
-    if(kind==27||kind==28) {
-        // Tiny saccades separate inspection of the horizon from looking at a target.
-        float gaze=tanh(3.*sin(clock*1.41+.23*sin(clock*4.17)));
-        p.x+=gaze*lerp(.00097,.00029,tension)-sign(p.x)*.00011;
-        p.y+=.0003*sin(2.42*clock);
-        p.z+=.0091*blink;
-    } else if(kind==26) {
-        p.z+=.0089*blink;
-    } else if(kind==24||kind==25) {
+    if(kind==24||kind==25||kind==26) {
+        // Collapse the two margins towards the same slightly arched line.
+        // Lashes share the upper lid movement, and the cornea recedes behind
+        // both at full closure. Keep the entire lower lid attached.
+        float across=saturate((abs(p.x)-.01746)/.02894);
+        float arch=pow(saturate(sin(across*3.14159265)),.82);
+        float skew=sin(across*6.283185);
+        float center=1.63257+.00156*across+.00037*sign(p.x)*across;
+        float aperture=kind==26?1.:(1.-smoothstep(.0146,.0164,abs(eye.x)));
+        float top=center+.00356*arch+.00042*skew;
+        float bottom=center-.00323*arch-.00032*skew;
+        float seam=center-.00186*arch-.00031*skew;
+        float v=saturate((p.y-bottom)/max(.000031,top-bottom));
+        float margin=lerp(bottom,top,v);
+        float falloff=1.-smoothstep(.0003,.0055,abs(p.y-margin));
+        float lid=blink*falloff*aperture;
+        p.y+=(seam-margin)*lid;
+        p.z+=(kind==26?.0018:-.0011)*arch*lid;
         float upper=smoothstep(-.001,.0024,eye.y)*(1.-smoothstep(.005,.015,eye.y));
-        float lower=(1.-smoothstep(-.004,-.001,eye.y))*smoothstep(-.014,-.004,eye.y);
-        p.y+=(-.0086*upper+.00162*lower)*blink*thickness;
-        p.z-=.0016*upper*blink*thickness;
         float opposite=sign(p.x)*(.00052+.00079*sin(clock*1.1));
         float brow=smoothstep(.006,.011,eye.y)*(1.-smoothstep(.018,.032,eye.y));
-        p.y+=brow*thickness*(opposite+.00074*sin(1.84*clock)-.00083*blink);
-        p.y-=.00119*exp(-pow((abs(p.x)-.023)*176.,2)-pow((p.y-1.568)*180.,2));
-        p.y-=tension*(brow*thickness*.00155+upper*thickness*.00066);
+        p.y+=brow*thickness*(opposite+.00074*sin(1.84*clock)-.00073*blink);
+        p.y-=.00034*exp(-pow((abs(p.x)-.023)*176.,2)-pow((p.y-1.568)*180.,2));
+        p.y-=tension*(brow*thickness*.00147+upper*thickness*.00059);
         float lowerLip=(1.-smoothstep(.01,.027,abs(p.x)))*(1.-smoothstep(1.563,1.569,p.y));
-        p.y-=.00072*lowerLip*(.5+.5*sin(2.91*clock));
+        p.y-=.00091*lowerLip*(.5+.5*sin(2.91*clock));
     }
 }
 Surface sceneVS(InVertex v) {
@@ -143,6 +149,20 @@ struct Finish {
     float roughness;
     float metal;
 };
+// The same weathering must follow a fold or a cheek through a turn.
+// Interpolate two decorrelated slices in undistorted, metre-scale bind space.
+float4 grainAt(float3 p) {
+    float z=floor(p.z);
+    float t=frac(p.z);
+    float2 a=p.xy+float2(37,71)*z;
+    return lerp(grain4(a),grain4(a+float2(37,71)),t*t*(3.-2.*t));
+}
+float leatherWear(float2 st) {
+    // Stay within a single unseamed panel of the scanned hide.
+    float2 uv=st*float2(.63,-1.073)+float2(.714,.227);
+    float s=albedoMap.SampleGrad(wrapSampler,float3(uv,6),ddx(uv),ddy(uv)).r;
+    return saturate((sqrt(max(s,0.))-.39)*4.31);
+}
 float3 unitOr(float3 v,float3 fallback) {
     return dot(v,v)<1.e-12?fallback:normalize(v);
 }
@@ -440,70 +460,129 @@ float3 illuminate(Surface i, bool mirror) {
         c*=1.-.87*pit;
         float stripe=0;
         if(q.y>1.53 && abs(q.x)<.131 && q.z<.119) {
-            float width=.008+.018*smoothstep(1.62,1.796,q.y);
+            float width=.004+.017*smoothstep(1.637,1.766,q.y);
             float offset=.0026*sin(24.*q.z)+.0041*(stain-.5)+.0013*(pits.b-.5);
             float mid=abs(q.x+offset);
-            stripe=(1.-smoothstep(width*.65,width*1.11,mid))*smoothstep(1.586,1.666,q.y);
+            stripe=(1.-smoothstep(width*.65,width*1.11,mid))*smoothstep(1.625,1.677,q.y);
             c*=1.-.22*(1.-smoothstep(width,2.21*width,mid));
-            c=lerp(c,float3(.064,.054,.042)*(.82+.39*stain+.35*growth),stripe*(1.-.12*pit));
+            c=lerp(c,float3(.053,.048,.063)*(.58+.39*stain+.29*growth),stripe*(1.-.12*pit));
             float fleck=smoothstep(.72,.95,pits.r)*smoothstep(.62,.76,stain);
             c+=float3(.267,.25,.21)*fleck;
         }
         c=lerp(c,float3(.252,.194,.132),scar*.49*(1.-stripe));
+        float4 etch=grainAt(q*float3(263.,252.,279.));
+        float4 layers=grainAt(q*float3(474.,607.,582.)+.37*etch.xyz);
+        float rim=smoothstep(.60,.85,.63*layers.x+.37*etch.w);
+        float growthLine=sin(4.514*rings+.58*etch.x+1.43*growth)*.5+.5;
+        float lineStrength=1.-smoothstep(.00076,.0027,max(length(ddx(i.pos)),length(ddy(i.pos))));
+        c*=.804+.189*etch.b+.143*layers.g+.176*growthLine*lineStrength;
+        c*=1.-.46*rim;
+        c*=lerp(float3(1.066,1.019,.971),float3(.607,.635,.721),stripe);
         c+=float3(.05,.088,.12)*pow(1.-saturate(dot(n,view)),2.);
         mat.normal=normalize(n+(mat.normal-n)*.66+(fine.rga-.5)*.212+(pits.gbr-.5)*(.11+.53*pit));
         mat.occlusion=lerp(1.,mat.occlusion,.27);
-        rough=.171+.176*patch+.111*growth+.129*pit;
+        rough=.171+.138*patch+.063*growth+.129*pit+.082*(layers.y-.52);
     } else if(i.kind==30||i.kind==31) {
-        float2 ridgeUV=plane*float2(129.,54.)+flake.zx*1.61;
-        float tissue=bandNoise(ridgeUV);
-        float grains=grain4(plane*541.).g;
-        float fleck=smoothstep(.625,.85,flake.r*.47+fine.b*.26+tissue*.27);
-        c=lerp(c,i.color,.69)*(.36+.62*rock.a+.36*flake.x+.41*tissue+.11*grains);
-        c+=float3(.32,.28,.19)*fleck*(.49+.51*patch);
-        c+=i.kind==31?float3(.024,.017,.009)*smoothstep(.4,.7,tissue):float3(.003,.025,.024);
-        mat.normal=normalize(mat.normal+(grain4(ridgeUV).rgb-.5)*.28+(fine.rgb-.5)*.19);
-        mat.occlusion*=.79+.21*patch;
-        rough=.18+.24*flake.b+.092*grains;
+        float3 q=i.rest;
+        float3 dx=ddx(i.pos),dy=ddy(i.pos);
+        float pixel=max(length(dx),length(dy));
+        float detail=1.-smoothstep(.0018,.007,pixel);
+        float4 hide=grainAt(q*float3(69.,42.,78.));
+        float4 spots=grainAt(q*float3(194.,156.,168.)+.44*hide.wxy);
+        float4 pores=grainAt(q*float3(529.,621.,598.)+.55*spots.xwz);
+        float4 micro=grainAt(q*float3(1080.,1552.,1210.));
+        float3 planes=abs(normalize(i.restNormal));
+        planes*=planes;
+        float seams=dot(planes,float3(leatherWear(q.zy),leatherWear(q.xz),leatherWear(q.xy)));
+        float crest=(dot(dx,ddx(n))+dot(dy,ddy(n)))/max(1.e-9,dot(dx,dx)+dot(dy,dy));
+        float pore=smoothstep(.24,.743,pores.g);
+        float crevice=saturate(smoothstep(24.,87.,-crest)*.42+(1.-i.openness)*.68);
+        float coarse=.26*hide.y+.34*spots.x+.186*seams+.214*pores.z;
+        float fleck=smoothstep(.6,.804,pores.r*.62+spots.w*.25+hide.r*.13);
+        float3 bite=(micro.xyw-.5)*.272*detail+(pores.zxy-.5)*(.158+.174*detail);
+        mat.normal=unitOr(mat.normal+bite+(spots.yzx-.5)*.20,n);
+        mat.occlusion*=.81+.19*coarse;
+        rough=clamp(.201+.14*(pores.g-.3)+.194*(seams-.5)+.141*(hide.y-.32),.162,.542);
+        if(i.kind==31) {
+            // Broken ochre pigment follows the leading tendon on the thigh
+            // and upper arm. Two irregular banks of small scales sit along it.
+            float limb=smoothstep(1.033,1.18,q.y);
+            float medial=.244-.33*(q.y-.611)+.025*sin(q.y*8.);
+            float lateral=.34-.45*(q.y-1.227);
+            float center=lerp(medial,lateral,limb);
+            float lowArm=.391-.029*sin(q.y*7.+.72);
+            center=lerp(center,lowArm,smoothstep(.277,.342,abs(q.x))*(1.-limb));
+            float off=abs(q.x)-center+.047*q.z+.011*sin(q.y*37.+3.*q.z);
+            float3 warp=q*float3(47.,26.,45.);
+            float4 split=grainAt(warp+.56*spots.xyz+.24*hide.xwy);
+            float edge=abs(off+.032*(split.g-.5)+.012*(spots.g-.5));
+            float tint=.63*split.x+.24*hide.z+.13*pores.z;
+            float stripe=(1.-smoothstep(.004,.021,edge))*smoothstep(.18,.54,tint);
+            stripe*=smoothstep(.15,.62,q.y)*(1.-smoothstep(1.33,1.462,q.y));
+            float stain=smoothstep(.525,.78,.4*split.w+.37*spots.r+.23*pores.z);
+            float seed=saturate(.862*stripe+.337*stain+.28*fleck+.075*seams);
+            float3 flesh=lerp(i.color,float3(.17,.167,.18),.273);
+            float red=smoothstep(.021,.098,i.color.r-i.color.b);
+            flesh*=.479+.36*seams+.56*coarse+.22*pore+.244*spots.x;
+            float3 pale=lerp(float3(.376,.276,.211),float3(.816,.706,.532),coarse);
+            c=lerp(flesh,pale,seed*(1.-.89*red));
+            c*=1.-.52*crevice;
+            c+=float3(.12,.116,.109)*fleck*(1.-red)*detail;
+            rough+=.081*crevice;
+        } else {
+            c=i.color*(.66+.26*seams+.45*coarse+.20*spots.b);
+            c*=1.-.56*crevice;
+            c+=float3(.205,.129,.073)*(.53*fleck+.16*spots.z);
+            mat.normal=unitOr(n+.46*(mat.normal-n),n);
+        }
         if(i.kind==30&&i.uv.x>.024) {
             // Veins run down the membrane between the rays. The free edge
             // is thinner and warmer, reaching further up at each torn bay.
             float2 st=float2((i.uv.x-.04)*14./.94,i.uv.y);
             float4 veil=grain4(st*float2(11.,60.)+fine.rg*.2);
             float4 mottled=grain4(st*float2(29.,87.));
-            float thin=smoothstep(.49,.92,st.y+.15*veil.g+.122*sin(st.x*5.2));
-            float edgeColor=smoothstep(.77,.997,st.y+.047*veil.y+.017*flake.r);
+            float thin=smoothstep(.672,1.02,st.y+.113*veil.g+.049*sin(st.x*5.2));
+            float edgeColor=smoothstep(.864,1.012,st.y+.047*veil.y+.017*flake.r);
             float vein=abs(frac(st.x+.056*veil.x+.014*mottled.z)-.5);
             float glow=smoothstep(.385,.49,vein);
             float pepper=smoothstep(.58,.79,mottled.w)*smoothstep(.37,.77,veil.g);
-            float3 ink=lerp(float3(.127,.213,.205),float3(.182,.342,.324),veil.y);
+            float3 ink=lerp(float3(.108,.164,.174),float3(.171,.308,.302),veil.y);
             c=lerp(ink,float3(.469,.237,.148),thin*.8);
             c=lerp(c,float3(.64,.282,.173),edgeColor*.87);
             c+=float3(.237,.15,.083)*(glow+.33*pepper+.36*thin*veil.r);
-            c*=.8+.32*veil.w+.252*mottled.b-.55*pepper;
+            c*=.67+.33*veil.w+.322*mottled.b-.68*pepper;
+            float streak=grain4(st*float2(53.,13.)+float2(.45*veil.r,.091)).a;
+            float cell=1.-smoothstep(.007,.081,abs(.51-.62*mottled.z-.38*veil.x));
+            c+=float3(.176,.122,.086)*streak*glow+.173*fleck*thin;
+            c*=1.-.36*cell*thin;
             mat.normal=normalize(n+.16*(mottled.rgb-.5)+.216*(veil.gbr-.5));
             mat.occlusion=lerp(.74,.98,thin);
             rough=.18+.26*veil.x;
         }
     } else if(i.kind==24) {
-        float lowerNeck=(1.-smoothstep(1.552,1.584,i.rest.y))*smoothstep(-.115,-.098,i.rest.z);
-        c=lerp(c,float3(.456,.305,.236)*(.89+.16*flake.y),lowerNeck);
-        float2 lip=float2(i.rest.x/.030,(i.rest.y-1.568)/.0101);
+        float lowerNeck=(1.-smoothstep(1.542,1.576,i.rest.y))*smoothstep(-.122,-.089,i.rest.z);
+        c=lerp(c,float3(.488,.29,.208)*(.92+.15*flake.y),lowerNeck);
+        float2 lip=float2(i.rest.x/.030,(i.rest.y-1.5697)/.0108);
         float lips=(1-smoothstep(.57,1.07,length(lip)))*(1.-smoothstep(-.154,-.145,i.rest.z));
         float2 eyeDelta=float2(abs(i.rest.x)-.031,i.rest.y-1.637);
         float orbit=exp(-dot(eyeDelta/float2(.025,.013),eyeDelta/float2(.025,.013)));
         float cheek=smoothstep(.025,.064,abs(i.rest.x))*(1.-smoothstep(.025,.055,abs(i.rest.y-1.616)));
-        c=lerp(c,float3(.445,.197,.172),lips*.34);
+        float seam=exp(-pow((i.rest.y-1.5694+.0011*cos(153.*i.rest.x))*643.,2));
+        float bow=smoothstep(1.568,1.577,i.rest.y);
+        c=lerp(c,float3(.456,.237,.189),lips*.339);
+        c*=1.-lips*(.152*bow+.263*seam);
         float2 alar=float2(abs(i.rest.x)-.0108,i.rest.y-1.5915);
         float nostril=1.-smoothstep(.28,1.04,length(alar/float2(.0055,.00295)));
-        c*=1.-.47*nostril*(1.-smoothstep(-.166,-.152,i.rest.z));
-        float2 uv=(i.rest.xy+float2(.48,-.31)*i.rest.z)*float2(1220,1460);
-        float4 pore=grain4(uv);
-        c*=.91+.097*pore.g+.11*grain4(uv*.19).x;
-        float fleck=smoothstep(.73,.94,grain4(uv*.43).b)*smoothstep(.48,.79,pore.r);
-        c*=1.-.47*fleck*cheek;
+        c*=1.-.68*nostril*(1.-smoothstep(-.166,-.152,i.rest.z));
+        float3 uv=i.rest*float3(1350.,1460.,1330.);
+        float4 pore=grainAt(uv);
+        c*=.87+.132*pore.g+.131*grainAt(uv*.19).x;
+        float4 marks=grainAt(uv*.41);
+        float fleck=smoothstep(.681,.854,marks.b)*smoothstep(.396,.729,pore.r);
+        float arch=exp(-pow((i.rest.y-1.619)*63.,2.))*smoothstep(.008,.029,abs(i.rest.x));
+        c*=1.-.422*fleck*saturate(.428*cheek+.84*arch);
         c*=1.+.07*cheek-.061*orbit+.084*(fine.r-.5);
-        float pigment=bandNoise(uv*.024);
+        float pigment=.65*grainAt(uv*.024).r+.35*grainAt(uv*.067).z;
         c*=lerp(float3(.926,.896,.86),float3(1.079,1.042,1.038),pigment);
         float grain=grain4(float2(i.rest.x*770.+i.rest.z*278.,i.rest.y*69.)).x;
         c*=1.+.26*(grain-.5)*lips;
@@ -511,28 +590,39 @@ float3 illuminate(Surface i, bool mirror) {
         c*=1.-.103*exp(-dot(philtrum,philtrum));
         mat.occlusion=1.;
         // Use continuous head space, including at the side of the face.
-        mat.normal=normalize(mat.normal+(pore.xyz-.5)*.087);
+        mat.normal=normalize(mat.normal+(pore.xyz-.5)*.135);
         float jaw=smoothstep(.036,.073,abs(i.rest.x))*(1-smoothstep(1.583,1.643,i.rest.y));
         c*=1.-jaw*.082;
         c*=float3(1.037,.967,.91);
         float temple=smoothstep(1.646,1.697,i.rest.y)*(1.-smoothstep(-.101,-.03,i.rest.z));
         float ridge=exp(-pow(i.rest.x*93.,2.))*smoothstep(1.592,1.623,i.rest.y);
         float polish=saturate(.36*temple+.49*ridge+.25*cheek);
-        rough=.394-.128*lips-.194*polish+.083*pore.y;
+        rough=.359-.124*lips-.146*polish+.083*pore.y;
         // Light wraps around the orbital rim but the lashes shade the lids.
         float socket=exp(-pow(eyeDelta.x*56.,2)-pow((eyeDelta.y-.003)*315.,2));
         float cheekBone=exp(-pow((abs(i.rest.x)-.044)*34.,2)-pow((i.rest.y-1.615)*79.,2));
         float hollow=exp(-pow((abs(i.rest.x)-.055)*58.,2)-pow((i.rest.y-1.584)*56.,2));
-        c*=1.-.091*socket+.064*cheekBone-.043*hollow;
+        c*=1.-.164*socket+.069*cheekBone-.072*hollow;
+        float lidArea=exp(-pow(eyeDelta.x*58.,2.)-pow((i.rest.y-1.633)*112.,2.));
+        float corner=exp(-pow((abs(i.rest.x)-.0172)*223.,2.)-pow((i.rest.y-1.632)*266.,2.));
+        c=lerp(c,float3(.50,.287,.215),.143*lidArea);
+        c*=1.-.046*lidArea-.107*corner;
         // Thin areas over bone reflect more of the cool sky. The mouth,
         // cheeks and nasal wings retain a warmer diffuse response.
         float heat=saturate(.41*cheekBone+.62*lips+.29*exp(-dot(alar,alar)*5900.));
         c*=lerp(float3(.986,1.,1.013),float3(1.116,.942,.901),heat);
-        float bx=saturate((abs(i.rest.x)-.0116)/.0463);
-        float browY=1.6447+.0056*sin(bx*2.42)-.0062*pow(bx,4.);
+        float bx=saturate((abs(i.rest.x)-.0106)/.046);
+        float browY=1.6437+.00481*sin(bx*2.27)-.00308*pow(bx,4.);
+        float fold=1.6274+.0029*cos(126.*(abs(i.rest.x)-.013));
+        float rim=exp(-pow(eyeDelta.x*57.,2.)-pow((i.rest.y-fold)*918.,2.));
+        float pit=exp(-pow(eyeDelta.x*49.,2.)-pow((i.rest.y-1.6258)*172.,2.));
+        c*=1.-.104*rim-.104*pit;
         float brow=(1.-smoothstep(.004,.008,abs(abs(i.rest.x)-.035)-.017))*
-            exp(-pow((i.rest.y-browY)/(.0028-.0012*bx),2.))*(1.-smoothstep(-.12,-.09,i.rest.z));
-        c*=1.-.32*brow;
+            exp(-pow((i.rest.y-browY)/(.00334-.00136*bx),2.))*(1.-smoothstep(-.12,-.09,i.rest.z));
+        c*=1.-.518*brow;
+        float nasalShadow=exp(-pow((abs(i.rest.x)-.008)*105.,2.)-pow((i.rest.y-1.589)*314.,2.));
+        float bridge=exp(-pow((abs(i.rest.x)-.015)*159.,2.)-pow((i.rest.y-1.596)*172.,2.));
+        c*=1.-.272*nasalShadow+.094*bridge;
     } else if(i.kind>=25 && i.kind<=28) {
         c=i.color;
         mat.normal=n;mat.occlusion=1.;rough=i.kind==25?.52:.23;
@@ -545,26 +635,56 @@ float3 illuminate(Surface i, bool mirror) {
             if(i.uv.x>.04) {
                 float2 root=float2(atan2(i.rest.x,-i.rest.z-.046)*95.,i.rest.y*1350.);
                 float4 stubble=grain4(root);
-                float fade=smoothstep(.032,.85,i.uv.x+stubble.z*.29-.144-.21*i.uv.y);
-                float3 scalp=float3(.537,.356,.265)*(.86+.28*stubble.x);
-                float3 strand=float3(.127,.081,.056)*(.50+.69*stubble.w);
+                float fade=smoothstep(.026,.82,i.uv.x+stubble.z*.29-.181-.21*i.uv.y);
+                float3 scalp=float3(.421,.268,.186)*(.86+.28*stubble.x);
+                float3 strand=float3(.106,.072,.062)*(.42+.63*stubble.w);
                 c=lerp(scalp,strand,fade);
                 rough=.54+.19*stubble.y;
                 mat.normal=normalize(n+.137*(stubble.rgb-.5)*fade);
             }
         }
-        if(item.animation.y==1&&i.kind==27) {
-            float2 delta=float2(abs(i.rest.x)-.0312,i.rest.y-1.6342);
-            float iris=length(delta);
-            float spoke=grain4(float2(atan2(delta.y,delta.x)*25.,iris*214.)).y;
-            c*=.88+.63*spoke;
-            c*=1.-.73*smoothstep(.0046,.0061,iris);
-            c+=float3(.111,.09,.082)*smoothstep(.0002,.0045,delta.y);
-            rough=.126;
+        // One wet surface spans the eye. Move the iris behind the clear
+        // cornea without moving a bead or a glint up through the eyelid.
+        if(item.animation.y==1 && i.kind==26) {
+            float focus=smoothstep(.04,.86,f.interaction.x);
+            float clock=f.eyeTime.w;
+            float gaze=tanh(3.*sin(clock*1.41+.23*sin(clock*4.17)));
+            float2 offset=float2(gaze*lerp(.00081,.00009,focus)-sign(i.rest.x)*.00046,
+                                 .00022*sin(2.42*clock));
+            float2 q=float2(i.rest.x-sign(i.rest.x)*.0312,i.rest.y-1.63392)-offset;
+            float radius=length(q);
+            float phi=atan2(q.y,q.x);
+            float edge=clamp(.62*fwidth(radius),.000064,.00075);
+            float fibers=grain4(float2(phi*41.,radius*400.)).b;
+            float spokes=grain4(float2(phi*19.,radius*673.)).r;
+            float3 iris=lerp(float3(.167,.093,.056),float3(.417,.201,.101),.44*spokes+.56*fibers);
+            iris*=1.-.554*smoothstep(.0046,.00585,radius);
+            iris=lerp(float3(.038,.024,.021),iris,smoothstep(.00257-edge,.00275+edge,radius));
+            float tissue=smoothstep(.00567-edge,.00591+edge,radius);
+            float pink=smoothstep(.0061,.0134,abs(q.x));
+            c=lerp(iris,lerp(float3(.736,.687,.623),float3(.56,.325,.257),pink),tissue);
+            c*=.977-.423*smoothstep(-.0041,.0038,q.y)-.32*pink;
+            rough=.13;
         }
         if(item.animation.y==2&&i.kind==27) {
-            rough=.107;
-            mat.normal=normalize(n+.022*(fine.rgb-.5));
+            // Reconstruct coordinates in the socket at rest. The iris moves
+            // within the aperture, the wet highlight responds to the camera.
+            float3 local=float3(abs(i.rest.x)/.917-.071,i.rest.y-1.681,i.rest.z+.311);
+            float3 outAxis=normalize(float3(.609,.04,-.794));
+            float3 along=normalize(float3(.792,.392,.621));
+            along=normalize(along-outAxis*dot(outAxis,along));
+            float3 upAxis=cross(along,outAxis);
+            float turn=tanh(3.2*sin(1.21*f.eyeTime.w+.37*sin(3.4*f.eyeTime.w)));
+            float2 gaze=float2(-.003+.00117*turn*sign(i.rest.x),-.0006+.00036*sin(f.eyeTime.w*3.61));
+            float2 st=float2(dot(local,along),dot(local,upAxis))-gaze;
+            float r=length(st),phi=atan2(st.y,st.x);
+            float4 spokes=grain4(float2(phi*28.,r*529.));
+            float iris=smoothstep(.0067,.009,r)*(1.-smoothstep(.011,.014,r));
+            float bronze=.44*spokes.x+.56*grain4(float2(phi*67.+.28,r*174.)).y;
+            c=lerp(float3(.042,.038,.037),float3(.274,.204,.103)*(.41+.64*bronze),iris);
+            c*=.89-.49*smoothstep(.0,.009,st.y);
+            rough=.088;
+            mat.normal=normalize(n+.008*(fine.rgb-.5));
         }
         if(i.kind==28)emissive=item.animation.y==2?.52:.815;
     } else if(i.kind==35||i.kind==36||i.kind==37) {
@@ -597,45 +717,71 @@ float3 illuminate(Surface i, bool mirror) {
         mat.normal=n;
     } else if(i.kind==10)rough=.16;
     c*=1.-soaked*.105;
-    if(i.kind==40) {
-        // Rain-dark waxed canvas. Low frequencies stain the folds and the
-        // specular weave comes through most strongly at the bent seams.
-        float3 clothPoint=float3(i.rest.x,i.rest.y,i.rest.z);
-        float2 coarse=float2(clothPoint.x+.52*clothPoint.z,clothPoint.y-.36*clothPoint.z);
-        float4 rub=grain4(coarse*float2(38.,91.)+flake.zy);
-        float4 fiber=grain4(coarse*float2(351.,571.));
-        float worn=smoothstep(.43,.82,rub.x*.47+fine.z*.33+fiber.w*.20);
-        float wash=smoothstep(.18,.80,fine.x*.22+flake.b*.49+.29*large);
-        float wetCloth=saturate(rain+.52*wash+.21*(1-i.openness));
-        float roughEdge=smoothstep(.55,.86,.47*patch+.3*worn+.23*fiber.x);
-        c=lerp(c,i.color,.56)*(.66+.42*wash+.30*rub.z+.18*(fiber.x-.5));
-        c=lerp(c,float3(.578,.374,.253),.62*worn);
-        c+=float3(.211,.182,.118)*roughEdge;
-        c*=1.-wetCloth*.173;
-        float indent=(.12+.21*wetCloth);
-        mat.normal=normalize(mat.normal+indent*(rub.bgr-.5)+.112*(fiber.abr-.5));
-        rough=.486+.19*rub.b-.284*wetCloth+.068*fiber.g;
-        mat.metal=0;
-    } else if(i.kind==41) {
-        float salts=bandNoise(i.rest.zy*27.+i.rest.x*19.);
-        c=lerp(i.color*.85,i.color*1.13,salts);
-        c*=1.-.38*smoothstep(.59,.82,flake.x*.29+fine.z*.48+.23*salts);
-        mat.normal=normalize(n+.088*(fine.gba-.5));
-        mat.occlusion=1.;
-        rough=.185+.163*salts;
-        mat.metal=.113;
-    }
-    if(i.kind==17) {
-        // Layered cloth has a fine cross-weave, with larger pressure folds
-        // around the shoulders, belt, knees and elbows.
-        float2 clothUV=plane*float2(9.5,37.5);
-        float crease=bandNoise(clothUV+sin(plane.y*14.+plane.x*21.)*1.23);
-        float micro=grain4(plane*672.).x;
-        float abrasion=smoothstep(.593,.78,crease*.5+fine.b*.31+micro*.19);
-        c*=.57+.57*crease+.22*micro+.14*patch;
-        c+=float3(.207,.177,.132)*abrasion;
-        mat.normal=normalize(mat.normal+.24*(grain4(clothUV*2).xyz-.5)+.092*(fine.rgb-.5));
-        rough=.496+.23*micro+.107*crease-.139*soaked;
+    if((item.animation.y==1 && (i.kind==40 || i.kind==17 || i.kind==41 || i.kind==22)) ||
+       (item.animation.y==2 && i.kind==17)) {
+        // Signed curvature isolates exposed fold edges. Use the original
+        // material coordinates to keep the wear fixed as sleeves deform.
+        float3 dx=ddx(i.pos),dy=ddy(i.pos);
+        float k=(dot(dx,ddx(n))+dot(dy,ddy(n)))/max(1.e-9,dot(dx,dx)+dot(dy,dy));
+        float crest=smoothstep(11.,84.,k);
+        float furrow=smoothstep(5.,78.,-k);
+        float3 planes=abs(normalize(i.restNormal));
+        planes*=planes;
+        float fracture=dot(planes,float3(leatherWear(i.rest.zy),leatherWear(i.rest.xz),leatherWear(i.rest.xy)));
+        float4 rubble=grainAt(i.rest*float3(128,177,137));
+        float4 speck=grainAt(i.rest*float3(657,775,723));
+        float grit=.67*grainAt(i.rest*173.+.53*rubble.zxy).g+.33*grainAt(i.rest*320.).w;
+        float splash=smoothstep(.59,.80,.49*rubble.r+.38*speck.w+.13*fine.b);
+        float grime=smoothstep(.31,.73,.51*grit+.24*flake.y+.25*fine.b);
+        float bruised=saturate(.72*furrow+.53*(1.-i.openness));
+        float lift=saturate(.31*crest+.33*fracture+.36*grit);
+        float scrub=saturate(.16*lift+.61*crest+.25*splash+.15*grime);
+        float tint=(.62+.26*fracture+.33*grit+.17*speck.g);
+        float grainWeight=1.-smoothstep(.005,.017,max(length(dx),length(dy)));
+        float3 grain=(speck.agr-.5)*grainWeight+(rubble.abr-.5)*.67;
+        if(i.kind==40) {
+            float wetCloth=saturate(rain*.83+.38*grime+.2*(1.-i.openness));
+            float wash=1.-.28*smoothstep(.23,.75,fine.y*.47+.23*grit+.30*flake.z);
+            c=lerp(i.color,c,.18)*tint*(.76+.31*wash+.38*scrub);
+            c*=lerp(float3(1.06,.894,.84),float3(.85,.91,1.03),grime);
+            c=lerp(c,float3(.793,.573,.388),scrub*.29);
+            c+=float3(.153,.142,.115)*splash*(.68+.58*crest);
+            c*=(1.-.29*wetCloth)*(1.-.42*bruised);
+            rough=clamp(.581-.31*wetCloth+.227*(rubble.g-.41)+.22*(fracture-.5),.22,.86);
+            mat.normal=unitOr(mat.normal+.252*grain,n);
+            mat.metal=0;
+        } else if(i.kind==41) {
+            float silt=smoothstep(.46,.86,.45*fine.g+.23*grit+.32*speck.z);
+            float worn=saturate(silt*.56+.37*splash+.21*furrow);
+            c=i.color*float3(.986,1.016,1.045)*(.91+.11*grit+.089*speck.g);
+            c=lerp(c,float3(.41,.29,.187),worn);
+            c*=1.-.22*bruised;
+            mat.normal=unitOr(n+.112*grain,n);
+            mat.occlusion=1.;
+            rough=.248+.30*worn+.131*grit;
+            mat.metal=.024;
+        } else if(i.kind==17) {
+            float low=saturate(1.-abs(i.rest.y-.57)*2.23);
+            c=lerp(i.color,c,.27)*tint*(.74+.61*scrub+.22*patch+.11*grime);
+            c*=lerp(float3(1.,.97,1.05),float3(.86,.876,.854),grime);
+            c+=float3(.196,.167,.124)*splash*(.4+.64*low+.23*crest);
+            c*=1.-.45*bruised;
+            mat.normal=unitOr(mat.normal+.195*grain,n);
+            rough=.75+.158*(speck.b-.49)-.164*soaked;
+        } else {
+            float ink=saturate(1.-i.rest.y*4.82);
+            float dust=saturate(grit*.31+grime*.46+splash*.53)*ink;
+            c=lerp(c,i.color,.78)*(.568+.67*fracture+.26*grit);
+            c+=float3(.21,.17,.119)*(dust+.53*scrub+.093*grain.x);
+            mat.normal=unitOr(mat.normal+.182*grain,n);
+            rough=.37+.34*grit+.16*scrub-.141*soaked;
+        }
+    } else if(i.kind==17) {
+        float rib=bandNoise(plane*float2(9.5,37.5));
+        float4 micro=grain4(plane*672.);
+        c*=.57+.57*rib+.22*micro.x+.14*patch;
+        mat.normal=normalize(mat.normal+.126*(fine.rgb-.5)+.107*(micro.rgb-.5));
+        rough=.496+.23*micro.g+.107*rib-.139*soaked;
     }
     // Camera-dependent glints follow individual drops in bind space. Fade
     // sub-pixel beads into the material's microsurface instead of twinkling.
@@ -649,7 +795,7 @@ float3 illuminate(Surface i, bool mirror) {
         float4 k=grain4(floor(patchUV)+14.);
         float2 beadOffset=frac(patchUV)-(.23+.54*k.xy);
         beadOffset.y*=.58+.42*k.z;
-        float size=.039+.105*k.w;
+        float size=(.039+.105*k.w)*(i.kind==24?.64:1.);
         float2 v=beadOffset/size;
         float d=dot(v,v);
         float drop=(1.-smoothstep(.48,1.12,d))*(1.-smoothstep(.09,.50,pixelSize));
@@ -695,6 +841,7 @@ float3 illuminate(Surface i, bool mirror) {
         float reflectance=i.kind==29?.42:i.kind==31||i.kind==30?.294:i.kind==24?.14:.124;
         float skyExposure=pow(saturate(dot(N,normalize(float3(.79,.48,-.32)))),3.);
         linearLight+=reflectance*float3(.66,.77,.88)*(.32*skyExposure+.64*fr)*occluded;
+        if(i.kind==41)linearLight+=base*float3(.127,.129,.13)*occluded;
         if(i.kind==29)linearLight+=base*(.041+.162*up)*occluded;
         if(i.kind==30&&i.uv.x>.024)linearLight+=base*float3(.55,.37,.24)*pow(i.uv.y,3.)*occluded;
         float3 skylight=normalize(float3(.65,.70,.40));
@@ -703,11 +850,38 @@ float3 illuminate(Surface i, bool mirror) {
         float nhKey=saturate(dot(N,window));
         // Softbox approximation to the broad break in the cloud layer.
         float rimLight=pow(nhKey,lerp(94.,9.,rough));
-        float fabric=i.kind==40?.68:1.;
+        float fabric=i.kind==40?.56:1.;
         float response=i.kind==24?.105:i.kind==27?.32:i.kind==26?.064:
                        i.kind==29?.31:i.kind==30||i.kind==31?.173:i.kind==40?.09:.061;
         linearLight*=lerp(.70,1.17,keyLight);
         linearLight+=float3(.84,.903,1.)*occluded*(response*rimLight*fabric*(1.-.42*rough)+rainSpec);
+        if(item.animation.y==1 && (i.kind==40||i.kind==41||i.kind==17||i.kind==22)) {
+            float keyWrap=saturate(dot(N,normalize(float3(.74,.6,.27))));
+            float env=saturate(.14+.63*keyWrap+.37*up);
+            float grazing=pow(1.-nv,3.)*smoothstep(-.42,.87,N.y);
+            float fiber=i.kind==40?.092:i.kind==17?.054:.032;
+            linearLight=linearLight*(.78+.51*env)+base*float3(.258,.219,.182)*env*occluded;
+            linearLight+=float3(.86,.802,.734)*fiber*grazing*occluded;
+        }
+        if(item.animation.y==2 && (i.kind==29 || i.kind==30 || i.kind==31 || i.kind==17)) {
+            // A broad cloud reflection with a bright broken edge. Most of the
+            // water film catches the sky, the woven sling remains diffuse.
+            float3 opening=normalize(float3(.488,.813,.227));
+            float3 halfway=normalize(opening+view);
+            float lobe=saturate(dot(halfway,N));
+            float specularLobe=pow(lobe,lerp(281.,33.,rough));
+            float sheen=pow(lobe,lerp(22.,9.,rough));
+            float layer=i.kind==29?1.:i.kind==31?.558:i.kind==17?.035:.77;
+            float gleam=smoothstep(.44,.61,R.y)*smoothstep(-.42,.74,R.x);
+            float broad=saturate(N.y*.54+.46);
+            float shadowing=.38+.62*i.openness;
+            linearLight+=float3(1.,.914,.812)*(.438*specularLobe+.043*sheen+.024*gleam)*occluded*layer*shadowing;
+            linearLight+=base*float3(.37,.31,.276)*broad*occluded*shadowing;
+            if(i.kind==29) {
+                float crown=smoothstep(1.641,1.759,i.rest.y)*(1.-smoothstep(.02,.042,abs(i.rest.x)));
+                linearLight*=1.-.43*crown;
+            }
+        }
         if(i.kind==27||i.kind==26) {
             float sheen=smoothstep(.24,.48,R.y)*(1.-smoothstep(.76,.96,R.y));
             linearLight+=float3(.072,.096,.128)*sheen*(.51+.49*R.x);
@@ -715,25 +889,66 @@ float3 illuminate(Surface i, bool mirror) {
     }
     if(i.kind==24) {
         float wrap=saturate((dot(N,L)+.46)/1.46);
-        linearLight+=base*float3(.112,.044,.019)*saturate(1.-nl);
+        linearLight+=base*float3(.084,.041,.029)*saturate(1.-nl);
         linearLight+=base*float3(.139,.106,.072)*wrap*occluded;
         // Broad grazing lobe from wet skin, concentrated along the ridge
         // of the nose, cheekbones and forehead. Protect the lower eyelid.
         float3 over=normalize(float3(.395,.89,-.224));
         float lobe=pow(saturate(dot(N,normalize(over+view))),42.);
-        linearLight+=float3(.139,.128,.106)*lobe*occluded*saturate(1.-rough);
+        linearLight+=float3(.121,.111,.094)*lobe*occluded*saturate(1.-rough);
         float broad=saturate(.49+.51*normalize(.73*n+.27*N).y);
         float3 scatter=base*float3(.105,.07,.036)*(.23+.79*broad)*occluded;
-        linearLight=linearLight*lerp(.76,1.114,smoothstep(-.18,.86,N.y))+scatter;
+        float3 shaft=normalize(float3(.45,.424,.88));
+        float key=saturate(.11+.89*dot(N,shaft));
+        float sheen=pow(saturate(dot(N,normalize(shaft+view))),34.);
+        linearLight=linearLight*lerp(.703,1.062,smoothstep(-.21,.86,N.y))+scatter;
+        linearLight=linearLight*(.741+.513*key)+occluded*(base*float3(.23,.162,.108)*key+
+                    float3(.058,.057,.055)*sheen*key);
+        // A soft cool sky reflection follows the plane of each cheek and
+        // the eyebrow arch. The nose casts local shade onto the far cheek.
+        float3 port=normalize(float3(.342,.728,-.541));
+        float bounce=saturate(dot(N,port));
+        float wetness=pow(saturate(dot(N,normalize(view+port))),lerp(84.,24.,rough));
+        float3 wrapLight=float3(.91,.931,1.)*bounce;
+        float flesh=1.-smoothstep(1.51,1.532,i.rest.y);
+        float lips=exp(-pow(i.rest.x*50.,2.)-pow((i.rest.y-1.562)*162.,2.));
+        linearLight+=wrapLight*(base*.139+(.056+.072*lips)*wetness)*occluded;
+        linearLight*=1.-.111*flesh;
+        linearLight+=float3(.217,.148,.084)*pow(1.-nv,3.4)*smoothstep(-.38,.6,dot(N,L))*occluded;
+    }
+    if(item.animation.y==2 && i.kind==27) {
+        float2 q=float2(abs(i.rest.x)/.917-.071,i.rest.y-1.681);
+        float v=q.y-.575*q.x;
+        float sparkle=smoothstep(.53,.63,R.y)*(1.-smoothstep(.78,.88,R.y));
+        float aperture=(1.-smoothstep(.0064,.0123,abs(v)))*(1.-smoothstep(.012,.021,abs(q.x)));
+        float star=pow(saturate(dot(R,normalize(float3(.57,.744,.308)))),116.);
+        float cloud=(.081+.231*star+.082*sparkle)*(1.-smoothstep(.0084,.013,abs(v)));
+        float ripple=grain4(q*613.).b;
+        float2 high=float2((q.x+.0021+.0036*R.x)/.00346,(v-.0054-.0004*R.y)/.00207);
+        float edge=1.-smoothstep(.72,1.2,dot(high,high));
+        linearLight=base*(.42+.24*saturate(N.y))*occluded;
+        linearLight+=float3(.456,.565,.628)*cloud*saturate(R.y)*aperture*occluded;
+        linearLight+=float3(1.12,1.26,1.32)*(.63+.91*ripple)*edge*occluded;
+        linearLight+=float3(.7,.88,.96)*star*1.36*occluded*aperture;
     }
     if(item.animation.y==1&&i.kind==26) {
-        float d=abs(abs(i.rest.x)-.0312);
-        linearLight*=1.-.43*smoothstep(1.6333,1.63785,i.rest.y);
-        linearLight*=float3(1.26,1.21,1.17)*lerp(.53,1.,1.-smoothstep(.004,.014,d));
+        float2 delta=float2(i.rest.x-sign(i.rest.x)*.0312,i.rest.y-1.634);
+        float rim=length(delta);
+        float shelter=.867+.129*saturate(-delta.y*371.);
+        // Only a small break in the reflected cloud picks out the eyes.
+        float tab=exp(-dot((delta+float2(.00194,-.00129))/float2(.00089,.00046),
+                           (delta+float2(.00194,-.00129))/float2(.00089,.00046)));
+        float3 cloudy=skyColor*(.027+.067*pow(1.-nv,4.));
+        linearLight=base*(environment*.97+sunLight*.642)*shelter*occluded;
+        linearLight+=cloudy*occluded*(1.-smoothstep(.005,.011,rim));
+        linearLight+=float3(.83,.856,.84)*tab*.896*occluded;
+        float glisten=saturate(dot(R,normalize(float3(.46,.676,.571))));
+        linearLight+=float3(.123,.157,.176)*pow(glisten,122.)*occluded;
+        linearLight+=base*float3(.46,.333,.224)*saturate(-delta.y*436.)*(1.-smoothstep(.0041,.0061,rim));
     }
     // Nearby seams and scales shield the diffuse sky even when the
     // moving silhouette is smaller than a sun-shadow texel.
-    float contact=lerp(1.,i.openness,i.kind==24?.55:.92);
+    float contact=lerp(1.,i.openness,i.kind==24?.52:i.kind==26?.59:.92);
     float3 surf=toDisplay(linearLight*mat.occlusion*contact);
     float wet=saturate(up*.83+.035);
     if(i.kind==10)surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);

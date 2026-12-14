@@ -1,192 +1,356 @@
-"""Pattern pieces that share the same cloth surface as the coat panels."""
+"""Kestrel's cut panels. The seam and a panel sample the same surface in metres."""
 from geometry import *
 from anatomy import strand
+from casque import path_sample
 
-CLOTH=(40,'89503a')
-BIND=(40,'593629')
-WORN=(40,'a46748')
-LINING=(40,'4c3228')
-THREAD=(17,'ab8562')
+CLOTH=(40,'965a40')
+BIND=(40,'744430')
+WORN=(40,'ae7955')
+LINING=(40,'522f24')
+THREAD=(17,'ae8666')
+CORD=(17,'463930')
+HIDE=(17,'493c33')
+TWILL=(17,'544c48')
+WEB=(17,'383432')
+EDGE=(17,'6c5b4c')
+TRIM=(6,'ae9373')
+CARBON=(22,'302e2b')
+BONE=(41,'dcceb6')
 
 
-def stitches(path,stride=.008,direction=(0,.001,0),size=.00063):
-    # Constant-length straight stitches, including along the turnover.
-    start=0
+def stitches(path,stride=.008,direction=(0,.001,0),size=.00063,mat=THREAD):
+    left=0
     for p,q in zip(path,path[1:]):
-        v=q-p
-        length=v.length
-        if length<1e-6:continue
-        while start<length:
-            a=p+v*(start/length)+V(direction)
-            b=a+v*(stride*.59/length)
-            strand(THREAD,[a,b],size,4)
-            start+=stride
-        start-=length
+        delta=q-p
+        length=delta.length
+        if length<.00001:continue
+        while left<length:
+            a=p+delta*(left/length)+V(direction)
+            strand(mat,[a,a+delta*(stride*.56/length)],size,4)
+            left+=stride
+        left-=length
+
+
+def panel(mat,rows,loop=False,flip=False):
+    n=len(rows[0])
+    faces=[]
+    for j in range(len(rows)-1):
+        for i in range(n if loop else n-1):
+            p=j*n+i;q=j*n+(i+1)%n
+            face=(p,p+n,q+n,q)
+            faces.append(face[::-1] if flip else face)
+    geom(mat,[p for row in rows for p in row],faces,True)
+
+
+def bell(t):
+    return math.exp(-t*t) if abs(t)<3.2 else 0.
+
+
+def pleat(d,width):
+    """Fabric returning under a lip. Keep a fine pinched valley on one side."""
+    t=d/width
+    return .89*bell(t-.46)-.79*bell(1.89*(t+.61))-.23*bell(.88*(t-1.92))
+
+
+def loft(keys,y):
+    for i in range(1,len(keys)):
+        if y<=keys[i][0]:
+            t=max(0,(y-keys[i-1][0])/(keys[i][0]-keys[i-1][0]))
+            return path_sample(keys,i-1+t)[1:]
+    return keys[-1][1:]
+
+
+def loop(site,y,n=72):
+    return [site(k*tau/n,y)for k in range(n)]
+
+
+def mark(mat,points,width,thread=None):
+    strand(mat,points,width,6)
+    if thread is not None:
+        stitches(points,.0058,thread,.0005)
+
+
+def closed(points):
+    return points+[points[0]]
+
+
+# (height, centre X and Z, width and depth radii) in the shared rest pose.
+# Stitching is built here before the rig's lateral fit is applied.
+body_profile=[
+    (1.079,0,.012,.151,.111),(1.097,0,.011,.156,.112),
+    (1.131,0,.012,.154,.113),(1.204,0,.007,.161,.116),
+    (1.268,0,-.001,.177,.131),(1.315,0,-.008,.183,.132),
+    (1.364,0,-.013,.190,.117),(1.399,0,-.015,.213,.104),
+    (1.426,0,-.017,.206,.093),(1.451,0,-.022,.164,.085),
+    (1.474,0,-.026,.087,.066),(1.484,0,-.026,.058,.046)]
+
+
+def bodice(a,y,lift=0):
+    sx,cz=sin(a),cos(a)
+    _,z,w,d=loft(body_profile,y)
+    x=sx*w
+    front=max(0.,cz);back=max(0.,-cz)
+    # Tension runs between the offset fastening, armholes and the belt.
+    fold=.0023*sin(9*a+14*y)+.0017*sin(17*a+7*y)
+    fold+=.0031*sin(6*a-22*y)*bell((y-1.18)*7.)
+    for h,k,r,u,wide in [(1.111,-.19,.012,.0073,.188),(1.135,.62,.011,.0083,.128),
+                         (1.188,.53,.021,.0092,.204),(1.224,.42,.012,.0058,.142),
+                         (1.255,.247,.016,.008,.163),(1.321,.112,.02,.0059,.196),
+                         (1.37,-.364,.013,.006,.086),(1.408,-.63,.018,.004,.117)]:
+        line=y-h-x*k-.009*sin(a*2.9+h*36)
+        fold+=u*pleat(line,r)*bell((x+.044)/wide)*front
+    fold+=.012*pleat(y-1.154+abs(x)*.29+.013*cos(4*a),.013)*(.5+.5*back)
+    fold+=.0077*pleat(y-1.222+.011*sin(8*a)+x*.31,.016)*back
+    fold+=.0074*pleat(y-1.333+.055*abs(sx)+.026*sin(6*a),.019)*sx*sx
+    fold+=.004*sin(13*a-6*y)*bell((y-1.381)*11)
+    fold+=.0016*cos(19*a+38*y)*sin(14*a-31*y)
+    fold+=lift
+    # Flat-cut back and small gather under each arm.
+    zz=z-(d+fold)*cz-.013*front*bell((y-1.319)/.048)*bell((abs(sx)-.50)/.38)
+    yy=y+bell((y-1.081)/.022)*(.016*sx+.007*sin(5*a))
+    # The upper seam drops below the clavicle at the open neck.
+    yy-=.061*front**4*max(0.,(y-1.404)/.08)**1.154
+    return V((sx*(w+fold),yy,zz))
+
+
+def storm_flap():
+    # An overlapping, double-stitched storm flap. Its edge curves back from
+    # the shoulder towards the opposite hip. Storm hardware is concealed.
+    def bind_angle(t):
+        return path_sample([(-.112,),(.159,),(.48,),(.721,),(.53,),(.054,),(-.49,)],t*6)[0]
+    rows=[]
+    for i in range(87):
+        t=i/86
+        y=1.079+.37*t
+        a=bind_angle(t)
+        row=[]
+        for j in range(20):
+            k=j/19
+            angle=a-.458*k
+            lift=.003+.0055*(1.-k)+.0016*sin(3.14159*k)
+            ripple=.0029*sin(9*t+5*k)*sin(pi*k)
+            row.append(bodice(angle,y,lift+ripple))
+        rows.append(row)
+    panel(CLOTH,rows,flip=True)
+    for i in (0,2,16,19):
+        path=[row[i] for row in rows]
+        if i in (0,19):mark(BIND,path,.00182)
+        else:stitches(path,.0059,(0,0,-.00125),.00054)
+    for t in (.09,.55,.86):
+        p=rows[int(t*86)][4]
+        tube((6,'7e563a'),p,p+V((0,0,-.0028)),.0045,12)
+    mark(WORN,rows[0],.00131)
 
 
 def collar():
-    # The outer stand is cut on the bias and buckles near the diagonal
-    # closure. Roll the lip inward and join to the storm lining.
-    n=128
-    def site(a,u):
-        x=cos(a);z=sin(a)
-        front=max(-z,0);back=max(0,z)
-        height=.144+.056*back-.031*front+.013*x+.012*sin(3*a-.63)
-        y=1.385+height*u+.014*sin(2*a+u*3)
-        crease=sin(13*u+2.7*x+3.92*z+.89*sin(4*a))
-        pressure=sin(pi*u)**.75
-        gather=.0062*crease-.0095*math.exp(-((crease+.74)/.24)**2)
-        gather+=.0048*sin(24*u+2.87*sin(3*a)+1.75*cos(6*a+u))
-        crush=.0042*cos(6*a-3*u)+.0033*sin(11*a+u)+gather*pressure
-        r=.115+.011*u+.010*sin(1.65*pi*u)+crush
-        depth=.122+.016*u-.007*sin(1.921*pi*u)+crush
-        return V((x*r+.010*u*u,y,-.024+z*depth+.012*back*u))
-    def loop(u,shrink=0,drop=0):
-        return [site(i*tau/n,u)-V((cos(i*tau/n)*shrink,drop,sin(i*tau/n)*shrink)) for i in range(n)]
-    outer=[loop(j/36) for j in range(37)]
-    inner=[loop(1,.003,-.002),loop(1,.007,-.001),loop(.993,.009,.0009),
-           loop(.954,.009),loop(.87,.011),loop(.62,.017),loop(.46,.027),loop(.22,.041)]
-    def wrap(rows,material):
-        faces=[]
-        for j in range(len(rows)-1):
-            for i in range(n):
-                p=j*n+i;q=j*n+(i+1)%n
-                faces.append((p,p+n,q+n,q))
-        geom(material,[p for row in rows for p in row],faces,True)
-    wrap(outer+inner[:3],CLOTH)
-    wrap(inner[2:],LINING)
-    for idx,mat,w in [(36,BIND,.00238),(33,WORN,.00113),(8,BIND,.0014)]:
-        path=outer[idx]+[outer[idx][0]]
-        strand(mat,path,w,6)
-        if idx>30:stitches(path,.0067,(0,.00175,0),.00059)
-    for a in (.54,2.45,3.91,5.59):
-        offset=V((.002*cos(a),0,.002*sin(a)))
-        path=[site(a,j/36)+offset for j in range(2,34)]
-        strand(BIND,path,.0011,5)
-        stitches(path,.0072,offset*.68,.00051)
-
-    # These inlays sit on the stand itself, sharing the wrinkle offsets.
-    # A bed beneath each light prevents it from appearing to float at a turn.
-    for j in range(3):
-        ends=[]
-        for i in range(9):
-            a=pi/2+(i-4)*.022
-            pt=site(a,.39+j*.093)
-            ends.append(pt+V((.0011*cos(a),0,.0011*sin(a))))
-        strand((22,'453b31'),ends,.0048,9)
-        strand((41,'b2a48e'),[p+V((0,0,.0021))for p in ends],.0037,9)
-        strand(SIGNAL,[p+V((0,0,.00518))for p in ends[1:-1]],.00158,7)
+    # A separate stand with an open throat and two turned-back edges.
+    # Back is longer than the front so the neck and implant remain exposed.
+    n=109
+    def site(t,u,inside=0):
+        a=-.079+.824*u**1.34
+        a=a+(tau-2*a)*t-.041+.093*u
+        x=sin(a);z=-cos(a)
+        front,back=max(0,-z),max(0,z)
+        top=1.505-.034*back**5+.038*abs(x)-.039*front+.012*x+.007*sin(3*a-.61)
+        low=1.406-.012*front+.004*sin(4*a)
+        y=low+(top-low)*u
+        width=.121-.015*u+.024*u**3+.008*cos(2*a+.5)
+        depth=.118-.028*u+.015*u**3
+        roll=0
+        for h,severity,slope in [(.22,.0104,.17),(.51,.0085,.23),(.748,.0063,-.09)]:
+            roll+=severity*pleat(u-h+slope*sin(2*a+u)+.038*cos(5*a),.104)
+        roll+=.003*sin(7*a-4*u)+.0016*sin(13*a+u)
+        lip=.0035*bell((u-.97)/.043)
+        return V((x*(width+roll+lip-inside),y,-.026+z*(depth+roll+lip-inside)))
+    outer=[[site(i/(n-1),j/31)for i in range(n)] for j in range(32)]
+    # Match each lining ring to the outside. Long chords would cross
+    # through the depressed folds near the back of the stand.
+    roll=[(1.009,.003)]+[(j/31,.0077)for j in range(31,-1,-1)]
+    inner=[[site(i/(n-1),u,d)for i in range(n)]for u,d in roll]
+    panel(CLOTH,outer+inner[:2])
+    panel(LINING,inner[1:])
+    for i in (0,n-1):
+        panel(BIND,[[r[i],site(i/(n-1),j/31,.008)] for j,r in enumerate(outer)])
+        mark(WORN,[r[i]for r in outer],.00237)
+    for path in (outer[29],outer[31]):
+        mark(BIND,path,.00136,(0,.0017,0))
+    for k in (2,29,79,n-3):
+        path=[outer[j][k]for j in range(31)]
+        mark(BIND,path,.00117,(0,0,-.00143))
 
 
-def split_yoke():
-    # Rain cape running across the shoulder blades, spaced above the rear
-    # bodice. Seams and straps follow the same cylindrical section.
-    n=52;m=23
-    rows=[];faces=[]
-    for j in range(m):
-        u=j/(m-1);row=[]
-        for k in range(n):
-            t=k/(n-1)
-            angle=(.09+t*.82)*pi
-            height=1.434-.133*u+.024*cos(t*tau)-.035*math.sin(t*pi)**2*u**3
-            edge=(.008*sin(6*angle+5*u)+.0043*sin(17*angle-2*u))*u
-            width=.174+.057*math.sin(min(1,u*1.8)*pi*.617)
-            depth=.124+.034*math.sin(u*pi*.653)+.018*u+edge
-            row.append(V((width*cos(angle),height,-.009+depth*sin(angle))))
-            if k and j:
-                p=j*n+k
-                faces.append((p-n-1,p-n,p,p-1))
+def shoulders():
+    rows=[]
+    for j in range(27):
+        t=j/26
+        row=[]
+        for i in range(72):
+            a=.5*pi+pi*i/71
+            y=1.451-.137*t-.025*cos(4*a)*t+.011*sin(5*a)
+            row.append(bodice(a,y,.006+.017*t**2+.0036*sin(a*9)*t))
         rows.append(row)
-    geom(CLOTH,[p for r in rows for p in r],faces,True)
-    for j in (0,m-2,m-1):
-        strand(BIND if j!=m-2 else WORN,rows[j],.00191 if j!=m-2 else .00125,5)
-    stitches(rows[-2],direction=(0,0,.00181))
-    for i in (12,39):
-        seam=[row[i] for row in rows]
-        strand(BIND,seam,.00229,6)
-        stitches(seam,.007,(0,0,.00221))
+    panel(CLOTH,rows,flip=True)
+    for i in (1,24,26):
+        mark(BIND if i!=24 else WORN,rows[i],.00157,(0,0,.00173))
+    for side in (0,-1):
+        mark(BIND,[r[side]for r in rows],.00221)
+
+
+def coat():
+    rows=[loop(bodice,1.079+.405*j/102,112) for j in range(103)]
+    panel(CLOTH,rows,True)
+    for i in (0,2,3):
+        mark(BIND if i!=2 else WORN,closed(rows[i]),.00172)
+    for side in (-1,1):
+        for a in (1.12,1.61,2.08):
+            line=[bodice(side*(a-.082*sin(t*pi/66)),1.084+.342*t/66,.001)for t in range(67)]
+            mark(BIND,line,.00137,(side*.00147,0,0))
+    shoulders()
+    storm_flap()
+
+
+arm_profile=[
+    (.891,.288,-.056,.043,.042),(.929,.282,-.047,.043,.044),
+    (.966,.281,-.027,.050,.055),(1.041,.275,.008,.057,.061),
+    (1.086,.27,.018,.062,.066),(1.123,.262,.022,.060,.064),
+    (1.17,.251,.017,.059,.062),(1.258,.229,-.002,.065,.075),
+    (1.332,.214,-.009,.066,.083),(1.38,.205,-.013,.065,.085),
+    (1.406,.197,-.014,.062,.079),(1.426,.183,-.012,.051,.062),
+    (1.445,.166,-.016,.035,.042),(1.452,.151,-.017,.007,.011)]
+
+
+def sleeve(s):
+    def arm(a,y,lift=0):
+        x,z,w,d=loft(arm_profile,y)
+        sa,ca=sin(a),cos(a)
+        elbow=bell((y-1.122)/.084)
+        delta=.0016*sin(7*a+31*y+s)+.0011*sin(13*a-24*y)
+        # The large outer tube hangs across the elbow. Shorter, steeper
+        # pinches meet it on the inside. No two folds circle the entire limb.
+        for h,slope,depth,width,phase in [
+            (.944,.027,.0106,.011,1.1),(.989,-.036,.0127,.014,2.5),
+            (1.027,-.041,.0098,.017,-.23),(1.064,-.023,.0118,.012,.08),
+            (1.096,.031,.0137,.011,1.1),(1.135,.043,.0104,.016,.371),
+            (1.169,.035,.0154,.013,2.971),(1.216,-.012,.0088,.014,1.2),
+            (1.251,-.033,.0101,.017,.53),(1.303,-.057,.0096,.019,1.5),
+            (1.355,.04,.0054,.017,2.11)]:
+            u=a+phase+s*.37
+            line=y-h+slope*sin(u)+.0064*sin(2*u+4*y)+.0021*sin(4*a-13*h)
+            delta+=depth*pleat(line,width)*(.55+.45*cos(u+phase))
+        delta+=elbow*(.0041*cos(5*a+y*21)+.0022*sin(8*a-y*19))
+        delta+=bell((y-1.332)*11.)*.0067*pleat((a-1.71)+3.89*(y-1.316),.162)
+        delta+=bell((y-1.351)*13.)*.0042*cos(a*9+21*y)
+        delta*=min(1.,(y-.89)*36,(1.453-y)*26)
+        return V((s*(x+sa*(w+delta+lift)),y,z-ca*(d+delta+lift)))
+    rows=[loop(arm,.891+.561*j/109,60) for j in range(110)]
+    panel(CLOTH,rows,True,s<0)
+    # A fitted elbow patch, the inside seam and the eased armhole.
+    elbow=[]
+    for j in range(29):
+        u=j/28
+        elbow.append([arm(1.994+2.09*k/21,1.034+.155*u+.013*cos(k*pi/10.5),.0027)for k in range(22)])
+    panel((40,'865239'),elbow)
+    for line in (elbow[0],elbow[-1],[r[0]for r in elbow],[r[-1]for r in elbow]):
+        mark(BIND,line,.00143,(0,0,.0015))
+    for a in (1.43,4.63):
+        path=[arm(a-.39*sin(t*pi/78),.919+.482*t/78,.0003)for t in range(79)]
+        mark(BIND,path,.00173,(s*.0019*sin(a),0,.0006))
+    for d in (0,.0043):
+        seam=[arm(.15+(pi-.18)*i/50,1.341+.055*sin(pi*i/50)+d,.0017)for i in range(51)]
+        mark(WORN if d else BIND,seam,.0015,(s*.0014,0,0))
+    cuff=[]
+    for k in range(9):
+        cuff.append([arm(a*tau/56,.892+.032*k/8+.004*cos(a*tau/56),.0043)for a in range(56)])
+    panel((40,'84543c'),cuff,True)
+    for line in (cuff[0],cuff[1],cuff[7]):
+        mark(BIND,closed(line),.00165,(0,.0016,.0008))
+    p=cuff[4][13]
+    tube(TRIM,p,p+V((s*.0029,0,0)),.0051,12)
 
 
 def straps():
-    """Project load-bearing leather and the zip facing onto the sewn coat."""
     from mathutils.bvhtree import BVHTree
     verts=[];faces=[]
     for (name,mat),(vs,fs,_) in groups.items():
         if name!='CYB_body' or mat[0]!=40:continue
         offset=len(verts)
-        verts.extend(V((x,z,-y)) for x,y,z in vs)
-        faces.extend(tuple(i+offset for i in f) for f in fs)
+        verts.extend(V((x,z,-y))for x,y,z in vs)
+        faces.extend(tuple(i+offset for i in f)for f in fs)
     tree=BVHTree.FromPolygons(verts,faces)
-    def contour(x,y,front):
-        ray=1 if front else -1
-        hit=tree.ray_cast((x,y,-.46*ray),(0,0,ray),.8)[0]
-        if hit is not None:return hit
-        return V((x,y,-.105*ray))
-    def strap(points,front=True,zipper=False):
-        n=11;rows=[];faces=[]
-        material=(40,'6e4531') if zipper else (17,'433731')
-        direction=-1 if front else 1
-        for j,((x0,y0),(x1,y1)) in enumerate(zip(points,points[1:])):
-            count=max(4,int(math.hypot(x0-x1,y0-y1)*106))
-            for k in range(count+(j==len(points)-2)):
-                u=k/count
-                x=x0*(1-u)+x1*u;y=y0*(1-u)+y1*u
-                row=[]
-                for i in range(n):
-                    t=i/(n-1)-.5
-                    if zipper:
-                        p=contour(x+t*.042,y,front)
-                    else:
-                        p=contour(x+t*.035,y,front)
-                    p.z+=direction*(.0068+.0029*cos(t*pi))
-                    row.append(p)
-                    if rows and i:
-                        a=len(rows)*n+i
-                        faces.append((a-n-1,a-n,a,a-1))
-                rows.append(row)
-        # Leather bridges the small hollows instead of following every fold.
-        for _ in range(3):
-            for j in range(1,len(rows)-1):
-                for i in range(n):
-                    p=rows[j][i]
-                    m=(rows[j-1][i].z+rows[j+1][i].z)*.5
-                    p.z+=direction*.67*max(0,(m-p.z)*direction)
-        geom(material,[p for r in rows for p in r],faces,True)
-        off=V((0,0,direction*.002))
-        for i in (0,n-1):
-            path=[r[i] for r in rows]
-            strand(BIND,path,.00265,7)
-            stitches([r[1 if not i else n-2]for r in rows],.0061,off,.00054)
-        if zipper:
-            path=[r[6]+off for r in rows]
-            strand((6,'735c4e'),path,.00253,7)
-            for p in path:
-                beam((6,'aa8a65'),p+off+V((-.003,.0012,0)),
-                     p+off+V((.004,-.0011,0)),.00213,.00256)
-            p=path[min(3,len(path)-1)]
-            beam((6,'ab8156'),p,p+V((.007,-.023,-.014)),.0094,.0031)
-        elif front:
-            for j in (int(len(rows)*.31),int(len(rows)*.73)):
-                left,right=rows[j][0],rows[j][-1]
-                for q in (left,right):
-                    beam((6,'897566'),q+off*3+V((0,-.013,0)),q+off*3+V((0,.013,0)),.004)
-                for t in (-.011,.011):
-                    d=off*3+V((0,t,0))
-                    beam((6,'8f806b'),left+d,right+d,.0053)
-                beam((6,'84634f'),left+off*2,right+off*2,.0035)
-        return rows[-1]
+    # Each flat strap has a thickened edge, a central strip of worn grain,
+    # bar-tacked keepers and two adjusters. Tension bridges shallow buckles.
     for s in (-1,1):
-        a=strap([(s*.118,1.027),(s*.119,1.147),(s*.127,1.243),
-                 (s*.143,1.33),(s*.155,1.395),(s*.162,1.431)])
-        b=strap([(s*.113,1.103),(s*.116,1.184),(s*.124,1.273),
-                 (s*.139,1.346),(s*.15,1.397),(s*.162,1.431)],False)
-        rows=[]
-        for j in range(19):
-            t=j/18
-            rows.append([p.lerp(q,t)+V((0,.043*sin(pi*t),0))for p,q in zip(a,b)])
-        faces=[(p,p+1,p+12,p+11)for j in range(18)for i in range(10)for p in [11*j+i]]
-        geom((17,'433731'),[p for r in rows for p in r],faces,True)
-        for i in (0,10):
-            strand(BIND,[r[i]for r in rows],.00211,6)
-    strap([(-.071,1.49),(-.038,1.455),(.019,1.42),(.065,1.38),(.073,1.332),
-           (.051,1.237),(.022,1.174),(-.015,1.112),(-.051,1.04)],True,True)
+        front=[];rear=[]
+        n=9
+        for j in range(75):
+            u=j/74
+            y=1.055+.37*u
+            center=s*(.114+.026*u-.009*sin(tau*u))
+            a=[];b=[]
+            for k in range(n):
+                x=center+.0245*(k/8-.5)
+                outward=.0044+.00093*sin(pi*k/8)
+                for side,r in [(-1,a),(1,b)]:
+                    hit=tree.ray_cast((x,y,side*.45),(0,0,-side),.441)[0]
+                    if hit is None:
+                        hit=bodice(math.asin(x/.152) if side<0 else pi-math.asin(x/.152),max(y,1.079))
+                        if y<1.079:hit.z=.011+side*.117*sqrt(max(.01,1-(x/.154)**2))
+                    r.append(V((x,y,hit.z+side*outward)))
+            front.append(a);rear.append(b)
+        for rows,d in [ (front,-1),(rear,1) ]:
+            for _ in range(16):
+                for j in range(1,len(rows)-1):
+                    for i,p in enumerate(rows[j]):
+                        dz=(rows[j-1][i].z+rows[j+1][i].z)*.5-p.z
+                        p.z+=d*.75*max(0,d*dz)
+        bridge=[]
+        for k in range(1,31):
+            t=k/31
+            h=.023*sin(pi*t)**.62
+            row=[]
+            for p,q in zip(front[-1],rear[-1]):
+                v=p.lerp(q,t)+V((0,h,0))
+                hit=tree.ray_cast((v.x,1.575,v.z),(0,-1,0),.16)[0]
+                if hit:v.y=max(v.y-.0079,min(1.457,hit.y+.0047))
+                row.append(v)
+            bridge.append(row)
+        whole=front+bridge+rear[::-1]
+        panel(HIDE,whole)
+        for col in (0,8):
+            mark(CORD,[r[col]for r in whole],.00174)
+        for side,rows in [(-1,front),(1,rear)]:
+            out=V((0,0,.00126*side))
+            for col in (1,7):
+                stitches([r[col]for r in rows],.0064,out,.00038,EDGE)
+            for i in (19,57):
+                p,q=rows[i][0]+out*3,rows[i][-1]+out*3
+                rise=V((0,.009,0))
+                for end in (p,q):
+                    beam(TRIM,end-rise,end+rise,.00265)
+                for edge in (rise,-rise,-out):
+                    beam(TRIM,p+edge,q+edge,.00336)
+                for j in (i-5,i-6):
+                    strand(CORD,[x+out*1.8 for x in rows[j]],.00227,6)
+
+
+def belt():
+    def band(a,y):
+        return V((.154*sin(a),y,.011-.117*cos(a)))
+    rows=[loop(band,1.035+.049*i/7)for i in range(8)]
+    panel(WEB,rows,True)
+    for ln in (rows[0],rows[1],rows[6],rows[7]):
+        mark(CORD,closed(ln),.00173)
+    for i in (-.6,.6,1.33,-1.33,2.46,-2.46):
+        a=[[band(i+dx*.034,1.031+.06*j/6)+V((.0042*sin(i),0,-.0042*cos(i)))for dx in range(-2,3)]for j in range(7)]
+        panel(TWILL,a)
+        mark(EDGE,a[0],.00187)
+        mark(EDGE,a[-1],.00187)
+    center=V((.019,1.06,-.112))
+    for s in (-1,1):
+        p=center+V((s*.031,0,0))
+        beam(TRIM,p+V((0,-.022,0)),p+V((0,.022,0)),.0054,.0067)
+        p=center+V((0,s*.02,0))
+        beam(TRIM,p+V((-.031,0,0)),p+V((.031,0,0)),.0056,.0067)
+    for x,mat in ((.008,HIDE),(-.044,WEB),(.063,TRIM)):
+        box(mat,(x,1.06,-.115),(.013,.041,.006))
+    beam(TRIM,center+V((-.033,0,-.005)),center+V((-.005,.001,-.004)),.0037)

@@ -51,18 +51,18 @@ def grid(mat,rows,flip=False):
 def socket(s):
     # A single, continuous orbit. A lenticular cap closes the elliptical
     # aperture, joining both lids along their complete circumference.
-    o=V((s*.073,1.618,-.299))
+    o=V((s*.071,1.622,-.299))
     out=V((s*.609,.04,-.794)).normalized()
-    right=V((s*.792,.25,.621)).normalized()
+    right=V((s*.792,.392,.621)).normalized()
     right=(right-out*right.dot(out)).normalized()
     up=right.cross(out)*s
     def orbital(a,r,depth):
         x,y=cos(a),sin(a)
-        h=(.0178 if y>0 else .0159)
-        return o+right*(.0296*r*x)+up*(h*r*y*(1-.26*x*x)+.006*x)+out*(depth-.0031*x*x)
+        h=(.0149 if y>0 else .0131)
+        return o+right*(.0276*r*x)+up*(h*r*y*(1-.26*x*x)+.0082*x*r)+out*(depth-.0022*x*x*r*r)
     def loop(r,depth):
         return [orbital(k*tau/60,r,depth) for k in range(61)]
-    grid(EYE,[loop(.001+.999*u/13,.002+.0133*(1-(u/13)**2)) for u in range(14)])
+    grid(EYE,[loop(.001+.999*u/13,.002+.0099*(1-(u/13)**2)) for u in range(14)])
     rows=[]
     for j in range(21):
         u=j/20;row=[]
@@ -72,7 +72,7 @@ def socket(s):
             q=V((s*(.069+.063*x-.013*max(0,y)),1.609+.044*y+.034*x,
                  -.286+.062*x+.032*x*x-.017*y))
             p=p.lerp(q,u**1.38)
-            p+=out*(.0075*sin(u*pi)+.00081*sin(26*a-u*10))
+            p+=out*(.0056*sin(u*pi)+.00081*sin(26*a-u*10))
             row.append(p)
         rows.append(row)
     grid((31,'201e20'),rows[:5])
@@ -83,55 +83,66 @@ def socket(s):
     for i in range(1,26,4):
         strand((29,'6d6050'),[r[i] for r in rows[8:]],
                [.00011+.00081*sin(pi*k/12) for k in range(13)],4)
-    # A dim bronze annulus behind a much darker pupil.
-    iris=[]
-    for j in range(12):
-        u=j/11
-        iris.append([o+out*(.01579-.0043*u*u)+right*(.0117*u*cos(k*tau/36)-.0017)
-                  +up*(.0129*u*sin(k*tau/36)-.0016) for k in range(37)])
-    grid((27,'09080a'),iris[:8])
-    grid((27,'59412b'),iris[7:10])
-    grid((27,'2b2118'),iris[9:])
-    ellipsoid((28,'b7c1b6'),o+out*.0151+right*(-.006)+up*.0036,(.0026,.00155,.0017),14,8)
-    ellipsoid((28,'807b76'),o+out*.0148+right*(-.0021)+up*.0036,(.0008,.00073,.00093),9,5)
+    # Grow the orbital hood into the brow. The whole cornea is one lens.
+    # Its iris and the reflected break in the clouds are shaded separately.
+    lids=[]
+    for k in range(31):
+        a=pi*k/30
+        t=3.846+.876*cos(a)
+        p=rows[12][k]
+        q=surface(t,s*(.82+.068*cos(2*a)))
+        line=[]
+        for j in range(11):
+            u=j/10
+            v=p.lerp(q,u)
+            v+=out*(sin(pi*u)*(.0016+.0014*cos(21*a+u*3)))
+            line.append(v)
+        lids.append(line)
+    grid((29,'86735e'),lids,s<0)
 
 
 def mandible(s):
-    # Join the chin to the cheek and return beneath the jaw. Flutes flare
-    # from the hinge, with one compressed fold beneath the eye.
-    upper=[(.001,1.527,-.335),(.019,1.56,-.34),(.051,1.586,-.311),
-           (.079,1.607,-.278),(.116,1.630,-.218),(.113,1.625,-.118)]
-    edge=[(.003,1.516,-.336),(.028,1.536,-.326),(.056,1.550,-.302),
-          (.081,1.569,-.274),(.12,1.587,-.200),(.108,1.537,-.137)]
+    """The jaw, lower cheek and return to the neck form a closed arch."""
+    upper=[(.0,1.531,-.333),(.022,1.57,-.341),(.046,1.595,-.318),
+           (.081,1.616,-.277),(.113,1.644,-.224),(.114,1.632,-.118)]
+    edge=[(.0,1.516,-.336),(.03,1.534,-.326),(.058,1.55,-.302),
+          (.086,1.569,-.278),(.12,1.593,-.201),(.105,1.548,-.128)]
+    inner=[(.0,1.517,-.336),(.0,1.512,-.306),(.0,1.505,-.281),
+           (.0,1.503,-.244),(.0,1.499,-.207),(.0,1.509,-.143)]
     rows=[]
     for i in range(51):
         t=i/10
-        a,b=V(path_sample(upper,t)),V(path_sample(edge,t))
-        chin=V((.001,1.511,-.313)).lerp(V((.04,1.474,-.116)),i/50)
+        a,b,h=[V(path_sample(row,t))for row in (upper,edge,inner)]
+        w=sin(pi*i/50)**.71
         row=[]
-        for j in range(25):
-            v=j/16
-            p=a.lerp(b,v) if j<17 else b.lerp(chin,((j-16)/8)**1.7)
-            smooth=sin(i*pi/50)**.68
-            sag=.008*sin(pi*v)+.0026*sin(4*pi*v+.7*sin(3*t))+.001*sin(13*t+23*v)
-            p.x=s*(p.x+smooth*sag)
-            p.z-=sag*.7
+        for j in range(31):
+            v=j/18
+            r=min(1.,v)
+            p=a.lerp(b,r)
+            if j>18:
+                u=(j-18)/12
+                p=b.lerp(h,1.-cos(pi*u*.5))
+                p.y-=(.0151+.0021*cos(13*u+sin(8*t)))*sin(pi*u)*w
+                p.z-=.0063*sin(pi*u)*w
+            else:
+                bead=sin(pi*v)**.7
+                g=(.0084*sin(pi*v)+.00136*sin(5*pi*v+.71*sin(t*2))+.0008*sin(t*11+v*29))
+                p.x+=g*w
+                p.z-=(g*.79+.0034)*w*bead
+            p.x*=s
             row.append(p)
         rows.append(row)
-    grid((29,'76695c'),[r[:18]for r in rows],s<0)
-    grid((31,'382423'),[r[17:]for r in rows],s<0)
-    for k in (11,15,17,18):
-        strand(MOUTH if k!=18 else ROOT,[r[k]for r in rows],
-               [.0008+.0021*sin(pi*i/50) for i in range(51)],6)
-    # Striated muscle extends into the throat under the gular pouch.
-    for i in range(6):
-        t=i/5
-        keys=[(.009+.087*t,1.553+.024*t,-.309+.121*t),
-              (.015+.066*t,1.509+.033*t,-.260+.057*t),
-              (.008+.068*t,1.425,-.227+.04*t),(.023+.058*t,1.339,-.202+.011*t)]
-        points=[V(path_sample(keys,i/6))for i in range(19)]
-        strand((31,'422b26' if i%2 else '392823'),[(s*p.x,p.y,p.z)for p in points],
-               [.004+.01*sin(pi*k/18)for k in range(19)],9)
+    grid((29,'94816d'),[r[:19]for r in rows],s<0)
+    grid((31,'503427'),[r[18:]for r in rows],s<0)
+    for k in (10,17,19):
+        strand(MOUTH if k==10 else ROOT,[r[k]for r in rows],
+               [.00021+(.00164 if k==10 else .0012)*sin(pi*i/50)**1.12 for i in range(51)],6)
+    strand((31,'2d1716'),[r[0]for r in rows[:26]],
+           [.00026+.00243*sin(pi*i/25)for i in range(26)],7)
+    # The medial lip runs to the lower point. Both halves use the same
+    # centreline, including when the upper neck flexes.
+    if s>0:
+        strand((31,'2e1813'),rows[0][:20],.00162,6)
 
 
 def casque():
@@ -141,8 +152,9 @@ def casque():
         border=[r[-1 if s>0 else 0] for r in rows]
         bottom=[]
         for p in border:
-            d=V((-.026*s,-.019,.018))
-            bottom.append([p,p+d*.24,p+d,p+d+V((-.009*s,-.016,.029))])
+            factor=min(1.,abs(p.x)/.052)
+            d=V((-.026*s,-.019,.018))*factor
+            bottom.append([p,p+d*.24,p+d,p+d+V((-.009*s,-.016,.029))*factor])
         grid(ROOT,bottom[:27],s<0)
         grid(OLD,bottom[26:],s<0)
         strand((29,'87796b'),border,.00254,7)
@@ -160,41 +172,10 @@ def casque():
             strand(RIDGE if j%3 else OLD,path,[.00012+.00069*sin(pi*i/17)**.83 for i in range(18)],4)
         nare=[]
         for i in range(24):
-            u=i/23;p=surface(.91+1.24*u,s*(.49+.071*sin(pi*u)))
+            u=i/23;p=surface(.785+1.224*u,s*(.324+.169*sin(pi*u*.85)))
             nare.append(p+V((s*.00021,0,-.00132)))
-        strand((29,'6a5341'),nare,[.0006+.0052*sin(k*pi/23)**.73 for k in range(24)],9)
+        strand((29,'6a5341'),nare,[.00044+.0056*sin(k*pi/23)**.73 for k in range(24)],9)
         strand((31,'140e0b'),[p+V((s*.00075,0,-.00231))for p in nare],
-               [.00028+.0039*sin(k*pi/23)**.74 for k in range(24)],8)
+               [.00028+.00418*sin(k*pi/23)**.77 for k in range(24)],8)
         socket(s)
         mandible(s)
-
-
-def lamellae(s):
-    # Curved, overlapping lateral plates wrap the chest and meet the sternum.
-    for j in range(7):
-        y=1.444-j*.057
-        scale=1.-.25*(j/6)**1.6
-        rows=[]
-        for k in range(24):
-            t=k/23
-            root=V((.018+.215*t,y+.066*sin(t*1.8),-.212+.092*t*t+.011*j))
-            edge=V((.024+.188*t,y-.073-.043*sin(pi*t)+.032*t,-.244+.112*t*t+.014*j))
-            row=[]
-            for i in range(12):
-                u=i/11
-                p=root.lerp(edge,u)
-                p.x*=scale*s
-                p.z-=.012*sin(u*pi)+.0023*sin(t*17+u*6+j)
-                p.y+=u**3*(.0034*sin(35*t+j)+.002*sin(74*t))
-                row.append(p)
-            rows.append(row)
-        grid((30,'305b5e' if j%2 else '385858'),rows,s<0)
-        strand(LINING,[r[-1]for r in rows],.0031)
-        strand((29,'786854'),[r[-2]for r in rows],.0016,5)
-        for k in range(2,23,5):
-            strand((30,'446c68'),rows[k],.0017,5)
-    for i in range(5):
-        t=i/4
-        strand((31,'493734'),[(s*(.013+.076*t),1.571,-.273+.056*t),
-           (s*(.016+.055*t),1.511,-.243+.031*t),(s*(.022+.028*t),1.405,-.23+.014*t),
-           (s*(.018+.018*t),1.313,-.208+.008*t)],[.009,.014,.009,.004],8)
