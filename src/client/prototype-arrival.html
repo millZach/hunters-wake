@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Which loading screen teaches controls without a HUD? Three variants, selected with ?variant=A, B or C. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunters Wake · Arrival</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080a0b;color:#f4f1e8;font-family:"Segoe UI",sans-serif}
+#stage{height:100dvh;display:grid;place-items:center;padding:0 0 56px}
+article{width:min(100vw,calc((100dvh - 56px)*1.77778));aspect-ratio:16/9;container-type:inline-size;position:relative;overflow:hidden}
+.full{position:absolute;inset:0}h1,h2,p{margin:0;font-weight:400}small,.cap{text-transform:uppercase;font-weight:600;font-size:1.32cqw;letter-spacing:.23em}
+.hint{display:flex;align-items:center;gap:.85cqw;font-size:1.75cqw;color:#dddcd6;font-weight:500}
+kbd{font:600 1.38cqw "Segoe UI";min-width:2.4cqw;padding:.12cqw .62cqw;line-height:2.04cqw;text-align:center;border:1px solid #b7c8c999;border-radius:.34cqw;color:#f6f6f1;letter-spacing:.025em}
+kbd:nth-of-type(2){margin-left:1.35cqw}
+#A{background:linear-gradient(0deg,#040e12fa,#04121990 32%,#04121914 78%),linear-gradient(90deg,#01121585,transparent 62%),url("../../docs/tide-station.png") center/cover}
+#A>section{position:absolute;left:6.05%;bottom:10.6%}
+#A small{color:#bfd2cd;display:flex;align-items:center;gap:1.32cqw}#A small:before{content:"";display:block;width:3.38cqw;height:2px;background:#ce9d6d}
+#A h1{font-weight:350;letter-spacing:-.045em;font-size:7.3cqw;margin:.28cqw 0 2.12cqw;line-height:1.19}
+#A .status{position:absolute;display:flex;gap:.85cqw;align-items:center;right:5.94%;bottom:11.1%;font-size:1.48cqw;color:#d3dddb}
+#A .status:before{content:"";width:.54cqw;height:.54cqw;background:#dda974;border-radius:100%}
+#B{background:radial-gradient(ellipse 43% 71% at 50% 42%,#122831,#071216 68%,#040b0e);display:flex;align-items:center;justify-content:center;flex-direction:column}
+#B svg{width:10cqw;height:9cqw;margin-bottom:1.81cqw}#B h1{text-transform:uppercase;font-size:4.14cqw;letter-spacing:.33em;font-weight:350;margin-left:.33em}
+#B p{margin:1.3cqw 0 5.78cqw;color:#a9b8b8;font-size:1.63cqw}
+#B .hint{position:absolute;bottom:9.7%}
+#C{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:82% 18%;background:#081114}
+#C section{background:linear-gradient(transparent 32%,#060d10 103%),var(--face) 83% center/cover;display:flex;flex-direction:column;justify-content:end;padding:0 3.88cqw 3cqw}
+#C h2{font-size:4.4cqw;margin-bottom:.7cqw}#C p{font-size:1.63cqw;color:#e2e1db}#C .bottom{grid-column:span 2;padding:0 3.88cqw;display:flex;justify-content:space-between;align-items:center}
+#C .hunter{box-shadow:inset .1cqw 0 #b39870aa}#C h2:before{content:"";display:block;height:.22cqw;width:2.64cqw;background:var(--ink);margin-bottom:.52cqw}
+nav{display:flex;align-items:center;justify-content:center;position:fixed;left:50%;transform:translateX(-50%);bottom:9px;gap:5px;padding:5px;border-radius:32px;background:#fbfbfb;color:#222;box-shadow:0 0 0 1px #ffffff33,0 8px 24px #0009;white-space:nowrap;font-size:13px}
+button{background:#eeefef;border:0;border-radius:24px;padding:0 12px;line-height:32px;cursor:pointer;font:600 13px/32px "Segoe UI",sans-serif;color:#1a2425}button:focus-visible{outline:2px solid #3e869d}button:hover{background:#dce4e4}#label{min-width:121px;text-align:center;font-weight:600}
+</style></head><body>
+<main id="stage"><article id="scene"></article></main>
+<nav aria-label="Prototype switcher"><button id="prev" aria-label="Previous">←</button><span id="label"></span><button id="next" aria-label="Next">→</button><button id="device">Keyboard</button></nav>
+<script>
+const $=id=>document.getElementById(id),u=new URL(location.href),q=u.searchParams;
+let index=Math.max(0,['A','B','C'].indexOf(q.get('variant'))),pad=q.get('device')==='pad';
+function VariantA(keys){return '<div id="A" class="full"><section><small>Hunters Wake</small><h1>Tide Station</h1>'+keys+'</section><div class="status">Loading</div></div>'}
+function VariantB(keys){return '<div id="B" class="full"><svg viewBox="0 0 110 100" fill="none" stroke-width="1.7" stroke="#bccec9"><path d="M5 68 34 34 54 76 76 34 105 68M5 78 34 52 54 89 76 52 105 78"/><path d="M55 11V44M48 26H62" stroke="#e1af7e"/></svg><h1>Hunters Wake</h1><p>Salvage a cell. Build a shelter. Survive the hunt.</p>'+keys+'</div>'}
+function VariantC(keys){return '<div id="C" class="full"><section style="--face:url(../../docs/kestrel.png);--ink:#81d7cd"><h2>Kestrel</h2><p>Keep your rival in sight. Hold '+(pad?'RT':'left mouse')+' to track.</p></section><section class="hunter" style="--face:url(../../docs/mantle.png);--ink:#e6ae73"><h2>Mantle</h2><p>'+(pad?'Press RT':'Click')+' to interrupt tracking. Close in to strike.</p></section><div class="bottom"><span class="cap">Tide Station</span>'+keys+'</div></div>'}
+function show(){
+ const keys='<div class="hint"><kbd>'+(pad?'Start':'F1')+'</kbd>Field guide<kbd>'+(pad?'Back':'H')+'</kbd>Toggle senses</div>';
+ $('scene').innerHTML=[VariantA,VariantB,VariantC][index](keys);
+ $('device').textContent=pad?'Controller':'Keyboard';$('label').textContent='ABC'[index]+' · '+['Station','Wordmark','Hunters'][index];
+ q.set('variant','ABC'[index]);q.set('device',pad?'pad':'keys');history.replaceState(null,'',u);
+}
+function cycle(n){index=(index+n+3)%3;show()}
+$('prev').onclick=()=>cycle(-1);$('next').onclick=()=>cycle(1);$('device').onclick=()=>{pad=!pad;show()};
+onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return;
+if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1)};
+show()
+</script></body></html>
