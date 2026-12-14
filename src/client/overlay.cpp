@@ -121,11 +121,12 @@ void Overlay::text(std::string_view str,vec2 p,float size,vec4 color,float align
 }
 const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bool contested) {
     verts.clear();
-    // During play, H off means absolutely no screen-space artwork, even for pickups.
+    // Captions are a separate opt-in. The default view has no interface.
     const auto& m=v.match;
     const bool result=m.phase==Phase::Result;
     const bool waiting=!v.connected||m.phase==Phase::Waiting;
-    if(!v.hud && !v.help && !v.debug && !waiting && !result) return verts;
+    const bool caption=v.captions && v.cue.sound && m.tick<v.cue.until && !v.help && !result && !waiting;
+    if(!v.hud && !v.help && !v.debug && !waiting && !result && !caption)return verts;
     const auto& me=m.players[v.seat];
     const bool synth=me.role==Role::Cyborg;
     const float base=std::clamp(std::min(width/1280.f,height/720.f),.74f,2.5f);
@@ -189,11 +190,11 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
             row("After 45 s, earn 7 s alone on the upper beacon to win.",0,405,16,white);
         } else {
             static const char* names[]{"Look speed","Vertical field of view","Sound","Senses size","High contrast",
-                                       "Invert vertical look","Keyboard","Restore defaults"};
+                                       "Invert vertical look","Keyboard","Sound captions","Restore defaults"};
             static const char* binds[]{"Forward","Back","Left","Right","Run","Crouch","Jump","Gather","Build","Senses"};
-            for(int i=0;i<8;++i) {
+            for(int i=0;i<9;++i) {
                 const bool selected=i==v.option;
-                const float y=110+36*i;
+                const float y=106+31.75f*i;
                 if(selected)line({left-11*u,top+(y-10)*u},{left-11*u,top+(y+11)*u},color,2*u);
                 row(names[i],0,y,18,selected?color:white);
                 switch(i) {
@@ -205,6 +206,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                     case 5:std::snprintf(buf,sizeof buf,"%s",v.invert?"On":"Off");break;
                     case 6:std::snprintf(buf,sizeof buf,"%s   /   %s",binds[v.rebind],
                                          v.binding?"Press a key":v.keys[v.rebind].c_str());break;
+                    case 7:std::snprintf(buf,sizeof buf,"%s",v.captions?"On":"Off");break;
                     default:std::snprintf(buf,sizeof buf,"%s",v.pad?"A":"Enter");break;
                 }
                 row(buf,236,y,17,selected?color:white);
@@ -212,6 +214,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
             const char* note=v.settingsFailed?"Could not save. Changes apply for this session.":
                 v.binding?"Press a new key or Esc to cancel.":
                 v.option==6?"Left and right select an action. Enter to bind.":
+                v.option==7?"Show nearby sounds even with senses off.":
                 v.pad?"D-pad to select and adjust":"Up and down to select. Left and right to adjust.";
             row(note,0,394,15,white);
         }
@@ -289,8 +292,12 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         const char* hint=nullptr;
         const auto& rival=m.players[1-v.seat];
         if(me.escape||rival.escape)hint=me.escape?"Recalled   /   Break away":"Rival recalled";
-        else if(!synth && rival.focus>0)hint="Tracked";
-        else if(!synth && recovering(me))hint=veiled(me)?"Pulsing":"Recovering";
+        else if(!synth && rival.focus>0) {
+            if(!caption || v.cue.hint!=View::Cue::Hint::Tracking)hint="Tracked";
+        } else if(!synth && recovering(me)) {
+            if(!veiled(me))hint="Recovering";
+            else if(!caption || v.cue.hint!=View::Cue::Hint::Pulse)hint="Pulsing";
+        }
         else if(beaconActive(m)) {
             // Do not display a completed hold while the last tick is still
             // contestable, even with the larger accessible text size.
@@ -318,6 +325,18 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         } else if(me.lure)hint="Lure active";
         else if(me.splashing)hint="Splashing";
         if(hint)msg(hint,float(height)-61*s,18,white);
+    }
+    if(caption) {
+        const float size=19.f*s;
+        const float y=height-(v.hud?105.f:54.f)*s;
+        const auto& cue=v.cue;
+        std::snprintf(buf,sizeof buf,"%s%s%s",cue.sound,cue.direction?"    /    ":"",cue.direction?cue.direction:"");
+        float half=13.f*s;
+        for(const unsigned char ch:std::string_view(buf))half+=glyphs[ch].advance*size/88.f;
+        const float alpha=glm::smoothstep(0.f,8.f,float(cue.until-m.tick));
+        quad({middle.x-half,y-16.f*s},{middle.x+half,y+16.f*s},
+             {.005f,.016f,.021f,(v.contrast?.978f:.76f)*alpha});
+        text(buf,{middle.x,y},size,{white.r,white.g,white.b,alpha},.5f);
     }
     if(v.debug) {
         std::snprintf(buf,sizeof buf,"%3.0f fps    %.2f ms    tick %u    %.2f m",v.avgHz,v.frameMs,m.tick,v.correction);

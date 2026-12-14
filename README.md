@@ -49,7 +49,7 @@ The server listens only on loopback. For separate processes, run each command in
 
 ### Controls
 
-Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker or the alien's amber arcs. Press it again for a clear view. The countdown chimes and moving barriers signal the hunt even when the overlay is off.
+Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker or the alien's amber arcs. Press it again to hide the overlay. The countdown chimes and moving barriers signal the hunt even when the overlay is off.
 
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |
@@ -61,6 +61,8 @@ Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker 
 | Start early or swap roles at the result | Enter | D-pad up |
 | Toggle senses | H | Back |
 | Guide, then options | F1, then Tab | Start, then Y |
+
+**Sound captions** start off. In Options, use the arrows or D-pad to turn them on. One line names a nearby sound and its general direction, even with senses hidden or sound muted. Decoys use the same captions as footsteps. Warnings and recalls take priority over footsteps.
 
 Use the arrows or D-pad to adjust sensitivity, field of view, volume, display scale, contrast and vertical inversion. Keyboard bindings are editable in Options. Settings are saved locally. F3 shows diagnostics, F11 toggles fullscreen and F12 saves a PNG under `out/bin/captures`. Esc closes the guide, releases the mouse or exits when released.
 

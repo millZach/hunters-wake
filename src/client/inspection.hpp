@@ -14,7 +14,7 @@ struct Options {
     bool listDevices{};
     std::wstring shot,side,camera=L"first";
     int width=1440,height=810,fps=120,frames{},seat{};
-    bool offscreen{},motion{},probe{},metrics{},temporal=true,vsync=true,hidden{},join{},hud{},silent{},pilot{},stats{},help{};
+    bool offscreen{},motion{},probe{},metrics{},temporal=true,vsync=true,hidden{},join{},hud{},captions{},silent{},pilot{},stats{},help{};
     Options(int,std::filesystem::path::value_type**,const std::filesystem::path& bin);
 };
 

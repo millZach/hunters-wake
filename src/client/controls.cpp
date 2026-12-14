@@ -95,7 +95,12 @@ Settings::Settings(View& v,const std::filesystem::path& file):path(file),keys(de
             if(!(f>>k) || !allowed(SDL_Scancode(k)) || !assigned.insert(k).second)break;
             code=SDL_Scancode(k);
         }
-        if(assigned.size()==candidate.size())keys=candidate;
+        if(assigned.size()==candidate.size()) {
+            keys=candidate;
+            // Older UW1 files end after the key list.
+            bool captions{};
+            if(f>>captions)v.captions=captions;
+        }
     }
     updateNames(v);
 }
@@ -108,7 +113,7 @@ void Settings::save(View& v) const {
     std::ofstream f(tmp);
     f<<"UW1 "<<v.sensitivity<<' '<<v.fov<<' '<<v.volume<<' '<<v.hudScale<<' '<<v.invert<<' '<<v.contrast;
     for(const auto k:keys)f<<' '<<int(k);
-    f<<'\n';f.close();
+    f<<' '<<v.captions<<'\n';f.close();
     std::error_code ec;
     if(f)std::filesystem::rename(tmp,path,ec);
     v.settingsFailed=!f||bool(ec);
@@ -118,7 +123,7 @@ void Settings::toggle(View& v) {
 }
 void Settings::option(View& v,int row,int amount,bool accept) {
     if(!v.options || v.binding)return;
-    v.option=(v.option+row+8)%8;
+    v.option=(v.option+row+9)%9;
     if(!amount&&!accept)return;
     const float step=float(amount);
     auto bounded=[](float x,float a,float b){return std::round(std::clamp(x,a,b)*100.f)*.01f;};
@@ -133,10 +138,11 @@ void Settings::option(View& v,int row,int amount,bool accept) {
             if(!accept)v.rebind=(v.rebind+amount+10)%10;
             else v.binding=true;
             return;
-        case 7:
+        case 7:v.captions=!v.captions;break;
+        case 8:
             if(!accept)return;
             v.sensitivity=1;v.hudScale=1;v.volume=.92f;v.fov=71;
-            v.invert=false;v.contrast=false;keys=defaults;updateNames(v);
+            v.invert=false;v.contrast=false;v.captions=false;keys=defaults;updateNames(v);
             break;
     }
     save(v);

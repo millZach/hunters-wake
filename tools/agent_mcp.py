@@ -85,11 +85,13 @@ def serve(render, capture):
             if render:
                 @server.tool()
                 def screenshot(seat: Literal[0, 1] = 0, hud: bool = False,
-                               camera: Literal['first', 'rear', 'front', 'left', 'right'] = 'first') -> Image:
-                    """Render this tick in Vulkan. Only the first-person view can show the optional HUD."""
+                               camera: Literal['first', 'rear', 'front', 'left', 'right'] = 'first',
+                               captions: bool = False) -> Image:
+                    """Render this tick in Vulkan. Only first person supports optional senses or sound captions."""
                     with lock:
                         png = Path(folder) / "view.png"
-                        frame = capture(png, replay=replay, seat=seat, hud=hud, width=960, height=540, camera=camera)
+                        frame = capture(png, replay=replay, seat=seat, hud=hud, captions=captions,
+                                        width=960, height=540, camera=camera)
                         if frame["tick"] != sim.observe()["tick"]:
                             raise RuntimeError("Capture tick mismatch")
                         return Image(data=png.read_bytes(), format="png")

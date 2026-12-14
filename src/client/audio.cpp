@@ -77,6 +77,22 @@ class Mixer {
     Match last{};
     bool started{};
     Place local{0,1};
+    View::Cue cue{};
+    using Hint=View::Cue::Hint;
+    void caption(const View& v,const char* text,int priority,Place source,float level,
+                 bool direction=true,Hint hint=Hint::None) {
+        // Use the signal at the listener, before the user's master fader.
+        // Mask quiet movement and reduce intelligibility through cover.
+        const auto now=v.match.tick;
+        if(!v.captions || level*source.gain*(source.blocked?.68f:1.f)<.067f)return;
+        if(now<cue.until && cue.priority>priority)return;
+        const char* sector=!direction?nullptr:
+            source.pan<-.54f?"Left":source.pan>.54f?"Right":source.rear>.42f?"Behind":"Ahead";
+        cue={text,sector,now+(priority<=1?49u:75u),priority,hint};
+    }
+    void chime(const View& v,const char* text,int priority=2) {
+        caption(v,text,priority,local,1.f,false);
+    }
     void tone(float hz,float seconds,float volume,float chirp=0,float pan=0) {
         notes[effect++%notes.size()]={hz,seconds,0,volume,chirp,pan};
     }
@@ -120,7 +136,7 @@ class Mixer {
         if(at.y>.03f && at.y<3.59f && at.x>-.2f && at.x<3.8f)return Grate;
         return Boot;
     }
-    void step(Place source,Role role,int floor,float weight,unsigned count,int seat,bool splash,bool own) {
+    void step(const View& v,Place source,Role role,int floor,float weight,unsigned count,int seat,bool splash,bool own) {
         // Permute each set of five contacts in a different order. Both
         // real steps and a lure use the same surface and mechanical layers.
         std::uint32_t seed=0xb5297a4du*(count/5+1)+0x68e31da4u*unsigned(seat);
@@ -133,7 +149,9 @@ class Mixer {
         if(own)source.pan=side*(.126f+.0016f*float(seed%42));
         const float level=weight*(.921f+.0028f*float((seed>>8)%54));
         const int under=int((variant+1+(seed>>4)%4)%5);
-        play(floor+variant,source,(floor==Grate?.398f:.493f)*level,pitch);
+        const float gain=(floor==Grate?.398f:.493f)*level;
+        play(floor+variant,source,gain,pitch);
+        if(!own)caption(v,floor==Water?"Splashing":floor==Grate?"Metal steps":"Footsteps",1,source,gain);
         if(floor==Water) {
             if(splash)play(Splash+(seed%2),source,.176f*level,.851f+.038f*float(under));
         } else if(role==Role::Cyborg) {
@@ -145,7 +163,9 @@ class Mixer {
     void events(const View& v) {
         const auto& m=v.match;
         const auto& me=m.players[v.seat];
-        if(!started || m.round!=last.round || m.tick<last.tick) {
+        if(!v.captions || cue.until<=m.tick || m.phase==Phase::Result)cue={};
+        if(!started || !v.connected || m.round!=last.round || m.tick<last.tick) {
+            cue={};
             walked.fill(.38f);foot[0]=foot[1]=0;
             lastStrain=0;exertion=interval=0;pant=0;
             last=m;started=v.connected;
@@ -169,6 +189,7 @@ class Mixer {
         }
         if(m.phase!=last.phase) {
             if(m.phase==Phase::Hunt) {
+                chime(v,"Hunt bell",4);
                 tone(103,2.1f,.122f,-1.2f);tone(156,1.93f,.077f,1);
                 tone(301,.78f,.033f);play(Grate+2,local,.231f,.57f);
                 play(Grate+3,local,.14f,.342f);
@@ -179,6 +200,7 @@ class Mixer {
             }
         }
         if(beaconActive(m)&&!beaconActive(last)){
+            chime(v,"Beacon bell",4);
             const auto at=spatial(v,world.beacon);
             // Partials of the station bell. Keep its tail in the lane
             // above the listener even when a ceiling muffles its attack.
@@ -197,6 +219,7 @@ class Mixer {
                 const auto at=spatial(v,world.beacon);
                 const auto role=m.players[i].role;
                 const float pitch=(role==Role::Cyborg?430.f:287.f)*(1.f+.061f*count);
+                chime(v,"Beacon chime");
                 tone(pitch,.335f,i==v.seat?.059f:.072f,-4,at.pan*.72f);
                 if(count>=beaconGoal/tickRate-2)
                     tone(1.494f*pitch,.47f,.054f,-7,at.pan*.72f);
@@ -204,17 +227,21 @@ class Mixer {
         }
         if(m.phase==Phase::Prepare && m.remaining<=180 && (m.remaining+59)/60!=(last.remaining+59)/60)
             {
+                chime(v,"Countdown");
                 play(Grate+4,local,.177f,1.187f);tone(264,.34f,.052f);
             }
         if(!last.players[v.seat].carrying && me.carrying) {
+            chime(v,"Cell chime");
             tone(647,.18f,.035f,326);play(Servo+4,local,.28f,1.26f);
         }
         for(int i=0;i<2;++i) if(m.phase==Phase::Prepare && m.players[i].ready&&!last.players[i].ready) {
+            chime(v,"Ready tone");
             tone(i==v.seat?542.f:723.f,.18f,.071f,50);
         }
         if((me.focus>0 && !last.players[v.seat].focus) ||
            (m.players[1-v.seat].focus>0 && !last.players[1-v.seat].focus))lockRhythm=0;
         if(m.players[1-v.seat].focus>0 && last.players[1-v.seat].focus==0) {
+            caption(v,"Tracking warning",4,local,1.f,false,Hint::Tracking);
             tone(265,.22f,.046f,114);play(Servo+2,local,.17f,.69f);
         }
         for(int i=0;i<2;i++) {
@@ -222,6 +249,7 @@ class Mixer {
             const auto source=locate(v,i);
             if(p.reachAge && !was.reachAge && (!lastStrain||m.tick-lastStrain>48)) {
                 lastStrain=m.tick;
+                if(i!=v.seat)caption(v,"Rasp",4,source,.489f);
                 play(Strain,source,.489f,.96f+.031f*float(m.tick%5));
             }
             if(m.phase!=last.phase && m.outcome==Outcome::Contact && i==m.winner) {
@@ -237,7 +265,10 @@ class Mixer {
                 play(Servo+3,source,.39f,hasLure(p)?1.31f:.87f);
                 play(Grate,source,.18f,.83f);
             }
-            if(p.vault && !was.vault)play(Grate+2,source,.216f,.79f);
+            if(p.vault && !was.vault) {
+                play(Grate+2,source,.216f,.79f);
+                if(i!=v.seat)caption(v,"Clatter",1,source,.216f);
+            }
             if(was.vault>vaultTicks/3 && p.vault<=vaultTicks/3 && p.vault)
                 play(Boot+1,source,.431f,.85f);
             if(sidestepping(p)&&!sidestepping(was))play(Servo+1,source,.343f,1.163f);
@@ -246,26 +277,32 @@ class Mixer {
             if(m.phase==Phase::Hunt && beat>=0 && beat!=lureBeat(was)) {
                 const auto f=spatial(v,p.lureOrigin);
                 const int floor=surface(p.lureOrigin,m.water);
-                step(f,p.role,floor,.922f,unsigned(beat)+unsigned(m.round)*11u,i,true,false);
+                step(v,f,p.role,floor,.922f,unsigned(beat)+unsigned(m.round)*11u,i,true,false);
             }
             if(p.deployed&&!was.deployed) {
                 play(Grate+1,source,.43f,.66f);play(Servo+2,source,.26f,.52f);
                 tone(98,.44f,.139f*source.gain,-60,source.pan);
+                caption(v,"Shelter latch",2,source,.43f,i!=v.seat);
             }
             if(veiled(p)&&!veiled(was)) {
+                caption(v,"Pulse",4,source,.529f,i!=v.seat,i==v.seat?Hint::Pulse:Hint::None);
                 play(Resonate,source,.529f,1.02f);
                 tone(104,.94f,.048f*source.gain,32,source.pan);
                 play(Splash,source,.18f,1.33f);
             }
             if(p.recalled&&!was.recalled) {
                 const auto departed=spatial(v,was.feet);
+                caption(v,"Recall",5,i==v.seat?local:departed,.483f,i!=v.seat);
                 play(Boot+4,i==v.seat?local:departed,.483f,.56f);
                 play(p.role==Role::Alien?Gill:Exhale+2,source,.319f,1.23f);
                 tone(137,1.24f,.081f,146,source.pan);
                 play(Grate+4,source,.262f,.62f);
             }
             if(was.escape && !p.escape)tone(445,.23f,.041f);
-            if(was.pulse && !p.pulse && i==v.seat)play(Gill,local,.226f,1.31f);
+            if(was.pulse && !p.pulse && i==v.seat) {
+                play(Gill,local,.226f,1.31f);
+                chime(v,"Pulse ready");
+            }
             const float delta=std::hypot(p.feet.x-was.feet.x,p.feet.z-was.feet.z);
             if(!p.active||delta>.92f || was.recalled!=p.recalled) {walked[i]=.38f;continue;}
             const float speed=std::hypot(p.velocity.x,p.velocity.z);
@@ -277,12 +314,17 @@ class Mixer {
             walked[i]=landed?0.f:std::fmod(walked[i],1.f);
             const float weight=landed?1.33f:p.crouched?.151f:std::clamp(speed/6.18f,.479f,1.04f);
             const int floor=surface(p.feet,m.water);
-            step(source,p.role,floor,weight,foot[i]++,i,p.splashing||landed,i==v.seat);
+            step(v,source,p.role,floor,weight,foot[i]++,i,p.splashing||landed,i==v.seat);
         }
         last=m;
     }
 public:
-    Mixer(const World& w,const fs::path& root):world(w),rain(readClip(root/"rain.wav",2)),shore(readClip(root/"shore.wav",2)){
+    explicit Mixer(const World& w):world(w){}
+    Mixer(const World& w,const fs::path& root):Mixer(w) {load(root);}
+    View::Cue soundCue() const {return cue;}
+    void load(const fs::path& root) {
+        rain=readClip(root/"rain.wav",2);
+        shore=readClip(root/"shore.wav",2);
         int id=0;
         for(auto prefix:{"boots","metal","water","servo","splash"}) {
             for(int j=0;j<5 && id<Exhale;j++)
@@ -400,9 +442,9 @@ void printAudioDevices() {
     SDL_Quit();
     std::cout<<nlohmann::json{{"ok",true},{"devices",devices}}.dump(-1,' ',true)<<'\n';
 }
-Sound::Sound(const World& w,const fs::path& data,bool enabled,int deviceIndex) {
+Sound::Sound(const World& w,const fs::path& data,bool enabled,int deviceIndex):Sound(w) {
     if(!enabled)return;
-    mixer=std::make_unique<Mixer>(w,data/"audio");
+    mixer->load(data/"audio");
     SDL_AudioSpec spec{SDL_AUDIO_F32,2,rate};
     if(SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         SDL_AudioDeviceID output=SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
@@ -423,20 +465,30 @@ Sound::Sound(const World& w,const fs::path& data,bool enabled,int deviceIndex) {
         std::cerr<<"No audio device, continuing silently. "<<SDL_GetError()<<'\n';
     }
 }
-Sound::~Sound() { if(stream)SDL_DestroyAudioStream(stream); }
-void Sound::update(const View& v,bool inFocus) {
+#endif
+Sound::Sound(const World& w):mixer(std::make_unique<Mixer>(w)) {}
+Sound::~Sound() {
+#ifndef UNDERTOW_NO_WINDOW
+    if(stream)SDL_DestroyAudioStream(stream);
+#endif
+}
+void Sound::update(View& v,bool inFocus) {
+    // Keep observing even on silent devices so toggling captions mid-round
+    // cannot replay every event that occurred since the last toggle.
+    mixer->mix(v,inFocus,{});
+    v.cue=mixer->soundCue();
+#ifndef UNDERTOW_NO_WINDOW
     if(!stream)return;
     int bytes=SDL_GetAudioStreamQueued(stream);
     if(bytes<0)return;
     std::array<float,2*512> block{};
-    mixer->mix(v,inFocus,{});
     while(bytes<3*int(sizeof(block))) {
         mixer->mix(v,inFocus,block);
         if(!SDL_PutAudioStreamData(stream,block.data(),sizeof(block)))break;
         bytes+=sizeof(block);
     }
-}
 #endif
+}
 void renderAudio(const World& w,const fs::path& data,const fs::path& replay,const fs::path& output,
                  int seat,int firstTick) {
     if(fs::exists(output))throw std::runtime_error("Audio output already exists. Choose a new path.");

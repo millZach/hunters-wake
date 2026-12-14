@@ -100,7 +100,7 @@ int run(const Options& opt) {
             "  --camera first|rear|front|left|right  Offline replay camera\n"
             "  --motion --replay FILE --from-tick N --frames N  Play a timed segment\n"
             "  --metrics  Print a local timing report. --probe --join --frames N runs without a GPU.\n"
-            "  --width W --height H --fps N --no-vsync --no-taa --silent --hud --stats\n"
+            "  --width W --height H --fps N --no-vsync --no-taa --silent --hud --captions --stats\n"
             "  --listen file.wav --replay input.jsonl [--seat 0|1] [--from-tick N]  Offline stereo mix\n"
             "  --audio-devices  List playback devices. --audio-device N routes this player even in the background.\n"
             "  --pad N  controller number 1 to 8, 0 disables. Duel assigns the first pad to the right window.\n"
@@ -128,6 +128,7 @@ int run(const Options& opt) {
         }
     }
     Settings settings(view,prefs);
+    if(opt.captions)view.captions=true;
     Controller controller(inspect||opt.pilot||opt.hidden?-1:opt.pad);
     int width=opt.width,height=opt.height;
     SDL_Rect area{};

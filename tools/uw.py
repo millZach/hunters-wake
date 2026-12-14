@@ -192,14 +192,16 @@ def image_reports(stdout):
     return {entry["file"]: entry["metrics"] for entry in entries}
 
 
-def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first', desktop=False):
+def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first', desktop=False, captions=False):
     render = inspector(desktop)
     if output.suffix != ".png":
         raise ValueError("Capture path must end with .png")
     if replay is not None and not replay.is_file():
         raise FileNotFoundError(f"Replay not found at {replay}")
-    if camera not in CAMERAS or (camera != 'first' and (not replay or hud)):
-        raise ValueError("External cameras require a replay with the HUD off")
+    if camera not in CAMERAS or (camera != 'first' and (not replay or hud or captions)):
+        raise ValueError("External cameras require a replay with the HUD and captions off")
+    if captions and not replay:
+        raise ValueError("Use --captions with --replay")
     if not replay and seat:
         raise ValueError("Use --seat with --replay. For station views use --view alien or cyborg.")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -211,6 +213,8 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
         command += ["--replay", replay, "--seat", str(seat), "--camera", camera] if replay else ["--view", view or "low"]
         if hud:
             command.append("--hud")
+        if captions:
+            command.append("--captions")
         result = subprocess.run(command, capture_output=True, timeout=120, text=True, errors="replace")
         if result.returncode or not image.exists():
             raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "No frame returned")
@@ -220,7 +224,7 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
         image.replace(output)
     tick = re.search(r" / tick (\d+) / round ", result.stdout)
     return {"file": str(output.resolve()), "width": width, "height": height,
-            "renderer": backend(result.stdout), "source": str(replay or view or "low"), "hud": hud, "camera": camera,
+            "renderer": backend(result.stdout), "source": str(replay or view or "low"), "hud": hud, "captions": captions, "camera": camera,
             "metrics": image_reports(result.stdout).get("frame.png"),
             "tick": int(tick[1]) if tick else None, "seat": seat if replay else None,
             "sha256": hashlib.sha256(data).hexdigest()}
@@ -228,7 +232,8 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
 
 def snapshot(args):
     emit(ok=True, **capture(args.output, view=args.view, replay=args.replay, seat=args.seat,
-                            hud=args.hud, width=args.width, height=args.height, camera=args.camera, desktop=args.desktop))
+                            hud=args.hud, captions=args.captions, width=args.width, height=args.height,
+                            camera=args.camera, desktop=args.desktop))
 
 
 def pace(args):
@@ -249,6 +254,8 @@ def pace(args):
                  "--width", str(args.width), "--height", str(args.height), "--camera", args.camera]
         if args.hud:
             query.append("--hud")
+        if args.captions:
+            query.append("--captions")
         result = subprocess.run(query, text=True, capture_output=True, errors="replace",
                                 timeout=60+args.frames/10)
         if result.returncode or not image.exists():
@@ -261,7 +268,7 @@ def pace(args):
             raise RuntimeError("Playback ended before the requested frame.")
         report = image_reports(result.stdout)[image.name]
         image.replace(args.output)
-    emit(ok=True, renderer=backend(result.stdout), frames=args.frames, warmup_frames=6, camera=args.camera, hud=args.hud, timing=timing,
+    emit(ok=True, renderer=backend(result.stdout), frames=args.frames, warmup_frames=6, camera=args.camera, hud=args.hud, captions=args.captions, timing=timing,
          replay=str(args.replay.resolve()), replay_sha256=hashlib.sha256(args.replay.read_bytes()).hexdigest(),
          frame=dict(file=str(args.output.resolve()), width=args.width, height=args.height,
                     metrics=report, sha256=hashlib.sha256(data).hexdigest()))
@@ -278,8 +285,8 @@ def gallery(args):
             raise ValueError("Choose up to 24 increasing, distinct positive ticks")
         names = [f"seat-{args.seat}-tick-{tick}" for tick in args.ticks]
     else:
-        if args.ticks or args.seat or args.camera != 'first':
-            raise ValueError("Use --ticks, --camera and --seat with --replay")
+        if args.ticks or args.seat or args.camera != 'first' or args.captions:
+            raise ValueError("Use --ticks, --camera, --captions and --seat with --replay")
         names = args.views or ["low", "high", "bridge", "kestrel", "mantle", "cell"]
         if len(names) > 24 or len(set(names)) != len(names) or any(view not in VIEWS for view in names):
             raise ValueError(f"Choose up to 24 different views from {', '.join(VIEWS)}")
@@ -290,6 +297,8 @@ def gallery(args):
                    "--width", str(args.width), "--height", str(args.height)]
         if args.hud:
             command.append("--hud")
+        if args.captions:
+            command.append("--captions")
         if args.replay:
             command.extend(["--replay", args.replay, "--seat", str(args.seat), "--camera", args.camera])
             for tick in args.ticks:
@@ -312,7 +321,7 @@ def gallery(args):
         for item in results:
             (Path(temporary) / (item["name"] + ".png")).replace(item["file"])
     emit(ok=True, renderer=backend(run.stdout), width=args.width, height=args.height, hud=args.hud,
-         camera=args.camera, images=results)
+         camera=args.camera, captions=args.captions, images=results)
 
 
 def check(args):
@@ -429,6 +438,8 @@ def play(args):
         raise ValueError("Choose a new .jsonl match recording path.")
     if args.hud:
         options.append("--hud")
+    if args.captions:
+        options.append("--captions")
     if args.bot:
         options.append("--bot")
     if args.frames:
@@ -561,10 +572,12 @@ def cli():
     p.add_argument("--frames", type=int, default=121, help="Frame count including six warm-up frames.")
     p.add_argument("--fps", type=int, default=120, help="Target rate and replay sampling frequency.")
     p.add_argument("--hud", action="store_true")
+    p.add_argument("--captions", action="store_true", help="Caption sounds from this replay seat.")
     p.add_argument("--output", type=Path, default=ROOT / "out/checks/pace.png")
     p.add_argument("--width", type=int, default=1920)
     p.add_argument("--height", type=int, default=1080)
     p = command("gallery", gallery, "Capture up to 24 named Vulkan views in one run.")
+    p.add_argument("--captions", action="store_true", help="Caption sounds from this replay seat.")
     p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     p.add_argument("--camera", default="first", choices=CAMERAS, help="Offline only. External angles require HUD off.")
     p.add_argument("views", nargs="*", help=", ".join(VIEWS))
@@ -583,6 +596,7 @@ def cli():
     p.add_argument("--camera", default="first", choices=CAMERAS)
     p.add_argument("--seat", type=int, choices=(0, 1), default=0)
     p.add_argument("--hud", action="store_true")
+    p.add_argument("--captions", action="store_true", help="Caption sounds from this replay seat.")
     p.add_argument("--output", type=Path, default=ROOT / "out/checks/frame.png")
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=720)
@@ -602,6 +616,7 @@ def cli():
     p.add_argument("--impaired", action="store_true", help="Emulate delay and packet loss.")
     p.add_argument("--bot", action="store_true", help="Let the practice policy play the local seats.")
     p.add_argument("--hud", action="store_true", help="Start with optional senses on.")
+    p.add_argument("--captions", action="store_true", help="Turn on sound captions independently of senses.")
     args = parser.parse_args()
     try:
         return args.handler(args) or 0

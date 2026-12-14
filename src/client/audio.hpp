@@ -9,11 +9,13 @@ class Mixer;
 void printAudioDevices();
 class Sound {
 public:
+    // An event-only listener uses the same attenuation and timing in replays.
+    explicit Sound(const World&);
     Sound(const World&,const std::filesystem::path&,bool enabled,int deviceIndex=-1);
     ~Sound();
     Sound(const Sound&)=delete;
     Sound& operator=(const Sound&)=delete;
-    void update(const View& view,bool inFocus);
+    void update(View& view,bool inFocus);
 private:
     SDL_AudioStream* stream{};
     std::unique_ptr<Mixer> mixer;

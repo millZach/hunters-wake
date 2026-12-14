@@ -2,6 +2,7 @@
 #include "tick_buttons.hpp"
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 using namespace undertow;
@@ -74,6 +75,29 @@ int main() try {
     require(v.options&&v.help,"Options not active");
     controls.option(v,0,1,false);
     require(v.sensitivity>1,"Look response");
+    require(!v.captions&&!v.hud,"Overlays must start off");
+    v.option=7;
+    controls.option(v,0,1,false);
+    require(v.captions&&!v.hud,"Captions changed senses");
+    controls.option(v,1,0,true);
+    require(!v.captions && v.sensitivity==1,"Restore defaults left captions enabled");
+    controls.option(v,1,0,false);
+    require(v.option==0,"Options did not wrap");
+    // Read the old ten-key format, save the new switch, then reload.
+    const auto folder=std::filesystem::temp_directory_path()/("hw-input-"+std::to_string(SDL_GetTicksNS()));
+    require(std::filesystem::create_directory(folder),"Settings test folder");
+    const auto path=folder/"settings.txt";
+    std::ofstream(path)<<"UW1 1.2 76 0.62 1 0 0 7 22 4 26 225 224 44 8 20 11\n";
+    View current;
+    Settings legacy(current,path);
+    require(current.fov==76 && !current.captions && current.keys[0]=="D","Legacy settings");
+    current.options=true;current.option=7;
+    legacy.option(current,0,0,true);
+    View next;
+    Settings reread(next,path);
+    require(next.captions && !next.hud && next.keys[0]=="D" && next.fov==76,"Caption preference not saved");
+    std::filesystem::remove(path);
+    std::filesystem::remove(folder);
     v.option=6;v.rebind=0;
     controls.option(v,0,0,true);
     controls.press(v,SDL_SCANCODE_D,input);

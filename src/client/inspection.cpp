@@ -62,6 +62,7 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
         else if(a==L"--capture")capture=fs::absolute(argument());
         else if(a==L"--side")side=value();
         else if(a==L"--hud")hud=true;
+        else if(a==L"--captions")captions=true;
         else if(a==L"--stats")stats=true;
         else if(a==L"--camera")camera=value();
         else if(a==L"--motion")motion=true;
@@ -82,9 +83,9 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
 #ifdef UNDERTOW_NO_WINDOW
     offscreen=true;
 #endif
-    if(camera!=L"first" && (replay.empty() || hud || !listen.empty() ||
+    if(camera!=L"first" && (replay.empty() || hud || captions || !listen.empty() ||
        (camera!=L"front"&&camera!=L"rear"&&camera!=L"left"&&camera!=L"right")))
-        throw std::runtime_error("Use --camera first|front|rear|left|right with a replay without HUD");
+        throw std::runtime_error("Use --camera first|front|rear|left|right with a replay without HUD or captions");
     if(motion) {
         if(!frames||frames>36000||!fromTick||replay.empty()||!listen.empty()||
            !ticks.empty()||!gallery.empty()||!shot.empty()||probe||join)
@@ -307,6 +308,8 @@ std::vector<View> replayViews(const World& w,const Options& opt,const std::array
     Session session(w);
     std::vector<View> views;
     View v{};v.seat=opt.seat;v.connected=true;v.body=true;
+    Sound listener(w);
+    v.captions=opt.captions;
     auto capture=[&](const Match& m) {
         v.match=m;
         v.seconds=m.tick*dt;
@@ -342,6 +345,10 @@ std::vector<View> replayViews(const World& w,const Options& opt,const std::array
         v.localAim=std::lerp(v.localAim,float(me.aiming),1-std::exp(-15.f*dt));
         v.remoteAim=std::lerp(v.remoteAim,float(other.aiming),1-std::exp(-15.f*dt));
         v.match=m;
+        if(v.captions) {
+            v.yaw=me.yaw;
+            listener.update(v,false);
+        }
         advanceStride(v,rigs,w,dt);
         if(views.size()<opt.ticks.size()&&m.tick==opt.ticks[views.size()])capture(m);
     };

@@ -48,7 +48,14 @@ struct View : PoseFrame {
     bool contactLatched{};
     bool body{},temporal{true},still{},cameraCut{};
     float volume{.92f}, sensitivity{1.f}, fov{71.f}, hudScale{1.f};
-    bool contrast{}, invert{}, options{}, pad{}, binding{}, settingsFailed{};
+    bool contrast{}, invert{}, options{}, pad{}, binding{}, settingsFailed{}, captions{};
+    struct Cue {
+        const char* sound{};
+        const char* direction{};
+        std::uint32_t until{};
+        int priority{};
+        enum class Hint { None, Pulse, Tracking } hint{};
+    } cue;
     int option{}, rebind{};
     std::string keys[10]{"W","S","A","D","Left Shift","Left Ctrl","Space","E","Q","H"};
     std::string status{};
