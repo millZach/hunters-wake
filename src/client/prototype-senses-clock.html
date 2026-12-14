@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<!-- Temporary prototype. How should the opt-in clock remain readable against pale clouds without filling the view? -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunters Wake · Senses clock study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080a0b;color:#f4f1e8;font-family:"Segoe UI",sans-serif}
+#stage{height:100dvh;display:grid;place-items:center;padding:0 0 56px}
+article{width:min(100vw,calc((100dvh - 56px)*1.77778));aspect-ratio:16/9;container-type:inline-size;position:relative;overflow:hidden}
+.full{position:absolute;inset:0}
+article{background:#151d22 url("../../docs/causeway.png") center/cover;--glow:#b3f6f8;text-shadow:0 .1em .13em #000}
+article.shade{background-image:url("../../docs/low-tide.png")}
+article.alien{--glow:#ffce88}
+small,time{color:var(--glow);font:500 1.26cqw/1 "Segoe UI",sans-serif;letter-spacing:.073em;font-variant-numeric:tabular-nums}
+time{font-weight:600;letter-spacing:.055em}
+#A header,#B section,#C footer{position:absolute;display:flex;align-items:center}
+#A header{top:.36cqw;left:50%;transform:translateX(-50%);background:radial-gradient(ellipse closest-side,#030d11be 36%,#030e128f 64%,transparent);height:5.03cqw;width:25cqw;justify-content:center;gap:1cqw}
+#A header::before,#A header::after{content:"";height:1px;width:.85cqw;background:var(--glow)}
+.alien #A header::before,.alien #A header::after{display:none}
+.alien #A header time:before{content:"· · · · ·";position:absolute;top:.3cqw;left:0;right:0;text-align:center}
+#B section{gap:.49cqw;align-items:start;flex-direction:column;top:2cqw;left:2.2cqw;padding:1cqw 1.42cqw;background:#091319b3;border-left:2px solid var(--glow)}
+#B small{font-size:.97cqw;letter-spacing:.18em}#B time{font-size:1.95cqw;letter-spacing:.04em;color:white}
+#C footer{bottom:3.3cqw;left:50%;transform:translateX(-50%);gap:1cqw;background:#091319ca;padding:.7cqw 1.4cqw}
+#C span{font-size:1.29cqw;border-left:1px solid #ffffff50;padding-left:1.1cqw}
+.aim{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:.24cqw;height:.24cqw;background:white}
+.alien .aim{background:none;width:7.9cqw;height:7.9cqw;border:.15cqw solid var(--glow);border-radius:100%;clip-path:inset(32% 0)}
+nav{display:flex;align-items:center;justify-content:center;position:fixed;left:50%;transform:translateX(-50%);bottom:9px;gap:5px;padding:5px;border-radius:32px;background:#fbfbfb;color:#222;box-shadow:0 0 0 1px #ffffff33,0 8px 24px #0009;white-space:nowrap;font-size:13px}
+button{background:#eeefef;border:0;border-radius:24px;padding:0 12px;line-height:32px;cursor:pointer;font:600 13px/32px "Segoe UI",sans-serif;color:#1a2425}button:focus-visible{outline:2px solid #3e869d}button:hover{background:#dce4e4}#label{min-width:121px;text-align:center;font-weight:600}
+
+@media(max-width:530px){nav{flex-wrap:wrap;width:94vw;border-radius:15px}#label{min-width:88px}button{line-height:28px;padding:0 8px}#stage{padding-bottom:94px}}
+</style></head>
+<body><main id="stage"><article id="scene"></article></main>
+<nav aria-label="Prototype switcher"><button id="prev" aria-label="Previous">←</button><span id="label"></span><button id="next" aria-label="Next">→</button><button id="device"></button><button id="hunter"></button><button id="state"></button></nav>
+<script>
+const $=id=>document.getElementById(id),u=new URL(location.href),q=u.searchParams
+
+let index=Math.max(0,'ABC'.indexOf(q.get('variant')||'A')),shade=q.get('light')==='shade',alien=q.get('hunter')==='mantle',on=q.get('hud')!=='off'
+const clock='<small>PREPARE</small><time>00:24</time>'
+function VariantA(){return '<div id="A"><header>'+clock+'</header></div>'}
+function VariantB(){return '<div id="B"><section>'+clock+'</section></div>'}
+function VariantC(){return '<div id="C"><footer>'+clock+'<span>Find a glowing cell</span></footer></div>'}
+function show(){
+ $('scene').className=(alien?'alien ':'')+(shade?'shade':'')
+ $('scene').innerHTML=on?[VariantA,VariantB,VariantC][index]()+'<i class="aim"></i>':''
+ $('device').textContent=shade?'Shade':'Sky'
+ $('hunter').textContent=alien?'Mantle':'Kestrel'
+ $('state').textContent=on?'H · On':'H · Off'
+ $('label').textContent='ABC'[index]+' · '+['Soft shade','Corner','With cue'][index]
+ for(const [key,val]of Object.entries({variant:'ABC'[index],hunter:alien?'mantle':'kestrel',light:shade?'shade':'sky',hud:on?'on':'off'}))q.set(key,val)
+ history.replaceState(null,'',u)
+}
+function cycle(n){index=(index+n+3)%3;show()}
+$('prev').onclick=()=>cycle(-1);$('next').onclick=()=>cycle(1)
+$('device').onclick=()=>{shade=!shade;show()};$('hunter').onclick=()=>{alien=!alien;show()};$('state').onclick=()=>{on=!on;show()}
+onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return
+ if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1);if(e.key.toLowerCase()==='h')$('state').click()}
+show()
+</script></body></html>
