@@ -646,7 +646,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         c*=1.-.87*pit;
         float stripe=0;
         if(q.y>1.53 && abs(q.x)<.131 && q.z<.119) {
-            float width=.003+.0114*smoothstep(1.637,1.766,q.y);
+            float width=.0025+.0176*smoothstep(1.617,1.788,q.y);
             float offset=.0026*sin(24.*q.z)+.0041*(stain-.5)+.0013*(pits.b-.5);
             float mid=abs(q.x+offset);
             stripe=(1.-smoothstep(width*.65,width*1.11,mid))*smoothstep(1.625,1.677,q.y);
@@ -688,13 +688,37 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
                               *(.051*sin(37.6991*front)+edge*.124),n);
             rough=clamp(.27+.106*warp.x+.19*scar-.139*edge,.17,.52);
         } else if(q.y>1.581 && abs(q.x)<.143) {
-            float mantle=smoothstep(1.606,1.754,q.y);
-            float3 ivory=i.color*lerp(float3(.967,.901,.826),float3(1.12,1.113,1.073),mantle);
+            float mantle=smoothstep(1.626,1.78,q.y);
+            float3 ivory=i.color*lerp(float3(.848,.759,.667),float3(1.073,1.038,1.04),mantle);
             float calcite=.917+.084*growth+.12*striae+.083*(etch.w-.5);
             c=lerp(c,ivory*calcite,.584*(1.-stripe)*(1.-.66*scar));
-            c+=stripe*float3(.045,.042,.051)*(.41+.71*striae);
-            mat.normal=normalize(lerp(n,mat.normal,.61-.304*mantle));
-            rough=clamp(.154+.101*growth+.096*pits.g+.149*pit,.161,.491);
+            c+=stripe*float3(.021,.018,.023)*(.32+.66*striae);
+            // Darker, almost translucent growth along the temporal suture.
+            // The protected underside picks up the copper of the gill roots.
+            float temple=abs(q.x)-.089+.19*(q.z+.29)-.32*(q.y-1.727);
+            float down=smoothstep(-.312,-.263,q.z)*(1.-smoothstep(1.713,1.829,q.y));
+            float buried=smoothstep(-.019,.018,temple+.008*(etch.b-.5))*down;
+            float terraces=smoothstep(.46,.84,stain*.667+etch.y*.333);
+            float lip=exp(-abs(temple+.006*(growth-.5))*187.)*down;
+            float3 brim=lerp(float3(.172,.156,.134),float3(.401,.306,.223),terraces);
+            c=lerp(c,brim,.706*buried);
+            c+=lip*float3(.121,.081,.047);
+            float4 grit=grainAt(q*float3(791.,653.,874.)+layers.agr*.73);
+            float growthRing=sin(1471.*q.y+487.*q.z+172.*q.x+5.9*stain+etch.x);
+            float rime=.57*grit.a+.43*layers.g;
+            c*=.86+.232*rime+.089*growthRing*lineStrength;
+            // The warm folds at the edge of the orbit are translucent and
+            // lie under the heavy brow. Pigment thins over the bridge.
+            float2 orbital=float2(abs(q.x)/.917-.071,q.y-1.681);
+            orbital.y-=orbital.x*.535;
+            float arc=length(orbital*float2(1.12,.91));
+            float hood=(1.-smoothstep(.017,.039,arc))*smoothstep(.257,.306,-q.z);
+            c*=1.-float3(.206,.279,.322)*hood;
+            float bead=smoothstep(.665,.88,grit.x*.52+etch.g*.29+layers.r*.19);
+            c*=1.-.28*bead*lineStrength;
+            mat.normal=normalize(lerp(n,mat.normal,.637-.283*mantle)+
+                                 lineStrength*((grit.gba-.5)*.118+.093*growthRing*(etch.gba-.5)));
+            rough=clamp(.14+.095*growth+.086*pits.g+.149*pit,.137,.457);
         }
     } else if(hunter && (i.kind==30||i.kind==31)) {
         float3 q=i.rest;
@@ -764,7 +788,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             float vein=abs(frac(st.x+.056*veil.x+.014*mottled.z)-.5);
             float glow=smoothstep(.385,.49,vein);
             float pepper=smoothstep(.58,.79,mottled.w)*smoothstep(.37,.77,veil.g);
-            float3 ink=lerp(float3(.134,.203,.249),float3(.27,.422,.428),veil.y);
+            float3 ink=lerp(float3(.094,.138,.149),float3(.253,.389,.374),veil.y);
             c=lerp(ink,float3(.416,.205,.138),thin*.731);
             c=lerp(c,float3(.603,.319,.291),edgeColor*.78);
             c+=float3(.316,.202,.124)*(.81*glow+.22*pepper+.29*thin*veil.r);
@@ -772,7 +796,10 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             // The edges between the folds transmit light. Let the darker
             // ray break it up, like the ribs of a wet fan.
             float rib=1.-smoothstep(.014,.088,.5-vein);
-            c*=1.-.29*rib;
+            c*=1.-.216*rib;
+            float root=1.-smoothstep(.016,.35,st.y-.026*veil.b-.032*glow);
+            float copper=glow*(.64+.35*mottled.r);
+            c=lerp(c,float3(.31,.238,.163)*(.563+.537*veil.r+.44*copper),.649*root);
             c+=float3(.073,.095,.092)*pow(saturate(.5+.49*cos(st.x*6.2832+.47)),3.)*(1.-thin);
             float streak=grain4(st*float2(53.,13.)+float2(.45*veil.r,.091)).a;
             float cell=1.-smoothstep(.007,.081,abs(.51-.62*mottled.z-.38*veil.x));
@@ -936,9 +963,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             float2 st=float2(dot(local,along),dot(local,upAxis))-gaze;
             float r=length(st),phi=atan2(st.y,st.x);
             float4 spokes=grain4(float2(phi*28.,r*529.));
-            float iris=smoothstep(.0067,.009,r)*(1.-smoothstep(.011,.014,r));
+            float iris=smoothstep(.0081,.0106,r)*(1.-smoothstep(.0123,.0181,r));
             float bronze=.44*spokes.x+.56*grain4(float2(phi*67.+.28,r*174.)).y;
-            c=lerp(float3(.042,.038,.037),float3(.274,.204,.103)*(.41+.64*bronze),iris);
+            c=lerp(float3(.042,.038,.037),float3(.211,.162,.081)*(.35+.71*bronze),iris);
             c*=.89-.49*smoothstep(.0,.009,st.y);
             rough=.088;
             mat.normal=normalize(n+.008*(fine.rgb-.5));
@@ -1255,11 +1282,14 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             float through=saturate(.54-.46*N.y);
             float back=saturate(.24-.76*dot(N,f.sun.xyz));
             float irradiance=(.33+.39*through+.28*back)*(.29+.71*occluded);
-            float3 tint=lerp(float3(.078,.171,.214),float3(.391,.127,.076),copper);
+            float3 tint=lerp(float3(.067,.16,.156),float3(.367,.129,.069),copper);
             linearLight+=thin*tint*irradiance*(.43+.57*i.openness);
             float pale=pow(saturate(1.-abs(R.y-.61)),11.);
             float glint=pow(1.-nv,3.)+.59*pale;
-            linearLight+=float3(.177,.209,.23)*glint*occluded*(.32+.68*web);
+            linearLight+=float3(.164,.191,.206)*glint*occluded*(.32+.68*web);
+            float waterRim=pow(saturate(1.-abs(R.y-.63)),17.);
+            float reflection=waterRim*(.55+.45*R.x)*(.24+.63*web)*(.51+.49*up);
+            linearLight+=float3(.48,.494,.464)*reflection*occluded;
             linearLight+=float3(.103,.041,.023)*pow(i.uv.y,6.)*(.29+.71*web);
         }
         float3 skylight=normalize(float3(.65,.70,.40));
@@ -1300,7 +1330,25 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
                 float rim=.006+.068*horizon+.079*pow(saturate(1.-nv),3.);
                 linearLight+=float3(.88,.962,1.02)*rim*occluded*shadowing;
                 float crown=smoothstep(1.641,1.759,i.rest.y)*(1.-smoothstep(.02,.042,abs(i.rest.x)));
-                linearLight*=1.-.43*crown;
+                linearLight*=1.-.686*crown;
+                float skull=smoothstep(1.562,1.692,i.rest.y)*(1.-smoothstep(.123,.144,abs(i.rest.x)));
+                float3 film=normalize(lerp(N,n,.39));
+                float3 ray=reflect(-view,film);
+                float skyBreak=pow(saturate(1.-abs(ray.y-.667)),13.);
+                float over=pow(saturate(dot(film,normalize(view+float3(.042,.961,-.421)))),77.);
+                float4 pock=grainAt(i.rest*float3(244.,319.,287.));
+                float shellGlint=(.236*skyBreak+.307*over)*shadowing*(.184+.816*skull);
+                // An unbroken water film reflects a thin edge of the cloud
+                // bank. Use the rest position so its patchiness moves with
+                // the shell and keep it broad once the film is unresolved.
+                float seam=ray.y-.61+.071*ray.x-.083*ray.z;
+                float blur=min(.16,.65*fwidth(seam));
+                float extent=.027+blur;
+                float slit=.027/extent*exp(-seam*seam/(extent*extent));
+                float varnish=smoothstep(.18,.79,.71*pock.r+.29*flake.w);
+                float gloss=(.46+.52*varnish)*(.053+.96*skull)*shadowing;
+                shellGlint+=gloss*(1.02*slit+.62*pow(saturate(dot(ray,opening)),146.));
+                linearLight+=float3(.927,.944,1.018)*shellGlint*occluded*(.627+.751*pock.g);
             }
         }
         if(i.kind==27||i.kind==26) {
@@ -1374,20 +1422,25 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     }
     if(hunter && item.animation.y==2 && i.kind==27) {
         float2 q=float2(abs(i.rest.x)/.917-.071,i.rest.y-1.681);
-        float v=q.y-.575*q.x;
+        float v=q.y-.541*q.x;
         float sparkle=smoothstep(.53,.63,R.y)*(1.-smoothstep(.78,.88,R.y));
         float aperture=(1.-smoothstep(.0064,.0123,abs(v)))*(1.-smoothstep(.012,.021,abs(q.x)));
         float star=pow(saturate(dot(R,normalize(float3(.57,.744,.308)))),116.);
-        float cloud=(.055+.217*star+.073*sparkle)*(1.-smoothstep(.0084,.013,abs(v)));
+        float cloud=(.032+.205*star+.06*sparkle)*(1.-smoothstep(.0084,.013,abs(v)));
         float ripple=grain4(q*613.).b;
-        float2 high=float2((q.x+.0017+.0036*R.x)/.00382,(v-.0054-.0004*R.y)/.00273);
+        float2 high=float2((q.x+.00247+.0033*R.x)/.00561,(v-.0051-.00065*R.y)/.00394);
         float edge=1.-smoothstep(.72,1.2,dot(high,high));
         linearLight=base*(.42+.24*saturate(N.y))*occluded;
         linearLight+=float3(.456,.565,.628)*cloud*saturate(R.y)*aperture*occluded;
         float4 panes=grain4(floor((high+.11)*float2(6.,3.)));
-        float catchlight=(.19+.45*ripple+.63*smoothstep(.3,.89,panes.g))*edge;
+        float catchlight=(.19+.67*ripple+1.13*smoothstep(.33,.85,panes.g))*edge;
         linearLight+=float3(.923,1.03,1.11)*catchlight*occluded;
-        linearLight+=float3(.7,.88,.96)*star*1.36*occluded*aperture;
+        float bevel=abs(length(float2(q.x/.0198,v/.018))-.836);
+        float rim=exp(-bevel*44.)*smoothstep(.001,.013,v-.517*q.x);
+        float bead=exp(-dot(high+float2(-.68,.927),high+float2(-.68,.927))*10.7);
+        float3 reflectedSky=skyColor*smoothstep(.48,.86,R.y)*(.068+.48*pow(1.-nv,2.));
+        linearLight+=(float3(.7,.88,.96)*(star*1.61*aperture+.68*bead+.221*rim)+
+                      reflectedSky*aperture)*occluded;
     }
     if(hunter && item.animation.y==1&&i.kind==26) {
         float2 delta=i.uv-fixation(i.rest);

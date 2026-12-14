@@ -332,9 +332,9 @@ def fan(s):
             arch=sin(pi*t)**.91
             # Each ray starts on the orbital keel. The outer rays bridge
             # the shoulder with a single slope, ending in independent tips.
-            start=surface(3.54+7.08*t,.956*s)+V((-.0031*s,-.004,.0018))
-            endX=.095+.257*arch+.013*sin(t*8.)+.011*t
-            endY=1.283+.184*arch+.057*t+.017*sin(t*13+.8*s)
+            start=surface(3.42+7.18*t,.951*s)+V((-.0031*s,-.004,.0018))
+            endX=.092+.264*arch+.017*sin(t*8.)+.014*t
+            endY=1.294+.159*arch+.067*t+.021*sin(t*13+.8*s)
             endZ=-.331+.597*t+.022*sin(t*9+.51)
             fraction=sin(pi*a)**1.42
             endY+=(.025+.013*sin(24*t+2*s))*fraction-.009*sin(64*t+s)-.006*cos(107*t)
@@ -352,6 +352,33 @@ def fan(s):
             z=start.z*(1-u)+endZ*u+.0056*sin(tau*a)*billow
             z+=(-.013*cos(t*pi)+.0103*flow)*billow
             p=V((s*x,y,z))
+            # Turn the first cartilage ribs out of the brow, over the ear
+            # and down into the free web. Here the direction of growth is
+            # nearly tangential to the shell rather than perpendicular.
+            if u<.64:
+                crest=min(1.,max(0.,(u-.012)/.628))
+                crest=crest*crest*(3.-2.*crest)
+                root_t=3.76+t*6.77+.061*sin(17*t)
+                meridian=s*(.793+.093*t+.032*cos(t*12))
+                sut=surface(root_t,meridian)
+                along=surface(root_t+.013,meridian)-surface(root_t-.013,meridian)
+                across=surface(root_t,meridian+.011)-surface(root_t,meridian-.011)
+                r=along.cross(across).normalized()
+                if r.dot(sut-V((0,1.637,-.132)))<0:r=-r
+                bud=sut-r*.0046
+                # The front rays turn around the outside of the lens. The
+                # leading one emerges from below the jaw, behind the rim.
+                cheek=V((s*(.071+.028*sin(t*9.)),1.58+.54*t,-.247+.184*t))
+                throat=1.-min(1.,t/.259)
+                throat=throat*throat*(3.-2.*throat)
+                bud=bud.lerp(cheek,throat)
+                r=r.lerp(V((.77*s,.26,-.412)),throat).normalized()
+                arch_height=(.011+.017*sin(t*pi)**.58+.004*sin(t*21+.7*s))*sin(pi*min(1.,u/.651))
+                between=(.0051+.0018*phase)*sin(min(1.,u/.163)*pi*.5)
+                curl=(.006+.025*arch)*sin(pi*min(1.,u/.618))
+                bend=V((s*(.106+.22*arch)*u,arch_height-(.082+.084*arch)*u,
+                        (.021-.117*t)*u-curl*.42))
+                p=(bud+bend+r*between).lerp(p,crest)
             row.append(p)
             if i and j and (i,j) not in tears:
                 k=(j-1)*n+i
@@ -369,8 +396,14 @@ def fan(s):
     for i in range(0,n,10):
         path=[row[i]+V((s*.00138,0,0)) for row in rows]
         r=.00186 if i in (0,140) else rand.uniform(.00087,.00217)
-        strand((30,'78634f') if i%3 else (30,'402a24'),path,
-               [.00026+r*(1.-j/(m-1))**1.21*min(1.,j/7) for j in range(m)],6)
+        # A tapered cartilage ridge continues into the forehead. Its width
+        # peaks at the arch then dwindles almost to the width of a vessel.
+        strength=(1.-.46*i/(n-1))*(1.+.11*sin(i*1.79))
+        width=[.00027+r*(1.-j/(m-1))**1.21*min(1.,j/6)+
+               strength*.0021*math.exp(-((j-7)/7.16)**2)*min(1.,j/3) for j in range(m)]
+        strand((30,'806548') if i%3 else (30,'594533'),path,width,8)
+        border=[p+V((s*.54,.74,-.39))*width[k]*.79 for k,p in enumerate(path[:20])]
+        strand((30,'8e7453'),border,[.00012+.00062*sin(pi*j/19)**.71 for j in range(20)],5)
         for k in (1,3):
             if i+k>=n:break
             line=[row[i+k]for row in rows[3:-3]]

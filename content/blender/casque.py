@@ -20,9 +20,9 @@ def path_sample(keys,t):
 
 # Midline height, forward position, half width, lateral height/depth offsets.
 # The flare over each orbit is one continuous surface with the nose keel.
-crown=[(1.526,-.333,.006,.006,.004),(1.560,-.350,.025,.025,.019),
-       (1.602,-.351,.042,.05,.035),(1.643,-.343,.083,.028,.055),
-       (1.697,-.318,.119,-.042,.094),(1.756,-.255,.136,-.095,.097),
+crown=[(1.518,-.342,.002,.003,.003),(1.563,-.356,.027,.02,.019),
+       (1.604,-.357,.046,.041,.041),(1.646,-.347,.079,.028,.059),
+       (1.697,-.317,.118,-.048,.091),(1.754,-.255,.136,-.091,.097),
        (1.806,-.177,.132,-.118,.082),(1.824,-.094,.119,-.12,.065),
        (1.814,-.021,.098,-.112,.06),(1.775,.062,.075,-.081,.038),
        (1.703,.105,.049,-.059,.016),(1.617,.125,.019,-.026,.006)]
@@ -32,14 +32,18 @@ def surface(t,s):
     u=abs(s)
     rise=sin(min(1.,t/3)*pi*.5)
     undulate=.00076*sin(34*u+1.56*sin(5*t))+.00043*sin(t*33+16*u)+.00038*sin(u*112+t*5+s*8)
-    crest=.0058*math.exp(-u*16.)-.0017*math.exp(-((u-.132)*33)**2)
+    crest=.0031*math.exp(-u*11.)-.00078*math.exp(-((u-.139)*28)**2)
     # Splay the brow over both wet lenses and leave a depression where
     # its lower edge grows into the frontal ridge.
     shelf=math.exp(-((t-3.97-.51*u)/.62)**2-((u-.69)/.33)**2)
     groove=math.exp(-((t-4.11-.56*u)/.62)**2-((u-.466)/.112)**2)
-    d=(undulate+crest+.0092*shelf-.0031*groove)*rise
+    d=(undulate+crest+.0107*shelf-.00243*groove)*rise
+    # Shallow growth folds in the shell itself. Individual filaments
+    # along this close-fitting curve would flicker at playing distance.
+    root=math.exp(-((t-4.54)/.562)**2-((u-.691)/.197)**2)
+    d+=root*(.00091*sin(25*t-27*u+.913*sin(t*13+u*31))+.00044*sin(t*41-28*u))
     slope=(t-2.3)*.31
-    k=1.-sqrt(max(0.,1.-u**1.93))
+    k=1.-sqrt(max(0.,1.-u**1.87))
     return V((s*w,h+drop*(k*.68+.32*u**1.75)+d*sin(slope),z+recede*k-d*cos(slope)))
 
 def grid(mat,rows,flip=False):
@@ -62,28 +66,32 @@ def socket(s):
     up=right.cross(out)*s
     def orbital(a,r,depth):
         x,y=cos(a),sin(a)
-        h=(.0171 if y>0 else .0152)
-        return o+right*(.0265*r*x)+up*(h*r*y*(1-.164*x*x)+.0069*x*r)+out*(depth-.0022*x*x*r*r)
+        h=(.0216 if y>0 else .0199)
+        return o+right*(.0260*r*x)+up*(h*r*y*(1-.146*x*x-.096*x)+.0051*x*r)+out*(depth-.0023*x*x*r*r)
     def loop(r,depth):
         return [orbital(k*tau/60,r,depth) for k in range(61)]
-    grid(EYE,[loop(.001+.999*u/13,.002+.0092*(1-(u/13)**2)) for u in range(14)])
+    grid(EYE,[loop(.001+.999*u/19,.002+.0111*(1-(u/19)**2)) for u in range(20)])
     rows=[]
     for j in range(21):
         u=j/20;row=[]
         for i in range(61):
             a=tau*i/60;x,y=cos(a),sin(a)
-            p=orbital(a,1+u*.57,.0024+.0027*sin(6*pi*u+.57*cos(5*a)))
+            # Heavy dorsal hood over a thin, flexible lower lid.
+            slack=.4+.6*max(0.,y+.17*x)
+            lip=.00138*sin(4*pi*u+.26*cos(4*a))*(.42+.58*slack)
+            p=orbital(a,1+u*(.404+.287*slack+.08*cos(3*a)),.00212+lip)
             q=V((s*(.069+.063*x-.013*max(0,y)),1.609+.044*y+.034*x,
                  -.286+.062*x+.032*x*x-.017*y))
             p=p.lerp(q,u**1.38)
-            p+=out*(.0056*sin(u*pi)+.00081*sin(26*a-u*10))
+            p+=out*((.00427+.00443*slack)*sin(u*pi)+.00042*sin(26*a-u*10))
             row.append(p)
         rows.append(row)
-    grid((31,'201e20'),rows[:5])
-    grid((31,'3f352f'),rows[4:9])
-    grid(OLD,rows[8:])
-    for j in (0,4,9):
-        strand(MOUTH if j!=9 else FLESH,rows[j],.0011 if j==0 else .0008,6)
+    grid((31,'292426'),rows[:4])
+    grid((29,'504432'),rows[3:8])
+    grid((29,'92816c'),rows[7:])
+    strand(MOUTH,rows[0],[.0011+.00046*sin(i*pi/30+.4) for i in range(61)],8)
+    fold=[rows[4][i] for i in range(33)]
+    strand((31,'312826'),fold,[.00017+.00124*sin(i*pi/32)**.61 for i in range(33)],7)
     for i in range(1,26,4):
         strand((29,'6d6050'),[r[i] for r in rows[8:]],
                [.00011+.00081*sin(pi*k/12) for k in range(13)],4)
@@ -92,26 +100,26 @@ def socket(s):
     lids=[]
     for k in range(31):
         a=pi*k/30
-        t=3.846+.876*cos(a)
+        t=3.831+.844*cos(a)
         p=rows[12][k]
-        q=surface(t,s*(.82+.068*cos(2*a)))
+        q=surface(t,s*(.787+.062*cos(2*a)))
         line=[]
         for j in range(11):
             u=j/10
             v=p.lerp(q,u)
-            v+=out*(sin(pi*u)*(.0016+.0014*cos(21*a+u*3)))
+            v+=out*(sin(pi*u)*(.0039+.00087*cos(21*a+u*3)))
             line.append(v)
         lids.append(line)
-    grid((29,'86735e'),lids,s<0)
+    grid((29,'a89781'),lids,s<0)
 
 
 def mandible(s):
     """The jaw, lower cheek and return to the neck form a closed arch."""
-    upper=[(.0,1.531,-.333),(.022,1.57,-.341),(.046,1.595,-.318),
+    upper=[(.0,1.524,-.341),(.022,1.57,-.345),(.046,1.595,-.319),
            (.081,1.616,-.277),(.113,1.644,-.224),(.114,1.632,-.118)]
-    edge=[(.0,1.516,-.336),(.03,1.534,-.326),(.058,1.55,-.302),
+    edge=[(.0,1.513,-.339),(.03,1.525,-.331),(.058,1.544,-.307),
           (.086,1.569,-.278),(.12,1.593,-.201),(.105,1.548,-.128)]
-    inner=[(.0,1.517,-.336),(.0,1.512,-.306),(.0,1.505,-.281),
+    inner=[(.0,1.514,-.337),(.0,1.509,-.304),(.0,1.504,-.281),
            (.0,1.503,-.244),(.0,1.499,-.207),(.0,1.509,-.143)]
     rows=[]
     for i in range(51):
@@ -130,7 +138,8 @@ def mandible(s):
                 p.z-=.0063*sin(pi*u)*w
             else:
                 bead=sin(pi*v)**.7
-                g=(.0084*sin(pi*v)+.00136*sin(5*pi*v+.71*sin(t*2))+.0008*sin(t*11+v*29))
+                g=(.0113*sin(pi*v)+.00107*sin(5*pi*v+.71*sin(t*2))+
+                   .00054*sin(t*11+v*29)-.0036*math.exp(-((v-.605)*17.)**2))
                 p.x+=g*w
                 p.z-=(g*.79+.0034)*w*bead
             p.x*=s
@@ -138,15 +147,15 @@ def mandible(s):
         rows.append(row)
     grid((29,'94816d'),[r[:19]for r in rows],s<0)
     grid((31,'503427'),[r[18:]for r in rows],s<0)
-    for k in (10,17,19):
-        strand(MOUTH if k==10 else ROOT,[r[k]for r in rows],
-               [.00021+(.00164 if k==10 else .0012)*sin(pi*i/50)**1.12 for i in range(51)],6)
+    for k in (11,19):
+        strand(MOUTH if k==11 else ROOT,[r[k]for r in rows],
+               [.00009+(.00091 if k==11 else .00019)*sin(pi*i/50)**1.12 for i in range(51)],6)
     strand((31,'2d1716'),[r[0]for r in rows[:26]],
-           [.00026+.00243*sin(pi*i/25)for i in range(26)],7)
+           [.00033+.00171*sin(pi*i/25)for i in range(26)],7)
     # The medial lip runs to the lower point. Both halves use the same
     # centreline, including when the upper neck flexes.
     if s>0:
-        strand((31,'2e1813'),rows[0][:20],.00162,6)
+        strand((31,'2e1813'),rows[0][:20],.00133,6)
 
 
 def crown_shell():
@@ -156,8 +165,8 @@ def crown_shell():
     for i in range(100):
         t=i/9
         f=max(0.,min(1.,(i-10)/11))
-        center=.317+.083*sin(f*pi*.819)+.068*f
-        span=.012+.136*sin(pi*f)**.671
+        center=.216+.031*sin(f*pi*.814)+.238*f
+        span=.008+.209*sin(pi*f)**.56*(.628+.58*f)
         def lateral(j):
             a=abs(j)
             low=center-span
@@ -180,9 +189,9 @@ def crown_shell():
             elif i<31:mate=rows[21][start+5]
             else:mate=rows[52-i][start+5]
             z=sin(pi*max(0,min(1,(p.y-1.561)/.063)))
-            axis=V((.248*s,-.083,-1.)).normalized()
-            line.append([p,p.lerp(mate,.126)+axis*(.00034+.00136*z),
-                         p.lerp(mate,.292)+axis*(.00027+.00092*z),
+            axis=V((.397*s,-.117,-1.)).normalized()
+            line.append([p,p.lerp(mate,.126)+axis*(.00057+.00205*z),
+                         p.lerp(mate,.292)+axis*(.00033+.00145*z),
                          p.lerp(mate,.443)-axis*.00232,
                          p.lerp(mate,.647)-axis*.0082,mate-axis*.0092])
         line.append(line[0])
@@ -211,7 +220,7 @@ def casque():
             bottom.append([p,p+d*.24,p+d,p+d+V((-.009*s,-.016,.029))*factor])
         grid(ROOT,bottom[:27],s<0)
         grid(OLD,bottom[26:],s<0)
-        strand((29,'87796b'),border,.00254,7)
+        strand((29,'87796b'),border,.00131,8)
         # A few broken accretion lines follow the curve of the shell.
         rand=Random(414+s)
         for j in range(19):
