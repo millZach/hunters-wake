@@ -68,10 +68,10 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     f.closeSun=close*lightView;
     f.eyeTime=vec4(view.eye,view.seconds);
     if(view.focusDistance>0.f) {
-        // Thin lens. A 24 mm sensor height and f/8 aperture give a
-        // blur radius in pixels for unit relative defocus.
+        // Thin lens with a 24 mm sensor height. Each portrait chooses
+        // its own aperture, giving a pixel radius per relative defocus.
         const float focal=.012f/std::tan(.5f*glm::radians(view.fov));
-        const float radius=wh.height*focal*focal/(.048f*8.f*(view.focusDistance-focal));
+        const float radius=wh.height*focal*focal/(.048f*view.fNumber*(view.focusDistance-focal));
         f.lens={view.focusDistance,radius,0,0};
     } else f.lens=vec4(0);
     f.lens.z=std::abs(proj[1][1])*wh.height*.5f;
@@ -462,7 +462,9 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         geometry(Reflected,false,false,{float(first)/h,float(end)/h});
     } else if(report)report->triangles[1].push_back(0);
     const float deck=frame.beacon.y;
-    if(v.eye.y>deck && Frustum(frame.viewProj).sees({2,deck,-2},{13.1f,.056f,4.1f})) {
+    const Frustum mainView(frame.viewProj);
+    const bool pool=v.eye.x<-36.f && mainView.sees({-50.69f,deck,6.6f},{5.04f,.056f,4.08f});
+    if(v.eye.y>deck && (pool || mainView.sees({2,deck,-2},{13.1f,.056f,4.1f}))) {
         const VkViewport landing{0,2*height,width*.5f,height,0,1};
         vkCmdSetViewport(cmd,0,1,&landing);
         const VkRect2D tile{{0,int(2*height)},{uint32_t(width*.5f),uint32_t(height)}};

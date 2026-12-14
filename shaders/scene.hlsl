@@ -397,7 +397,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
         return tissue;
     }
     bool cloth=k==17 || k==40, leather=k==16||k==22||k==31||k==30;
-    bool rock=k==4||k==15||k==29||k==35||k==36||k==37;
+    bool rock=k==4||k==15||k==29||k==35||k==36||k==37||k==60;
     bool plate=k==33||k==3||k==2||k==6||k==13||k==20||k==18;
     float3 a=abs(normalize(i.restNormal));
     bool horizontal=a.y>=max(a.x,a.z);
@@ -410,6 +410,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
     if(k==40)scale=1.92;
     if(k==29)scale=2.36;
     if(k==35||k==36||k==37)scale=.469;
+    if(k==60)scale=1.118;
     if(k==30||k==31)scale=1.34;
     float3 q=i.rest;
     float2 uv=horizontal?q.xz:float2(a.x>a.z?q.z:q.x,-q.y);
@@ -526,6 +527,32 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float depth=length(eye-p);
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
+    if(!hunter && !mirror && i.kind==61) {
+        // The collecting pool and the landing share an elevation. Reuse
+        // the upper reflection tile, perturbing it with falling run-off.
+        float2 q=p.xz-float2(-50.26,6.05);
+        float2 ellipse=q*float2(1.,1.163);
+        float theta=atan2(ellipse.y,ellipse.x);
+        float lip=1.422+.076*sin(3.*theta)+.029*sin(7.*theta);
+        float distance=abs(length(ellipse)-lip);
+        float splash=1.-smoothstep(.02,.282,distance);
+        float time=f.eyeTime.w;
+        float2 surface=grain4(p.xz*float2(4.61,6.1)+time*float2(.11,.31)).rg-.5;
+        float2 wave=grain4(p.xz*float2(11.63,23.21)+time*float2(.47,-.17)).rg-.5;
+        float2 high=grain4(p.xz*39.2-time*.21).rg-.5;
+        float crest=sin(distance*36.1-time*9.3+wave.r*.68);
+        float2 push=surface*.0147+wave*.0123+high*(.009+.014*splash);
+        push.y+=crest*.006/(1.+4.*distance);
+        float2 uv=i.h.xy/f.screen.xy;
+        float3 sky=mirrored(uv+push*float2(.473,1.47),true);
+        float3 green=float3(.009,.037,.039)*(.57+.41*surface.r);
+        float opening=1.-smoothstep(.314,2.86,length(ellipse));
+        float froth=pow(saturate(.413+wave.r+.36*high.y),2.3)*splash;
+        float scattering=.11*opening+.29*froth;
+        float sheen=.431+.46*pow(saturate(1.-abs(view.y)),3.);
+        float3 result=green+sheen*sky+float3(.54,.793,.916)*scattering;
+        return fogAt(p,toDisplay(result),depth);
+    }
     if(hunter && (i.kind==55||i.kind==56)) {
         if(dissolves && item.animation.z>1.5)discard;
         // Wet edge beads have a convex sky reflection above a refracted
@@ -1094,6 +1121,31 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             mat.normal=normalize(n+.006*(fine.rgb-.5));
         }
         if(i.kind==28)emissive=item.animation.y==2?.52:.815;
+    } else if(!hunter && i.kind==60) {
+        // Uneven layers of nacre. Vary the interference colour across
+        // each growth line, with a narrow highlight at grazing angles.
+        float facing=saturate(dot(n,view));
+        float r=.64*i.rest.z+.29*i.rest.x-.104*i.rest.y+.061*flake.y;
+        float stream=bandNoise(float2(r*9.8,i.rest.y*1.753)+.83*patch);
+        float ridge=.5+.5*cos(53.78*r+3.86*stream+6.37*patch);
+        float phase=5.29*stream+.49*ridge+4.74*(1.-facing)+.47*fine.y;
+        float3 film=.5+.5*cos(phase+float3(2.99,1.31,.05));
+        float layers=smoothstep(.163,.81,patch+.093*flake.r);
+        float lime=smoothstep(.659,.889,.52*flake.y+.21*ridge+.32*fine.r);
+        float striae=grain4(float2(r*145.,i.rest.y*14.)+.91*flake.rb).x;
+        float pearls=smoothstep(.29,.78,striae*.51+.31*ridge+.28*flake.b);
+        float saltMark=1.-smoothstep(.016,.093,abs(p.y-.782+.048*flake.r));
+        float low=1.-smoothstep(.337,.931,p.y-.112*flake.b);
+        float edge=1.-smoothstep(.01,.207,abs(p.y-f.screen.z));
+        float bright=.14+.19*(1.-facing)+.17*pearls;
+        c=lerp(i.color,c,.51)*(.571+.249*layers+.141*pearls+.157*fine.b);
+        c*=lerp(float3(.676,.731,.779)+bright*film,float3(.91,.842,.716),lime);
+        c=lerp(c,float3(.215,.248,.131)*(.74+.31*fine.b),low*(.31+.46*patch));
+        c+=float3(.173,.149,.115)*(lime+.62*saltMark)*(.327+.56*fine.g);
+        c*=1.-.31*edge;
+        mat.normal=normalize(lerp(n,mat.normal,.431)+.081*(fine.arg-.5)+.091*(flake.bra-.5));
+        mat.metal=.065+.086*(1.-lime);
+        rough=.083+.219*lime+.041*ridge+.121*(1.-layers)+.123*low;
     } else if(!hunter && (i.kind==35||i.kind==36||i.kind==37)) {
         float3 q=i.rest;
         float fall=bandNoise(float2(q.x*.45+q.z*1.29,q.y*.3)+.2*flake.rg);
@@ -1119,7 +1171,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             c*=.72+.38*minerals+.072*fine.b;
             rough=lerp(rough,.135+.083*fine.r,ledge*(1.-.65*moss));
         }
-    } else if(!hunter && i.kind==38) {
+    } else if(!hunter && (i.kind==38||i.kind==62)) {
         // The thin centre transmits warm light. Layered edges thicken
         // toward the calyx and branching veins absorb some of the glow.
         float2 uv=i.uv;
@@ -1138,6 +1190,21 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         c*=bloom*filter*(.671+.329*shell);
         if(i.color.g<.79)c=float3(.797,.438,.135);
         emissive=.78+.19*shell;
+        if(i.kind==62 || i.color.b>.578) {
+            float2 local=float2(p.z*.73+p.x*.38,p.y+p.x*.37);
+            float2 marbling=grain4(local*float2(13.,7.)).bg-.5;
+            float2 field=local*float2(19.,14.)+marbling*.43;
+            float crack=abs(noise(field)-.481);
+            float secondary=abs(noise(field*2.617+.197*thread.gb)-.566);
+            float lobes=1.-smoothstep(.011,.05,crack);
+            float dendrite=(1.-smoothstep(.003,.063,secondary))*smoothstep(.017,.17,.21-crack);
+            float pulp=.37*thread.g+.26*pigment.b+.37*noise(field*.317);
+            float3 stain=lerp(float3(.266,.051,.014),float3(1.156,.947,.473),saturate(1.3*pulp-.1));
+            float thickness=smoothstep(.034,.265,min(uv.x,1.-uv.x))*smoothstep(.021,.196,min(uv.y,1.-uv.y));
+            c*=lerp(float3(.399,.236,.162),float3(.82,.756,.681)+.56*stain,thickness);
+            c*=.963-.243*lobes-.131*dendrite;
+            emissive=.731+.23*thickness;
+        }
         rough=.197;
     } else if(!hunter && i.kind==33) {
         float wear=smoothstep(.63,.86,flake.y*.58+fine.r*.42);
@@ -1400,6 +1467,47 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
     float3 linearLight=base*(1.-metal*.64)*(environment*occluded+bounce+sunLight)
                      +indirectSpec*occluded+ggx*sunLight+bounce*F0*(1.-.64*rough);
+    if(!hunter && i.kind==60) {
+        float fresnel=pow(saturate(1.-nv),2.24);
+        float glint=pow(saturate(dot(R,normalize(float3(.22,.73,.38)))),13.);
+        float3 rim=lerp(float3(.141,.251,.273),float3(.488,.341,.203),large);
+        linearLight+=rim*(.037+.587*glint+.089*fresnel)*(.094+.906*skyAccess);
+        // Light through the open shaft grazes the wet folds. A diffuse
+        // return off the pool reaches the inside of the vaulted ceiling.
+        if(p.x<-45.) {
+            float3 mouth=float3(-50.26,7.59,6.05);
+            float3 delta=mouth-p;
+            float d2=dot(delta,delta);
+            float3 opening=delta*rsqrt(.061+d2);
+            float facing=saturate(.3+.82*dot(N,opening));
+            float sheen=pow(saturate(dot(R,opening)),3.6);
+            float3 sky=float3(.661,.824,.946);
+            float shaft=smoothstep(7.13,9.13,p.y)*smoothstep(47.83,50.91,-p.x);
+            float scale=4.1/(2.14+d2);
+            float caustic=1.-smoothstep(.017,.154,abs(.526-noise(p.xz*2.5+p.y*.42+f.eyeTime.w*.32)));
+            float glistening=smoothstep(.41,.751,.66*fine.r+.34*flake.b);
+            float bright=pow(saturate(dot(R,opening)),14.);
+            linearLight*=lerp(.908,.293,smoothstep(6.8,10.2,p.y)*(1.-shaft));
+            linearLight+=sky*(shaft*(base+.061)*1.62+scale*(base*facing+.121*sheen+.581*bright*glistening));
+            linearLight+=float3(.239,.573,.66)*(.091+.031*caustic)*(base+.081)*saturate(.56-.44*N.y);
+        }
+    }
+    // A flood lights the soffit from below. Project two moving ripple
+    // fields onto the sheltered surfaces, weakening away from the water.
+    [branch] if(!mirror && flood>0. && enclosure>.15 && p.y>f.screen.z &&
+                  max(abs(p.x-7.52)*1.44,abs(p.z+2.))<4.51) {
+        float altitude=p.y-f.screen.z;
+        float time=.54*f.eyeTime.w;
+        float2 q=p.xz+altitude*float2(.49,-.33);
+        float2 bend=grain4(q*2.4+time*.21).rg;
+        float wave=noise(q*float2(2.36,1.72)+bend*.7+float2(time,-.57*time));
+        float waveB=noise(q*float2(3.36,2.73)+bend.yx*.62+float2(-.82*time,.39*time));
+        float kink=abs(wave*.55+waveB*.45-.519);
+        float arc=1.-smoothstep(.004,.086+.028*altitude,kink);
+        float fade=(1.-smoothstep(3.62,4.51,max(abs(p.x-7.52)*1.44,abs(p.z+2.))));
+        float reflectedSky=fade*flood*enclosure*saturate(.51-.49*N.y)*(.245+.755*arc*arc);
+        linearLight+=(base+.072)*float3(.062,.319,.353)*reflectedSky;
+    }
     if(!hunter && (i.kind==35||i.kind==36)) {
         float wetEdge=pow(saturate(1.-abs(R.y-.38)),6.);
         float entry=smoothstep(-40.6,-37.2,p.x);

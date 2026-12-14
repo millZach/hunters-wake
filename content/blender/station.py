@@ -1,6 +1,7 @@
 """Tide Station, with identical north and south access to the main deck."""
 from geometry import *
 from concrete import pavement
+from vaults import passage
 from yard import glazing, pump_panel, service_islands
 from relay import hatch, scuppers
 from harbor import intake, service_pier
@@ -207,15 +208,11 @@ def deck():
             pipe_end(x,-2+s*4.16,2.82,s,r)
         for z in (-5,0,1.5):
             tube(DARK,(x,2.82,z-.048),(x,2.82,z+.048),r+.045,9)
-    for z in (-5.15,-3.04,-.92,1.18):
+    passage()
+    for z in (-5.15,1.18):
         beam(METAL,(4.85,2.71,z),(10.18,2.71,z),.19,.13)
-        for x in (5.01,10.03):
-            tube(RUST,(x,0,z),(x,2.72,z),.084)
         box(RUBBER,(7.5,2.55,z),(1.28,.12,.29))
         box(MINT,(7.5,2.46,z),(1.12,.067,.17))
-    for x in (4.95,10.1):
-        for h in (.44,1.81,2.15):
-            tube(METAL,(x,h,-6),(x,h,2),.066)
     # Cross-deck service lines hang above the playable clearance.
     for j in range(3):
         cable(RUBBER,(-5.5,7.55,-1.9+j*.16),(12,10.9,-2.5+j*.16),2.0+.3*j,.039,24)

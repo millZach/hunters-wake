@@ -48,7 +48,7 @@ private:
         for(auto i=draw.first;i<draw.first+draw.count;i+=3) {
             const auto& first=scene.vertices[scene.indices[i]];
             const auto k=first.material;
-            if(k!=7&&k!=8&&k!=38&&k!=47)continue;
+            if(k!=7&&k!=8&&k!=38&&k!=47&&k!=62)continue;
             // The thin gold line within an arch is decorative inlay.
             if(k==38&&((first.color>>8)&255)<202)continue;
             unsigned id=0;
@@ -78,7 +78,7 @@ private:
             const float span=std::max({size.x,size.y,size.z});
             if(span<.022f)continue;
             const float range=b.kind==8?4.62f:b.kind==47?3.34f:
-                              b.kind==38?std::min(5.2f,1.46f+2.54f*span):1.46f+1.57f*span;
+                              (b.kind==38||b.kind==62)?std::min(5.2f,1.46f+2.54f*span):1.46f+1.57f*span;
             lamps.push_back({.5f*(b.hi+b.lo),.5f*size,range,b.kind});
         }
     }
@@ -88,13 +88,20 @@ private:
                 return glm::clamp(glm::ivec3(glm::floor((p-origin)*scale)),glm::ivec3(0),dimensions-1);
             };
             const auto radius=lamp.extent*.65f+lamp.reach;
-            const auto lo=cell(lamp.center-radius);
+            auto low=lamp.center-radius;
             auto high=lamp.center+radius;
             // The hood reaches zero 26 cm above the tube. Test the
             // complete cell, including the boundaries of both decks.
             if(lamp.kind==8 || (lamp.kind==7 && std::max(lamp.extent.x,lamp.extent.z)>=.51f))
                 high.y=std::min(high.y,lamp.center.y+.261f);
-            const auto hi=cell(high);
+            // The wall panels face into the sluice. The steel backing
+            // and slab block their return into the work bays and roof.
+            if(lamp.kind==62) {
+                if(lamp.center.x<7.52f)low.x=lamp.center.x-.29f;
+                else high.x=lamp.center.x+.29f;
+                high.y=std::min(high.y,3.10f);
+            }
+            const auto lo=cell(low),hi=cell(high);
             for(int y=lo.y;y<=hi.y;++y)for(int z=lo.z;z<=hi.z;++z)for(int x=lo.x;x<=hi.x;++x) {
                 const auto center=origin+(V(x,y,z)+.5f)/scale;
                 // Evaluate the same monotone, rounded emitter distance

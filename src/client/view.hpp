@@ -64,7 +64,7 @@ struct View : PoseFrame {
     static constexpr float liftStart=.205f,liftEnd=.614f,lidClosed=.857f,liftCycle=1.21f;
     std::array<float,supplyCount> returning{}; // seconds left on each case lift
     std::array<std::uint8_t,2> observed{};
-    float focusDistance{};
+    float focusDistance{},fNumber{8.f};
     bool contactLatched{};
     bool body{},temporal{true},still{},cameraCut{};
     float volume{.92f}, sensitivity{1.f}, fov{71.f}, hudScale{1.f};

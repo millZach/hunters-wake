@@ -165,7 +165,11 @@ float3 lamps(float3 p,float3 n,float3 view,float3 reflectance,float rough) {
         float glint=saturate(dot(n,halfRay)*rsqrt(max(.0001,dot(halfRay,halfRay))));
         float radiance=reach*reach;
         float3 tint;
-        if(shape.w==38.) {
+        if(shape.w==38. || shape.w==62.) {
+            if(shape.w==62.) {
+                float behind=delta.x*(light.x<7.52?1.:-1.);
+                radiance*=(1.-smoothstep(.013,.237,behind))*(1.-smoothstep(2.75,3.10,p.y));
+            }
             float size=max(.091,shape.y);
             float power=clamp(size*3.62,.39,3.08);
             radiance*=power/(.224+1.39*size*size+d2);

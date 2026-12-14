@@ -21,7 +21,7 @@ The upper beacon opens 45 seconds into the hunt. Be the first to spend **seven s
 
 A tag can still win on the last tick. At the two-minute limit, the longer hold wins. Equal control goes to whoever forced a recall, with a draw if both records match.
 
-This first playable build covers the station, a practice opponent and local multiplayer. The shell settlement across the water is a landmark. The larger island, wildlife and final character art are still in development.
+The playable area includes the quay, the shell-lined passage beneath the station and the raised deck. You can explore the passage from either end once the divider opens. The settlement and its rain hall across the water are scenery. The larger island, wildlife and final character art are still in development.
 
 ## Play on Windows
 
@@ -110,6 +110,7 @@ python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1451 
 .\uw.cmd build
 .\uw.cmd build --offline
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
+.\uw.cmd gallery sluice tunnel passage oculus --output out/water
 .\uw.cmd gallery pumps operations receiver beacon bridge quayside --output out/deck
 .\uw.cmd gallery cell spent shelter-top latch latch-alien decoy decoy-alien --output out/equipment
 .\uw.cmd gallery switchgear salvage weather inlet roofline grove apron --output out/station

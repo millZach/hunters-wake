@@ -151,6 +151,12 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         v.eye={-5.908f,.917f,3.711f};v.yaw=.432f;v.pitch=-.396f;v.fov=52.f;
     } else if(name==L"tunnel") {
         v.eye={7.56f,1.54f,5.74f};v.yaw=-.039f;
+    } else if(name==L"passage") {
+        v.eye={6.144f,1.438f,1.407f};v.yaw=.413f;v.pitch=-.073f;v.fov=68.f;
+    } else if(name==L"sluice") {
+        v.eye={8.219f,1.651f,-7.738f};v.yaw=-2.948f;v.pitch=-.149f;v.fov=61.f;
+    } else if(name==L"oculus") {
+        v.eye={-45.93f,4.798f,6.31f};v.yaw=-1.627f;v.pitch=.138f;v.fov=69.f;
     } else if(name==L"roost") {
         v.eye={-14.42f,1.68f,4.86f};v.yaw=-1.651f;v.pitch=.237f;
     } else if(name==L"beacon"){
@@ -200,7 +206,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         stance.drive.rest=1.f;
         for(int foot=0;foot<2;++foot)
             stance.feet[foot].sole={rigs[alien?1:0][foot?20:16].x,0,alien?-.098f:-.052f};
-        const float azimuth=alien?.147f:.438f;
+        const float azimuth=alien?-.307f:.438f;
         const float c=std::cos(azimuth),s=std::sin(azimuth);
         subject.yaw=azimuth+(alien?.734f:4.036f);
         subject.pitch=alien?-.086f:-.199f;
@@ -209,7 +215,10 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         v.eye=xyz(subject.feet)+glm::vec3(c*offset.x-s*offset.z,offset.y,s*offset.x+c*offset.z);
         v.fov=alien?31.26f:16.57f;
         v.yaw=azimuth-1.57079633f;v.pitch=alien?-.108f:-.021f;
-        if(!name.ends_with(L"-sharp"))v.focusDistance=alien?1.35f:1.21f;
+        if(!name.ends_with(L"-sharp")) {
+            v.focusDistance=alien?1.302f:1.21f;
+            v.fNumber=alien?3.2f:8.f;
+        }
     } else if(name==L"sensor" || name==L"sensor-front" || name==L"sensor-left") {
         v.seat=1;v.showRemote=true;
         auto& subject=m.players[0];subject.feet={-4.64f,0,8.38f};
@@ -295,7 +304,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         v.eye={-27,18,31};v.yaw=.708f;v.pitch=-.358f;
     } else throw std::runtime_error("Unknown view. Run HuntersWake --help for the list.");
     if(name==L"pumps"||name==L"operations"||name==L"receiver"||name==L"quayside"||
-       name==L"high"||name==L"quay"||name==L"tunnel"||name==L"bridge") {
+       name==L"high"||name==L"quay"||name==L"tunnel"||name==L"passage"||name==L"bridge") {
         m.water=.75f;m.phase=Phase::Hunt;m.remaining=80*tickRate;v.hunt=1;
     }
     return v;

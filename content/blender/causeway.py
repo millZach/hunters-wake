@@ -2,6 +2,7 @@
 from geometry import *
 from coast import fir, basalt
 from anatomy import strand
+from vaults import rain_hall
 
 LIMB=(35,'897c65')
 PATINA=(35,'514e45')
@@ -83,7 +84,7 @@ def cliff(side):
     # Staggered fracture planes, split by two horizontal erosion bands.
     for i in range(41):
         d=4.4+i*.59
-        z=center+side*d
+        z=center+side*(d+2.282*max(0.,1.-i/9))
         h=15.6-6.7*(d/28)+3.36*sin(d*.37+side)+uniform(-1.3,1.3)
         x=-48.7+1.51*cos(.6*d)+4.45*(d/27)**2
         basalt((x-2,h*.33,z),(3.87,.71*h,1.94),shore.randrange(990000))
@@ -303,6 +304,12 @@ def gate(side):
             p.x-=15.45*t
             p.z=center+(p.z-center)*(1.-.62*t)+.105*side*sin(14*pi*t)-.515*side*t**.55*a**7
             p.y=4.+(p.y-4.)*(1.-.5*t)
+            # Flare into the collecting chamber and leave the roof slit
+            # open above its spiral aperture.
+            bay=max(0.,min(1.,(t-.256)/.287))
+            p.z+=side*bay*(1.92+.61*a)*(1.-a**5)
+            aperture=max(0.,min(1.,(-p.x-47.93)/2.55))
+            p.z+=side*aperture*(2.68*a**3+.97*(1.-side))
             row.append(p)
         rows.append(row)
     fabric(SHADE,rows)
@@ -321,11 +328,7 @@ def gate(side):
     for j in range(15):
         p=shell(j/17,1.)
         basalt(p+V((-3.42,-1.8,side*1.8)),(3.91,3.22,2.),shore.randrange(999000))
-    for j in range(4):
-        z=center+side*(.84+.56*j)
-        p=V((-54.3,4.8,z))
-        tube(LIMB,p,p+V((.93,5.41,0)),.201,11,.051)
-        lantern(p+V((.9,1.43,-side*.29)),.9,p+V((.26,1.51,0)))
+
 
 
 def paver(p,length,width,height,yaw,rand,shade=False):
@@ -456,12 +459,8 @@ def causeway():
                 (6.94,8.17,1.54),(11.4,8.74,1.92),(16.21,9.76,1.68),(14.3,12.86,1.5))):
             x=-38.41-1.68*(y>7)-2.15*(y>11)+uniform(-.55,.55)
             terrace(x,y+uniform(-.46,.42),center+side*(d+uniform(-.61,.57)),r,i)
-    # A narrowing inner sanctum replaces an abrupt rectangular back wall.
-    tube(DARK,(-56,7.6,center),(-55,7.6,center),8.6,29,8.23)
-    box(SHADE,(-49,3.91,center),(15.,.62,7.55))
-    for i in range(16):
-        t=i/15
-        box(PATINA,(-43.-t*10.15,4.17+t*.73,center),(.77,.38,4.67-t*1.56))
-    arch(-52,4.77,center,1.39,5.16,3.76,False)
+    # Close the waterline behind the hall, keeping the lightwell open.
+    box(SHADE,(-56.07,4.25,center),(.526,7.68,10.91))
+    rain_hall(center)
     span()
     finish_lamps()

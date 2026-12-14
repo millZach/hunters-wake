@@ -87,6 +87,8 @@ if not cast_only:
     accessibility("SERVICE",.144,8)
     accessibility("HOUSES",.15,10)
     accessibility("INTERTIDAL",.08,7)
+    accessibility("VAULT",.16,10)
+    accessibility("NAVE",.196,10)
 if not station_only:
     bind("CYB")
     bind("ALI")

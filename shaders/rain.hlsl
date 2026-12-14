@@ -19,7 +19,22 @@ Rain rainVS(uint n:SV_VertexID) {
     float t=f.eyeTime.w;
     float3 p,trail;
     float opacity;
-    if(id<23100) {
+    if(id<5400 && f.eyeTime.x<-38.31) {
+        // Drops detach along the actual elliptical lip of the roof.
+        // The profile is shared with rain_hall() in vaults.py.
+        float a=seed.x*6.2831853;
+        float2 dir=float2(cos(a),sin(a));
+        float r=1.422+.076*sin(3.*a)+.029*sin(7.*a);
+        float top=7.593+.363*dir.x+.061*sin(4.*a);
+        float seconds=sqrt((top-3.60)/4.905);
+        float age=frac(seed.y+t/seconds)*seconds;
+        float flux=rand1(floor(seed.x*166.)+.052);
+        float radius=r-(.066-.049*age)+.19*(seed.z-.5)*(.31+age);
+        p.xz=float2(-50.26,6.05)+radius*dir*float2(1.,.86);
+        p.y=top-4.905*age*age;
+        trail=float3(0,-.027-.239*age,0);
+        opacity=(.039+.316*flux*flux)*(.31+.69*seed.z)*smoothstep(.0,.17,age);
+    } else if(id<23100) {
         // Wind is integrated in world space. Turning the head does not
         // move the rain with the camera. Near drops fade before crossing
         // the focus point and the world geometry clips the far side.
@@ -33,7 +48,8 @@ Rain rainVS(uint n:SV_VertexID) {
         float d=length(rel);
         float range=fine?smoothstep(2.69,6.5,d)*(1.-smoothstep(14.,21.,d)):
                          smoothstep(1.09,3.79,d)*(1.-smoothstep(11.,18.,d));
-        float wet=(1.-indoor(p))*range;
+        float chamber=smoothstep(38.94,41.68,-p.x)*(1.-smoothstep(2.86,4.62,abs(p.z-6.6)));
+        float wet=(1.-indoor(p))*range*(1.-.936*chamber);
         float lens=smoothstep(2.1,7.5,d);
         opacity=wet*(.181+.342*seed.z)*(.51+.79*lens)*(fine?.684:1.);
         trail=(speed+float3(.552,.0,-.151)*cos(gust))*(.009+.015*seed.x);

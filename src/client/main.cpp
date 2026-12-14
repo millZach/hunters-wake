@@ -91,7 +91,7 @@ int run(const Options& opt) {
     if(opt.help){
         std::cout<<"Hunters Wake  /  Undertow\n"
             "  --practice (default) [--record match.jsonl] | --join [--port N] [--impaired]\n"
-            "  --view low|high|quay|pier|strand|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay|beacon|pumps|operations|receiver|quayside|guide|guide-alien\n"
+            "  --view low|high|quay|pier|strand|tunnel|passage|sluice|bridge|roost|oculus|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay|beacon|pumps|operations|receiver|quayside|guide|guide-alien\n"
             "         switchgear|salvage|roofline|weather|inlet|grove|apron\n"
             "         shelter-alien|decoy|decoy-alien|spent|latch|latch-alien|shelter-top\n"
             "         temple|nape|crest|gills|blink-alien|profile|profile-alien|back|back-alien|sensor|sensor-front|sensor-left\n"

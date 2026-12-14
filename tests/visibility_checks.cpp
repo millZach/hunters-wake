@@ -245,6 +245,17 @@ int main() try {
     if(channel.data.at(LampField::address(64,7,32)).y!=0||
        channel.data.at(LampField::address(64,6,32)).y!=2)
         throw std::runtime_error("Lamp hood leaked onto the raised walk or clipped its own bay");
+    // The cut below the relay deck has two opposing rows of inlaid
+    // lights. Check the wall behind each panel and the shared centre.
+    for(auto& vertex:dock.vertices) {
+        vertex.material=62;
+        const float x=vertex.position.x;
+        vertex.position={x>0?10.f:5.f,vertex.position.y-1.f,x};
+    }
+    LampField vault(dock);
+    auto panels=[&](int x,int y) {return vault.data.at(LampField::address(x+64,y+4,32)).y;};
+    if(panels(3,1)!=0||panels(11,1)!=0||panels(7,4)!=0||panels(7,1)!=2)
+        throw std::runtime_error("An inlaid light crossed its backing or fell short of the channel");
     // A freestanding canopy should leave the sunlit side of both edges
     // brighter than its centre. Neither an animated hunter nor its shadow
     // belongs in a permanent skylight bake.
