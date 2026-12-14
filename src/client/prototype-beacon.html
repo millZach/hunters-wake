@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- Throwaway prototype. Three alternatives for reading a late beacon hold through H while the default view stays clear. Use ?variant=A through C. -->
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunters Wake · Beacon study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.3 "Segoe UI",sans-serif;background:#1d3438 url('prototype-beacon.png') center/cover fixed;color:white;--ours:#99f4f1;--other:#ffd095;--held:52%;--rival:22%}#scene{height:100svh;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000,0 1px 6px #000}#scene>*{position:absolute;left:50%;transform:translateX(-50%);text-align:center}strong{font-weight:560;color:var(--ours)}.clock{top:6%;color:var(--ours);letter-spacing:.13em;font-size:.94rem}.line{bottom:21%;width:min(98%,680px);font-size:clamp(15px,1.95vw,20px);letter-spacing:.025em}.point{top:50%;color:var(--ours);line-height:0;font-size:26px}.brackets{letter-spacing:55px;text-indent:55px;white-space:nowrap}.board{width:min(70%,345px);display:grid;grid-template-columns:1fr 1fr;gap:12px;top:6%;font-size:14px}.board label{grid-column:1/3;letter-spacing:.14em}.board span{display:grid;text-align:right;gap:9px}.board span:last-child{color:var(--other);text-align:left}.board span:first-of-type{color:var(--ours)}.board span::before{height:4px;background:linear-gradient(to left,var(--ours) var(--held),#00131789 var(--held));content:""}.board span:last-child::before{background:linear-gradient(to right,var(--other) var(--rival),#00131789 var(--rival))}section{top:calc(50% - 68px);width:164px}.dial{border-radius:50%;background:conic-gradient(from 180deg,var(--ours) var(--held),#07222796 var(--held) 50%,#07222796 50% calc(100% - var(--rival)),var(--other) 0);mask:radial-gradient(transparent 65%,#000 66% 69%,transparent 70%);height:136px;width:136px;margin:0 auto}section p{margin:.4em 0;font-size:15px}small{color:#d0e0dc}nav{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap;background:#041316f5;border:1px solid #eaffff61;border-radius:32px;box-shadow:0 4px 22px #0008;padding:6px 12px}button{background:transparent;border:0;color:inherit;font:inherit;cursor:pointer;line-height:1.2;padding:6px 10px;border-radius:22px}button:hover{background:#d2e9ea26}#next,#prev{font-size:20px}#role,#h{color:var(--ours)}
+@media(max-width:600px){nav{white-space:normal;justify-content:center;flex-wrap:wrap;width:94vw;gap:3px;padding:5px;font-size:13px}button{padding:6px}small{display:none}.board{width:90%}.line{bottom:23%}}
+</style>
+<main id="scene"></main>
+<nav aria-label="Prototype controls"><small>Prototype</small><button id="prev" aria-label="Previous">←</button><span id="variant"></span><button id="next" aria-label="Next">→</button><button id="role"></button><button id="pos"></button><button id="h"></button></nav>
+<script>
+const $=id=>document.getElementById(id),u=new URL(location),q=u.searchParams;
+const names=['One line','Score bars','Twin arcs'],states=['You hold','Contested','Rival holds'];
+let i=Math.max(0,'ABC'.indexOf(q.get('variant')||'A')),hud=q.get('hud')!=='off',alien=q.get('role')==='mantle',state=Math.max(0,states.indexOf(q.get('state')));
+const clock='<div class="clock">BEACON　00:42</div>';
+const point=()=>alien?'<div class="point brackets">❨❩</div>':'<div class="point">·</div>';
+function VariantA(a,b){return clock+point()+'<div class="line">'+(state===1?'Contested':'First to 7 s')+'　 <strong>You '+a+'</strong>　 Rival '+b+'</div>'}
+function VariantB(a,b){return point()+'<div class="board"><label>BEACON　00:42</label><span>You　'+a+' s</span><span>'+b+' s　Rival</span><label>'+(state===1?'Contested':'Hold alone for 7 s')+'</label></div>'}
+function VariantC(a,b){return clock+point()+'<section><div class="dial"></div><p><strong>'+a+'</strong>　 /　'+b+'</p><small>'+states[state]+' · 7 s</small></section>'}
+function show(){
+ const a=['4.1','4.2','2.5'][state],b=['1.9','4.3','6.8'][state],css=document.body.style;
+ css.setProperty('--ours',alien?'#ffd095':'#99f4f1');css.setProperty('--other',alien?'#99f4f1':'#ffd095');
+ css.setProperty('--held',a*(i===2?50/7:100/7)+'%');css.setProperty('--rival',b*(i===2?50/7:100/7)+'%');
+ $('scene').innerHTML=hud?[VariantA,VariantB,VariantC][i](a,b):'';
+ $('variant').textContent='ABC'[i]+' · '+names[i];$('role').textContent=alien?'Mantle':'Kestrel';$('pos').textContent=states[state];$('h').textContent=hud?'H on':'H off';
+ q.set('role',alien?'mantle':'kestrel');q.set('hud',hud?'on':'off');q.set('state',states[state]);q.set('variant','ABC'[i]);history.replaceState(null,'',u);
+}
+const cycle=d=>{i=(i+3+d)%3;show()};
+$('next').onclick=()=>cycle(1);$('prev').onclick=()=>cycle(-1);
+$('h').onclick=()=>{hud=!hud;show()};$('role').onclick=()=>{alien=!alien;show()};$('pos').onclick=()=>{state=(state+1)%3;show()};
+onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return;if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1);if(e.key.toLowerCase()==='h')$('h').click()};show();
+</script>
+</html>
