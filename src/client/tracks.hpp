@@ -56,6 +56,16 @@ inline constexpr Key pickup[]={
 inline constexpr Key unfold[]={
     {0,0,0,0},{.123f,.057f,.129f,-.163f},{.298f,.276f,.173f,-.204f},
     {.486f,1,.13f,.093f},{.695f,.837f,.051f,.123f},{.85f,.32f,0,.046f},{1,0,0,0}};
+// Reach phase drives the leading hand, shoulder and counter-arm. The
+// shoulder starts first. The hand opens out of a short loaded stance.
+inline constexpr Key intercept[]={
+    {0,0,0,0},{.09f,.035f,.17f,.09f},{.25f,.20f,.42f,.41f},
+    {.52f,.571f,.78f,.72f},{.79f,.876f,.974f,.92f},{1,1,1,1}};
+// One palm meets the reaching wrist. The other comes across the ribs
+// and the shoulder turns inward. Release follows the same hand paths.
+inline constexpr Key protect[]={
+    {0,0,0,0},{.082f,.014f,.05f,.073f},{.27f,.235f,.358f,.241f},
+    {.58f,.675f,.75f,.61f},{.815f,.926f,.956f,.877f},{1,1,1,1}};
 // Reach hold, struck shoulder flex and weight shift. Keep the contact frame
 // legible while the opponent stabilises and the outstretched arm retracts.
 inline constexpr Key finish[]={

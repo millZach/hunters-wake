@@ -14,11 +14,14 @@ vec3 point(const mat4& m,vec3 p) {return vec3(m*vec4(p,1));}
 mat4 spin(vec3 pivot,vec3 angles){
     return move(pivot)*mat4_cast(quat(angles))*move(-pivot);
 }
+vec3 perpendicular(vec3 n) {
+    return normalize(cross(n,std::abs(n.x)<.8f?vec3(1,0,0):vec3(0,1,0)));
+}
 mat4 alignBone(vec3 from,vec3 to,vec3 root,vec3 tip) {
     const vec3 a=normalize(to-from),b=normalize(tip-root);
     vec3 axis=cross(a,b);
     const float dotAB=std::clamp(dot(a,b),-1.f,1.f);
-    const quat q=dotAB<-.99999f?angleAxis(3.14159265f,normalize(cross(a,vec3(1,0,0)))) :
+    const quat q=dotAB<-.99999f?angleAxis(3.14159265f,perpendicular(a)) :
         normalize(quat(1+dotAB,axis.x,axis.y,axis.z));
     return move(root)*mat4_cast(q)*move(-from);
 }
@@ -104,20 +107,23 @@ void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float a
     const vec3 oldHinge=point(skin[i],elbow),oldTip=point(skin[i+1],wrist);
     const vec3 goal=mix(oldTip,desired,amount);
     const float a=distance(shoulder,elbow),b=distance(elbow,wrist);
-    const vec3 along=normalize(goal-root);
+    const vec3 along=distance(goal,root)>.0001f?normalize(goal-root):normalize(oldTip-root);
     const float d=std::clamp(distance(goal,root),std::abs(a-b)+.002f,a+b-.001f);
     const float u=(a*a-b*b+d*d)/(2*d);
     const vec3 pole=mix(oldHinge-root,vec3(side*.38f,-.37f,.16f),amount);
     vec3 across=pole-dot(pole,along)*along;
-    if(length(across)<.00001f)across=cross(along,vec3(.0f,.0f,1.f));
+    if(length(across)<.00001f)across=perpendicular(along);
     const vec3 joint=root+along*u+normalize(across)*std::sqrt(std::max(0.f,a*a-u*u));
     const vec3 end=root+d*along;
     skin[i]=alignBone(root,oldHinge,root,joint)*skin[i];
     skin[i+1]=alignBone(oldHinge,oldTip,joint,end)*skin[i+1];
-    const vec3 finger=wrist+(alien?vec3(-.028f*side,-.293f,-.057f):vec3(-.015f*side,-.168f,-.054f));
+    // Reference the ends of the actual fingers in the exported hand.
+    // Kestrel's sensor glove has less curl than the other hand.
+    const vec3 finger=alien?vec3(.344f*side,.370f,-.130f):
+        (side>0?vec3(.217f,.709f,-.095f):vec3(-.199f,.732f,-.096f));
     const auto hand=point(skin[i+2],finger);
-    const auto tip=end+mix(hand-oldTip,direction,amount);
-    skin[i+2]=alignBone(oldTip,hand,end,tip)*skin[i+2];
+    const auto turn=quat_cast(alignBone(oldTip,hand,end,end+direction));
+    skin[i+2]=move(end)*mat4_cast(slerp(quat(1.f,0,0,0),turn,amount))*move(-oldTip)*skin[i+2];
 }
 
 vec3 bodyPoint(const Hunter& player,vec3 world,float yaw,float forwardOffset) {
@@ -144,7 +150,24 @@ float lipDistance(const World& world,const Hunter& p) {
     return .492f;
 }
 
-void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World& world) {
+// Jacket section in chest space, measured at the shoulder straps. Project
+// the approach onto the oval from either side instead of choosing a front
+// or back target. This follows the actual crouch, turn, lean and recoil.
+vec3 shoulderPoint(const mat4& chest,vec3 attacker,float side) {
+    const vec3 center{0,1.393f,-.014f};
+    // Project at shoulder height. The vector to a foot can line up with
+    // the spine of a turning crouched player and flip the selected side.
+    auto approach=attacker-point(chest,center);
+    approach.y=0;
+    const auto local=transpose(mat3(chest))*approach;
+    const auto toward=length(vec2(local.x,local.z))>.0001f?
+        normalize(vec2(local.x,local.z)):vec2(0,-1);
+    const vec2 arc=.798f*toward+.603f*side*vec2(toward.y,-toward.x);
+    return point(chest,center+vec3(.211f*arc.x,0,.131f*arc.y));
+}
+
+void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World& world,
+          const mat4* chest=nullptr) {
     const int index=own?v.seat:1-v.seat;
     const auto& p=v.match.players[index];
     const bool alien=p.role==Role::Alien;
@@ -173,27 +196,35 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const bool tagged=(v.match.outcome==Outcome::Focus||v.match.outcome==Outcome::Contact)&&v.match.winner==1-index;
     const float flinch=tagged?follow.b:0.f;
     const auto pulse=motion::sample(motion::veil,alien?(veilCycle-p.pulse)*dt:.0f);
-    const float tag=alien?v.contactReach:0.f;
+    const auto pursuit=motion::sample(motion::intercept,alien?v.contactReach:0.f);
+    const float tag=pursuit.a;
     // Flinch towards a visible reaching arm. A rear approach must not
     // silently warn the player. No camera or movement input is taken over.
     const auto gap=xyz(bodyOrigin(v.match.players[1-index]))-root;
     const float facing=gap.x*std::sin(p.yaw)-gap.z*std::cos(p.yaw);
     const float guard=(alien || !v.match.players[1-index].active || glm::length(gap)>reachStart+.24f)?0.f:
         glm::smoothstep(.09f,.58f,facing)*
-        std::max(glm::smoothstep(.19f,.97f,v.contactReach),flinch*.93f);
+        std::max(v.contactReach,flinch*.93f);
+    const auto protect=motion::sample(motion::protect,guard);
     const auto carry=motion::sample(motion::weight,glm::fract(stride/6.2831853f+.19f));
     const float sway=std::cos(stride)*moving;
     const float pick=task.b*(1-low);
     const float tuck=gait.tuck;
     const float drop=(alien?.392f:.456f)*low-(alien?.074f:.119f)*tuck+(alien?.021f:.005f)+.018f*run+carry.a*moving
-        +.013f*aim+(own?.046f*v.landing:0.f)+.193f*pick+.043f*flinch+.142f*brace.b+.084f*push;
+        +.013f*aim+(own?.046f*v.landing:0.f)+.193f*pick+.043f*flinch+.142f*brace.b+.084f*push+
+        (.031f*pursuit.b+.027f*protect.b)*(1.f-low);
     const float lean=.047f+.207f*run+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
-        .501f*task.b+.143f*tag-.256f*flinch+.726f*brace.b;
+        .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+.726f*brace.b;
     const float lift=.0038f*breathe;
     const float recoil=tagged?follow.c:0.f;
-    const float turn=task.c+tag*v.contactSide*.166f+flinch*.142f;
+    const float turn=task.c+v.contactSide*(.236f*pursuit.b-.183f*protect.c+
+                     (alien?.142f:.238f)*flinch);
     auto pivot=[&](int n){return xyz(bind[n]);};
-    skin[0]=move({.021f*sway,-drop+lift,.084f*low+.063f*recoil})*
+    // Transfer weight over the lead toes and raise the trailing hock.
+    // Avoid a forward slide through a nearby opponent.
+    const float press=pursuit.b*(1-.55f*low)*(p.grounded?1.f:0.f);
+    skin[0]=move({.021f*sway+.033f*press*v.contactSide,-drop+lift-.019f*press,
+                  .084f*low+.063f*recoil-.075f*press})*
         spin(pivot(0),{-.08f*low,carry.b*moving,.032f*sway});
     skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn,0});
     skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch});
@@ -209,6 +240,10 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const auto ankleRest=pivot(thigh+2),toeRest=pivot(thigh+3);
         const vec3 soleRest{toeRest.x,0,alien?-.098f:-.052f};
         auto [sole,toePitch,roll,phase]=gait.feet[s];
+        if(press>0 && side!=v.contactSide) {
+            roll+=.255f*press;
+            toePitch-=.118f*press;
+        }
         sole.y+=jump*(.122f+.048f*side);
         if(p.vault) {
             // Drive the lead leg up the near face. Keep the trail leg behind
@@ -256,7 +291,10 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const float extend=std::max(tag*(side==v.contactSide?.23f:.33f),task.a*(s?.45f:.20f));
         const float raised=(own?.21f:.08f)*run+.12f*low+.08f*jump+.41f*flinch;
         const float elbow=alien?(.034f+.168f*moving):(-.094f+.298f*moving);
-        skin[arm]=skin[2]*spin(pivot(arm),{.03f,.052f*phase,side*.036f});
+        const bool leading=side==(alien?v.contactSide:-v.contactSide);
+        const float protract=leading?(alien?pursuit.b:protect.b):0.f;
+        skin[arm]=skin[2]*spin(pivot(arm),{.03f,.052f*phase+side*.164f*protract,
+                                          side*(.036f+.159f*protract)});
         skin[arm+1]=skin[arm]*spin(pivot(arm+1),{
             (swing+raised+lean*.58f+reach*.64f-(alien?.057f:.106f)*(1.f-moving))*(1.f-extend)+(1.52f+.37f*lean)*extend,
             -side*.09f*low+side*.19f*extend,side*((alien?.013f:.048f)+.15f*run+.2f*low+.283f*pulse.c)*(1.f-extend)});
@@ -282,16 +320,44 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             goal.z=std::max(-.72f,goal.z);
             const vec3 direction{side*.041f,action<0?.051f:-.12f,-.143f};
             taskPose(skin,bind,arm+1,side,alien,task.a,goal,direction);
-        } else if(!alien && guard>.001f && side==-v.contactSide) {
-            const vec3 wrist{side*(.186f+.045f*flinch),1.361f-.543f*low+.074f*flinch,
-                             -.286f-shift+.086f*flinch};
-            taskPose(skin,bind,arm+1,side,false,guard,wrist,{-.053f*side,.115f,-.114f});
-        } else if(alien && side==v.contactSide && tag>.001f) {
-            auto goal=bodyPoint(p,v.contactTarget,own&&!v.observer?v.yaw:p.yaw,shift);
-            goal.z=std::clamp(goal.z,-1.07f,-.31f);
-            goal.x=std::clamp(goal.x,-.45f,.45f);
-            const vec3 direction{-.085f*side,.047f,-.278f};
-            taskPose(skin,bind,arm+1,side,true,tag,goal-direction,direction);
+        } else if(!alien && guard>.001f) {
+            if(leading) {
+                const vec3 wrist{side*(.249f+.067f*flinch),1.377f-.501f*low+.029f*flinch,
+                                 -.349f-shift+.083f*flinch};
+                taskPose(skin,bind,arm+1,side,false,protect.a,wrist,{-.061f*side,.163f,-.041f});
+            } else {
+                const vec3 wrist{side*(.185f+.088f*flinch),1.159f-.476f*low+.068f*flinch,
+                                 -.284f-shift+.054f*flinch};
+                taskPose(skin,bind,arm+1,side,false,protect.b,wrist,{-.136f*side,.106f,-.057f});
+            }
+        } else if(alien && tag>.001f) {
+            if(leading) {
+                const vec3 target=chest?shoulderPoint(*chest,root,side):v.contactTarget;
+                auto goal=bodyPoint(p,target,own&&!v.observer?v.yaw:p.yaw,shift);
+                goal.z=std::clamp(goal.z,-1.12f,-.228f);
+                goal.x=std::clamp(goal.x,-.891f,.891f);
+                const float span=distance(pivot(arm+3),vec3(.344f*side,.370f,-.130f));
+                // Turn the wrist towards a lower or receding shoulder as the
+                // elbow straightens. Keep all three links at their real length.
+                const auto ray=goal-point(skin[arm],pivot(arm+1));
+                const float d=length(ray);
+                const float upper=distance(pivot(arm+1),pivot(arm+2));
+                const float lower=distance(pivot(arm+2),pivot(arm+3));
+                auto hand=normalize(vec3(-.066f*side,-.062f,-.297f));
+                const float desired=length(ray-hand*span);
+                const float reachArm=std::clamp(desired,std::abs(upper-lower)+.065f,upper+lower-.006f);
+                if(d>.001f && desired!=reachArm) {
+                    const auto axis=ray/d;
+                    const auto bend=hand-dot(hand,axis)*axis;
+                    const auto cosine=std::clamp((d*d+span*span-reachArm*reachArm)/(2*d*span),-1.f,1.f);
+                    const auto normal=length(bend)<.0001f?perpendicular(axis):normalize(bend);
+                    hand=axis*cosine+normal*std::sqrt(1-cosine*cosine);
+                }
+                taskPose(skin,bind,arm+1,side,true,tag,goal-hand*span,hand*span);
+            } else {
+                const vec3 wrist{side*.454f,1.07f-.394f*low,-.271f-shift};
+                taskPose(skin,bind,arm+1,side,true,pursuit.c,wrist,{side*.092f,-.138f,-.211f});
+            }
         }
     }
 }
@@ -361,13 +427,12 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
             // target direction does not swap arms midway through a gesture.
             if(!v.contactLatched) v.contactSide=side<-.04f?-1.f:1.f;
             v.contactLatched=true;
-            const float heading=c.yaw;
-            const auto point=glm::vec3(-v.contactSide*.128f,c.crouched?.901f:1.407f,-.173f);
-            const float co=std::cos(heading),si=std::sin(heading);
-            auto goal=xyz(c.feet)+glm::vec3(co*point.x-si*point.z,point.y,si*point.x+co*point.z);
-            // Always touch the facing side of the torso, including a pursuit.
-            if(glm::dot(goal-xyz(c.feet),d)>.0f)goal-=glm::vec3(si*.319f,0,-co*.319f);
-            v.contactTarget=goal;
+            // Preserve the world point if recall moves the opponent away
+            // before the reaching hand has finished its follow-through.
+            const auto k=1-alien;
+            const float low=v.gait[k].ready?v.gait[k].low:(v.seat==k?v.localLow:v.remoteLow);
+            const auto torso=rotate(move(xyz(bodyOrigin(c))-vec3(0,.482f*low,0)),-bodyYaw(c),vec3(0,1,0));
+            v.contactTarget=shoulderPoint(torso,xyz(bodyOrigin(a)),v.contactSide);
         }
         if(won)contact=release;
     }
@@ -382,8 +447,16 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
 
 void animate(std::array<glm::mat4,jointCount*3>& palettes,const std::array<BindPose,2>& rigs,const View& view,const World& world) {
     const auto& p=view.match.players;
-    pose(Pose(palettes.data(),jointCount),rigs[int(p[1-view.seat].role)],view,false,world);
-    pose(Pose(palettes.data()+jointCount,jointCount),rigs[int(p[view.seat].role)],view,true,world);
+    auto palette=[&](int i){return Pose(palettes.data()+(i==view.seat?jointCount:0),jointCount);};
+    const int k=p[0].role==Role::Alien?1:0;
+    const auto& c=p[k];
+    pose(palette(k),rigs[int(c.role)],view,k==view.seat,world);
+    // Solve the receiving body first. Both hunters then share a single
+    // contact point, even for an interrupted crouch or a moving target.
+    const bool near=view.contactReach>0 && !c.escape && !p[1-k].escape &&
+        distance(xyz(bodyOrigin(c)),xyz(bodyOrigin(p[1-k])))<reachStart+.41f;
+    const auto chest=rotate(move(xyz(bodyOrigin(c))),-bodyYaw(c),vec3(0,1,0))*palette(k)[2];
+    pose(palette(1-k),rigs[int(p[1-k].role)],view,k!=view.seat,world,near?&chest:nullptr);
     // The departure remains in the last visible stride, independent of
     // motion at the new position or how many rendered frames were skipped.
     const auto& echo=view.recall[1-view.seat];

@@ -116,6 +116,55 @@ void checkFace(const Scene& scene) {
     if(!brow||!eyes[0]||!eyes[1])throw std::runtime_error("Missing facial surfaces");
 }
 
+void checkContact(const Scene& scene,const World& w) {
+    float miss=0,jump=0;
+    for(int side:{-1,1})for(int seat:{0,1})for(bool low:{false,true}) {
+        View v{};
+        v.observer=true;
+        v.seat=seat;
+        v.match.phase=Phase::Hunt;
+        auto& k=v.match.players[0];
+        auto& m=v.match.players[1];
+        k.role=Role::Cyborg;
+        m.role=Role::Alien;
+        k.active=m.active=k.grounded=m.grounded=true;
+        k.feet={1.8f+.065f*side,3.6f,-2.01f};
+        m.feet={1.8f,3.6f,-1.2f};
+        m.crouched=low;
+        m.reachAge=reachTicks;
+        (seat?v.localLow:v.remoteLow)=float(low);
+        v.contactReach=1;
+        vec3 prior{};
+        for(int i=0;i<=128;++i) {
+            // Full turn during a crouch, including front-to-back crossings.
+            k.yaw=i*6.2831853f/128.f;
+            k.crouched=i>32;
+            (seat?v.remoteLow:v.localLow)=std::clamp((i-32)/48.f,0.f,1.f);
+            auto now=v.match;
+            ++now.tick;
+            updateGestures(v,now,dt,w);
+            v.match=now;
+            advanceStride(v,scene.bind,w,dt);
+            Matrices a{};
+            animate(a,scene.bind,v,w);
+            if(v.contactSide!=side) throw std::runtime_error("Leading hand changed during contact");
+            const auto& hand=a[(seat?jointCount:0)+(side>0?12:8)];
+            const auto& chest=a[(seat?0:jointCount)+2];
+            const vec3 tip=xyz(m.feet)+vec3(hand*glm::vec4(.344f*side,.370f,-.130f,1));
+            if(i)jump=std::max(jump,distance(tip,prior));
+            prior=tip;
+            const auto d=tip-xyz(k.feet);
+            const float co=std::cos(k.yaw),si=std::sin(k.yaw);
+            const vec3 q=vec3(inverse(chest)*glm::vec4(co*d.x+si*d.z,d.y,-si*d.x+co*d.z,1));
+            if(!std::isfinite(q.x+q.y+q.z))throw std::runtime_error("Invalid hand transform");
+            const float radial=std::hypot(q.x/.211f,(q.z+.014f)/.131f);
+            miss=std::max(miss,std::hypot(q.y-1.393f,.211f*(radial-1)));
+        }
+    }
+    std::cout<<"Shoulder contact, metres of error "<<miss<<", fingertip travel per tick "<<jump<<'\n';
+    if(miss>.002f||jump>.035f) throw std::runtime_error("Contact separated from the jacket");
+}
+
 void checkRecall(const World& w,const Scene& scene,Role role) {
     View v{};
     v.match.phase=Phase::Hunt;
@@ -150,6 +199,7 @@ int main(int argc,char** argv) try {
     const auto w=readWorld(path);
     const auto scene=readScene(path,w.fingerprint);
     checkFace(scene);
+    checkContact(scene,w);
     for(auto role:{Role::Cyborg,Role::Alien}) {
         Stats s;
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
