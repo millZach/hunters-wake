@@ -50,7 +50,7 @@ def eyelid(side,upper,coords,faces,columns,skin,head):
             socket=V(blender((side*(.227+16*(x-.031)),ny,-1))).normalized()
             n=me.vertices[a+k].normal
             if n.dot(socket)<0:n=-n
-            n=socket.lerp(n,.254*(1-t))
+            n=socket.lerp(n,(.498 if upper else .371)*(1-t))
             normals.append(n.lerp(edge,t**2.6).normalized())
     for loop in me.loops:tex.data[loop.index].uv=uv[loop.vertex_index]
     me.normals_split_custom_set_from_vertices(normals)
@@ -62,10 +62,10 @@ def eyes(side, skin_point, strand, skin, head):
     def lid(t,upper):
         curve=sin(pi*t)**.82
         px=.01746+.02894*t
-        py=1.63257+.00202*t+(.00568 if upper else -.00419)*curve
-        py+=(.00048 if upper else -.00019)*sin(t*tau)
+        py=1.63259+.00167*t+(.00562 if upper else -.00388)*curve
+        py+=(.00083 if upper else .00047)*sin(t*tau)
         py+=.00037*side*t
-        pz=-.14164+.00891*t-.00595*curve
+        pz=-.14156+.00875*t-.00585*curve
         return V((side*px,py,pz))
     # Join the lens to the two lids, including both corners. This stops the
     # sclera escaping through the outside of the eye during a blink.
@@ -91,14 +91,14 @@ def eyes(side, skin_point, strand, skin, head):
         grid=[];faces=[];m=8
         for j,p in enumerate(rim):
             t=j/40
-            width=sin(pi*t)**.43
+            width=sin(pi*t)**.47
             border=skin_point(p.x,p.y+(.00518 if upper else -.00648)*width,-.00024)
             for k in range(m):
                 u=k/(m-1)
                 q=p.lerp(border,u)
                 # Roll the lid into a recessed crease under the brow bone.
-                fold=.00061*math.exp(-((u-.736)/.123)**2) if upper else 0
-                q.z-=(.00181 if upper else .00119)*sin(pi*u)*width-fold*width
+                fold=.00116*math.exp(-((u-.695)/.149)**2) if upper else .00041*math.exp(-((u-.753)/.206)**2)
+                q.z-=(.00198 if upper else .00074)*sin(pi*u)*width-fold*width
                 grid.append(q)
                 if j and k:
                     a=j*m+k
@@ -107,7 +107,7 @@ def eyes(side, skin_point, strand, skin, head):
         def taper(width):
             return [.00008+width*sin(pi*i/40)**.59 for i in range(41)]
         if upper:
-            strand(brown,rim,taper(.000372),7)
+            strand(brown,rim,taper(.000406),7)
             for j in range(71):
                 t=.093+.868*(j+hairs.uniform(-.4,.4))/71
                 a=lid(t,True)
@@ -119,7 +119,7 @@ def eyes(side, skin_point, strand, skin, head):
                 path=[a,a+.43*flick-V((0,.00044,0)),
                       a+.79*flick+V((0,.00061*length,0)),
                       a+flick+V((side*.00052,.00294*length,-.00012))]
-                width=.000132 if j%3 else .000186
+                width=.000139 if j%3 else .000179
                 strand(brown,path,[width,width*.85,width*.56,.000013],4)
         else:
             strand((24,'b77560'),[p+V((0,.00012,-.00016)) for p in rim],taper(.000187),5)

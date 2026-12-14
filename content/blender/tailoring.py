@@ -164,11 +164,14 @@ def collar():
         front,back=max(0,-z),max(0,z)
         top=1.52-.012*back**5+.013*abs(x)-.062*front**2+.010*x+.007*sin(3*a-.61)
         top+=.023*bell(t/.154)-.007*bell((t-1)/.13)
+        # Turn up the back of the storm collar to shelter the implant.
+        # Leave room under the jaw when she looks down into the wind.
+        top+=(.041+.0055*x)*(1.-front**1.47)+.006*back**3
         low=1.406-.012*front+.004*sin(4*a)
         y=low+(top-low)*u
-        width=.119-.017*u+.027*u**3+.006*cos(2*a+.5)
+        width=.119-.017*u+.031*u**3+.006*cos(2*a+.5)
         width+=.006*bell((u-.745)/.173)*back
-        depth=.119-.017*u+.009*u**3+.012*front+.016*bell(t/.1)
+        depth=.119-.017*u+.016*u**3+.012*front+.016*bell(t/.1)
         roll=0
         for h,severity,slope in [(.22,.0104,.17),(.51,.0085,.23),(.748,.0063,-.09)]:
             roll+=severity*pleat(u-h+slope*sin(2*a+u)+.038*cos(5*a),.104)

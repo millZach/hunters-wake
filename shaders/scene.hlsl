@@ -95,10 +95,10 @@ void bend(inout float3 p,InVertex v) {
 float4 eyeRim(float x) {
     float t=saturate((abs(x)-.01746)/.02894);
     float arch=pow(saturate(sin(3.14159265*t)),.82);
-    float center=1.63257+.00202*t+.00037*sign(x)*t;
+    float center=1.63259+.00167*t+.00037*sign(x)*t;
     float skew=sin(t*6.283185);
-    return float4(center-.00419*arch-.00019*skew,
-                  center+.00568*arch+.00048*skew,arch,t);
+    return float4(center-.00388*arch+.00047*skew,
+                  center+.00562*arch+.00083*skew,arch,t);
 }
 float eyeClosure() {
     float phase=fmod(f.eyeTime.w+1.751,9.44);
@@ -114,7 +114,7 @@ float2 fixation(float3 p) {
     // attention. Keep highlights, shadow and pigment on the same eyeball.
     float2 aim=float2(glance*lerp(.00084,.00014,focus)-side*.00037,
                        .00022*sin(2.42*clock))+float2(.01056,.0086)*f.kestrel.xy;
-    return float2(side*.03162,1.63431)+aim;
+    return float2(side*.03173,1.63415+.000069*side)+aim;
 }
 void expression(inout float3 p,inout float3 n,uint kind) {
     if(item.animation.y!=1||p.y<1.517||p.z>-.073)return;
@@ -135,8 +135,9 @@ void expression(inout float3 p,inout float3 n,uint kind) {
     float margin=lerp(bottom,top,v);
     float falloff=1.-smoothstep(.00028,.0051,abs(y-margin));
     if(kind==25)falloff=1.-smoothstep(.0021,.0056,abs(y-margin));
-    float openness=(-.00194+.00053*threat-.00072*focus+.00016*side+.00017*sin(1.33*clock))*arch;
-    float squint=.00028+.00047*focus+.00031*threat;
+    float openness=(-.00117+.00064*threat-.00094*focus+.000213*side+.00017*sin(1.33*clock))*arch;
+    openness-=(.00051+.00027*focus)*sin(3.14159265*across*2.)*arch;
+    float squint=.00063+.00036*focus+.00047*threat;
     float watch=lerp(squint*arch,openness,v)+.0024*f.kestrel.y*arch;
     p.y+=lerp(watch,seam-margin,blink)*falloff*aperture;
     p.z+=(kind==26?.0021:-.00112)*arch*blink*falloff*aperture;
@@ -155,28 +156,32 @@ void expression(inout float3 p,inout float3 n,uint kind) {
     float ridge=smoothstep(.0064,.0118,eye.y)*(1.-smoothstep(.017,.034,eye.y));
     float inside=1.-smoothstep(.018,.048,x);
     float sweep=1.-smoothstep(.047,.066,x);
-    float asymmetry=side*(.00048+.00082*sin(1.11*clock));
-    float gather=focus*.00237+threat*.00164+recoil*.00127;
-    p.y+=ridge*sweep*(asymmetry+.00046*sin(1.84*clock)-.00089*blink+
-                      .00273*threat*(1.-inside)-gather*inside);
+    float asymmetry=side*(.00024+.00067*sin(1.11*clock));
+    float gather=.00174+focus*.00241+threat*.00237+recoil*.00213;
+    p.y+=ridge*sweep*(asymmetry+.00033*sin(1.84*clock)-.00067*blink+
+                      .00216*threat*(1.-inside)-gather*inside);
     p.x-=side*gather*ridge*sweep*smoothstep(.002,.02,x);
+    // Pinch the two brow heads without displacing the tear line.
+    // The glabella pushes forward as the brows descend together.
+    float knot=exp(-pow((x-.0084)*137.,2.)-pow((y-1.649)*106.,2.));
+    p.z-=gather*(.266*knot+.114*ridge*inside);
     float cheek=smoothstep(.014,.031,x)*(1.-smoothstep(.038,.063,x));
     cheek*=smoothstep(1.587,1.611,y)*(1.-smoothstep(1.615,1.631,y));
-    p.y+=cheek*(.00164*threat+.00221*recoil);
+    p.y+=cheek*(.00036+.00196*threat+.00242*recoil);
     p.z-=cheek*(.00076*threat+.00112*recoil);
 
     // Rotate the lower lip and chin together. Keep the upper lip attached
     // at the nose. Corner tension leads the release of the jaw.
     float lower=(1.-smoothstep(.015,.045,x))*(1.-smoothstep(1.5637,1.5695,y));
     float corner=exp(-pow((x-.022)*132.,2)-pow((y-1.569)*149.,2));
-    float breath=.5+.5*sin(2.91*clock);
+    float breath=.5+.5*sin(2.91*clock+.24*sin(2.4*clock));
     float tension=threat*(1.-recoil);
-    float jaw=(.00043*breath+.00154*tension+.00283*recoil)*(1.-.84*focus);
+    float jaw=(.00077*breath+.00234*tension+.00357*recoil)*(1.-.84*focus);
     p.y-=lower*jaw*smoothstep(1.518,1.539,y);
     p.z+=lower*jaw*.41;
     p.x+=side*corner*(.00032+.00169*threat+.00104*recoil);
     p.y+=.00042*exp(-pow(x*157.,2)-pow((y-1.569)*232.,2));
-    p.y+=corner*(.000018-.00072*focus-.00068*threat+.00041*side);
+    p.y+=corner*(.00016-.00086*focus-.00113*threat+.00058*side+.00022*sin(clock*2.4));
 }
 Surface transformSurface(InVertex v,bool hunter) {
     Surface o;
@@ -851,15 +856,15 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float2 eyeDelta=float2(abs(i.rest.x)-.031,i.rest.y-1.637);
         float orbit=exp(-dot(eyeDelta/float2(.025,.013),eyeDelta/float2(.025,.013)));
         float cheek=smoothstep(.025,.064,abs(i.rest.x))*(1.-smoothstep(.025,.055,abs(i.rest.y-1.616)));
-        float seam=exp(-pow(above*823.,2.));
+        float seam=exp(-pow(above*1024.,2.));
         float bow=smoothstep(-.001,.003,above);
         float2 ridges=float2(i.rest.x*(638.+7410.*above),above*117.);
         float4 furrow=grain4(ridges+.56*grain4(ridges*.54).bg);
         float channel=smoothstep(.5,.85,furrow.g);
-        float3 dye=lerp(float3(.449,.237,.221),float3(.346,.169,.143),bow);
-        c=lerp(c,dye,lips*.589);
-        c*=1.-lips*(.054*bow+.459*seam+.127*channel);
-        c*=1.-.32*exp(-pow((mouthX-.0233)*411.,2.)-pow((above-.00014)*673.,2.));
+        float3 dye=lerp(float3(.469,.254,.244),float3(.328,.159,.147),bow);
+        c=lerp(c,dye,lips*.661);
+        c*=1.-lips*(.012*bow+.338*seam+.093*channel);
+        c*=1.-.214*exp(-pow((mouthX-.0233)*411.,2.)-pow((above-.00014)*673.,2.));
         c*=1.-.174*exp(-pow((i.rest.y-1.5576)*557.,2.)-pow(mouthX*82.,2.));
         float2 alar=float2(abs(i.rest.x)-.0091,i.rest.y-1.5938);
         float nostril=1.-smoothstep(.28,1.04,length(alar/float2(.00526,.00338)));
@@ -893,21 +898,21 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float socket=exp(-pow(eyeDelta.x*56.,2)-pow((eyeDelta.y-.003)*315.,2));
         float cheekBone=exp(-pow((abs(i.rest.x)-.044)*34.,2)-pow((i.rest.y-1.615)*79.,2));
         float hollow=exp(-pow((abs(i.rest.x)-.055)*58.,2)-pow((i.rest.y-1.584)*56.,2));
-        c*=1.-.102*socket+.053*cheekBone-.044*hollow;
+        c*=1.-.057*socket+.033*cheekBone-.074*hollow;
         float lidArea=exp(-pow(eyeDelta.x*58.,2.)-pow((i.rest.y-1.633)*112.,2.));
         float corner=exp(-pow((abs(i.rest.x)-.0172)*223.,2.)-pow((i.rest.y-1.632)*266.,2.));
         c=lerp(c,float3(.50,.287,.215),.143*lidArea);
-        c*=1.-.021*lidArea-.107*corner;
+        c*=1.+.112*lidArea-.067*corner;
         // Thin areas over bone reflect more of the cool sky. The mouth,
         // cheeks and nasal wings retain a warmer diffuse response.
         float heat=saturate(.41*cheekBone+.62*lips+.29*exp(-dot(alar,alar)*5900.));
         c*=lerp(float3(.986,1.,1.013),float3(1.116,.942,.901),heat);
         float bx=saturate((abs(i.rest.x)-.0106)/.046);
-        float browY=1.64294+.00607*sin(bx*2.69)-.00288*pow(bx,4.)+.00058*sign(i.rest.x)*bx;
+        float browY=1.64257+.00636*sin(bx*2.49)-.00401*pow(bx,4.)+.00059*sign(i.rest.x)*bx;
         float fold=1.6274+.0029*cos(126.*(abs(i.rest.x)-.013));
         float rim=exp(-pow(eyeDelta.x*57.,2.)-pow((i.rest.y-fold)*918.,2.));
         float pit=exp(-pow(eyeDelta.x*49.,2.)-pow((i.rest.y-1.6258)*172.,2.));
-        c*=1.-.122*rim-.074*pit;
+        c*=1.-.065*rim-.029*pit;
         float4 lids=eyeRim(i.rest.x);
         float lower=lids.x,upper=lids.y,vault=lids.z;
         float blink=eyeClosure();
@@ -918,7 +923,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float rolled=saturate((i.rest.y-upper)/max(.0001,.00518*sqrt(vault)));
         float lid=blink*surround*smoothstep(.02,.28,rolled)*(1.-smoothstep(.54,1.,rolled));
         c=lerp(c,float3(.51,.287,.218)*(.93+.15*pore.y),lid*.52);
-        c*=1.-surround*(.61*topLine+(.429-.25*blink)*crease+.223*under);
+        c*=1.-surround*(.51*topLine+(.27-.23*blink)*crease+.166*under);
         mat.normal=normalize(lerp(mat.normal,n,.82*lid));
         float shelf=exp(-pow((i.rest.y-lower+.00089)*1064.,2.));
         c*=1.+.298*shelf*surround;
@@ -951,18 +956,18 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             float spokes=grain4(float2(phi*23.,radius*512.)).r;
             float4 fibers=grain4(float2(phi*56.+1.4*spokes,radius*736.));
             float ridge=.39*spokes+.41*fibers.g+.2*fibers.r;
-            float3 iris=lerp(float3(.116,.074,.059),float3(.349,.209,.145),ridge);
+            float3 iris=lerp(float3(.140,.077,.054),float3(.397,.251,.16),ridge);
             float collarette=exp(-pow((radius-.0033-.00064*ridge)*3762.,2.));
-            iris*=1.+.237*collarette-.683*smoothstep(.00454,.00604,radius);
-            iris=lerp(float3(.029,.019,.014),iris,smoothstep(.00262-edge,.00275+edge,radius));
-            float tissue=smoothstep(.00584-edge,.00608+edge,radius);
+            iris*=1.+.237*collarette-.683*smoothstep(.00458,.00624,radius);
+            iris=lerp(float3(.031,.021,.017),iris,smoothstep(.00201-edge,.00236+edge,radius));
+            float tissue=smoothstep(.00579-edge,.00644+edge,radius);
             float medial=sign(i.rest.x)*i.rest.x;
             float pink=smoothstep(.0064,.0146,abs(medial-.03146));
             float vein=grain4(i.rest.xy*float2(305.,753.)+3.73*fibers.gb).r;
-            float3 sclera=lerp(float3(.593,.507,.457),float3(.493,.327,.277),pink);
+            float3 sclera=lerp(float3(.637,.551,.489),float3(.506,.312,.289),pink);
             sclera.gb*=1.-.15*smoothstep(.61,.933,vein)*pink;
             c=lerp(iris,sclera,tissue);
-            c*=1.042-.317*smoothstep(-.0037,.0039,q.y)-.133*pink;
+            c*=1.01-.22*smoothstep(-.0037,.0039,q.y)-.137*pink;
             c+=float3(.031,.021,.014)*collarette*saturate(.31-q.y*188.);
             rough=.084;
         }
@@ -1143,9 +1148,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float2 cell=st*float2(141.,111.)+.39*grain4(st*58.+19.).xz;
         float4 seed=grain4(floor(cell)+float2(71.,119.));
         float2 r=frac(cell)-(.177+.646*seed.xy);
-        float radius=.039+.102*seed.w*seed.w;
+        float radius=.037+.153*seed.w*seed.w;
         float2 v=r/radius;
-        v.y*=.48+.46*seed.y;
+        v.y*=.441+.46*seed.y;
         // Slow runoff forms only at a few larger beads. The leading end is
         // round and heavy. The remaining film catches a narrower highlight.
         float2 course=st*float2(52.,16.);
@@ -1153,9 +1158,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float t=frac(f.eyeTime.w*(.074+.103*flow.y)+flow.x);
         float h=.837-.713*smoothstep(.107,.946,t);
         float lane=.245+.507*flow.z+.051*sin(221.*y+flow.y*17.)+.041*sin(344.*y+flow.z*12.);
-        float2 q=(frac(course)-float2(lane,h))*float2(16.,22.);
+        float2 q=(frac(course)-float2(lane,h))*float2(13.,18.);
         float moving=smoothstep(.33,.72,flow.w)*smoothstep(.0,.17,t)*(1.-smoothstep(.86,1.,t));
-        float film=exp(-2.44*q.x*q.x)*smoothstep(-.4,.3,q.y)*
+        float film=exp(-2.36*q.x*q.x)*smoothstep(-.4,.3,q.y)*
                    (1.-smoothstep(.72,.84,frac(course.y)))*moving;
         float bare=smoothstep(.007,.015,abs(y-.134))+smoothstep(.009,.018,abs(abs(i.rest.x)-.031));
         float fade=(1.-smoothstep(.00076,.00163,max(footprint.x,footprint.y)))*
@@ -1172,9 +1177,14 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float breakLight=pow(saturate(dot(bead,halfV)),33.);
         float edge=smoothstep(.32,.98,d);
         float spark=exp(-8.2*dot(v-float2(-.26,.49),v-float2(-.26,.49)));
-        rainSpec=rain*(.589*breakLight+.143*spark+.017*edge)+.079*smudge;
-        mat.normal=normalize(lerp(mat.normal,bead,.536*rain)+.255*smudge*tangent);
-        c*=1.-rain*(.069+.164*edge)-.052*smudge;
+        // A patch of sky is refracted at the foot of each lens. Follow
+        // the much narrower thread of water left above the moving bead.
+        float foot=exp(-9.7*dot(v-float2(.145,-.52),v-float2(.145,-.52)));
+        float caustic=exp(-10.*(q.x-.25)*(q.x-.25));
+        rainSpec=rain*(.68*breakLight+.161*spark+.018*edge+.149*foot)+
+                 (.037+.175*caustic)*smudge;
+        mat.normal=normalize(lerp(mat.normal,bead,.558*rain)+.341*smudge*tangent);
+        c*=1.-rain*(.091+.243*edge)-.21*smudge;
         rough=lerp(rough,.076,saturate(rain+.42*smudge));
     } else if(!hunter && depth<3.6 && (i.kind==54||i.kind==48||i.kind==49||i.kind==53)){
         // Surface tension on the coating beads the film. Stretch the lower
@@ -1388,15 +1398,15 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         // of the nose, cheekbones and forehead. Protect the lower eyelid.
         float3 over=normalize(float3(.395,.89,-.224));
         float lobe=pow(saturate(dot(N,normalize(over+view))),42.);
-        linearLight+=float3(.152,.139,.124)*lobe*occluded*saturate(1.-rough);
+        linearLight+=float3(.103,.096,.083)*lobe*occluded*saturate(1.-rough);
         float broad=saturate(.49+.51*normalize(.73*n+.27*N).y);
-        float3 scatter=base*float3(.105,.07,.036)*(.23+.79*broad)*occluded;
+        float3 scatter=base*float3(.123,.068,.029)*(.24+.72*broad)*occluded;
         float3 shaft=normalize(float3(.48,.512,.85));
         float key=saturate(.11+.89*dot(N,shaft));
         float sheen=pow(saturate(dot(N,normalize(shaft+view))),34.);
         linearLight=linearLight*lerp(.703,1.062,smoothstep(-.21,.86,N.y))+scatter;
         linearLight=linearLight*(.715+.544*key)+occluded*(base*float3(.172,.149,.115)*key+
-                    float3(.066,.064,.060)*sheen*key);
+                    float3(.049,.046,.041)*sheen*key);
         // A soft cool sky reflection follows the plane of each cheek and
         // the eyebrow arch. The nose casts local shade onto the far cheek.
         float3 port=normalize(float3(.342,.728,-.541));
@@ -1405,9 +1415,17 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float3 wrapLight=float3(.91,.931,1.)*bounce;
         float flesh=1.-smoothstep(1.51,1.532,i.rest.y);
         float lips=exp(-pow(i.rest.x*50.,2.)-pow((i.rest.y-1.562)*162.,2.));
-        linearLight+=wrapLight*(base*.139+(.056+.048*lips)*wetness)*occluded;
+        linearLight+=wrapLight*(base*.139+(.049+.025*lips)*wetness)*occluded;
         float socketRim=exp(-pow((abs(i.rest.x)-.031)*46.,2.)-pow((i.rest.y-1.639)*151.,2.));
-        linearLight=lerp(linearLight,base*float3(.46,.378,.316),.22*socketRim);
+        float eyelid=exp(-pow((abs(i.rest.x)-.032)*63.,2.)-pow((i.rest.y-1.634)*175.,2.));
+        linearLight=lerp(linearLight,base*float3(.52,.435,.39),.31*socketRim);
+        linearLight+=base*float3(.073,.054,.042)*eyelid*(.57+.94*eyeClosure());
+        float preseptal=1.-smoothstep(.012,.024,abs(abs(i.rest.x)-.032));
+        float4 rim=eyeRim(i.rest.x);
+        float foldLine=exp(-pow((i.rest.y-rim.y-.00248*rim.z)*1202.,2.));
+        float shineLine=exp(-pow((i.rest.y-rim.y-.00117*rim.z)*1164.,2.));
+        linearLight*=1.-.424*preseptal*rim.z*foldLine*(1.-eyeClosure());
+        linearLight+=base*float3(.14,.127,.109)*shineLine*preseptal*rim.z*occluded;
         linearLight*=1.-.111*flesh;
         // The water line darkens into the recess at the corners. Mask the
         // specular contribution here too. A wet return isn't open to the sky.
@@ -1416,12 +1434,14 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float inFront=1.-smoothstep(-.145,-.122,i.rest.z);
         float ends=exp(-pow((mouthX-.0224)*202.,2.)-pow(above*318.,2.));
         float gap=exp(-pow(above*624.,2.))*(1.-smoothstep(.012,.025,mouthX));
-        float pocket=saturate(.884*ends+.587*gap)*inFront;
+        float pocket=saturate(.613*ends+.49*gap)*inFront;
         linearLight=lerp(linearLight,base*float3(.192,.064,.048),pocket);
         // Lip sheen is narrow and broken where adjacent ridges vary.
         float lowerLip=exp(-pow((above+.004)*427.,2.)-pow(mouthX*61.,2.));
         float wetRidge=grain4(i.rest.xy*float2(1166.,349.)).z;
-        linearLight+=float3(.091,.064,.056)*lowerLip*inFront*pow(wetRidge,3.3)*occluded;
+        float film=lerp(.26,1.,smoothstep(.16,.86,wetRidge));
+        float glancing=pow(saturate(dot(N,normalize(view+float3(.22,.66,.07)))),21.);
+        linearLight+=float3(.037,.029,.022)*lowerLip*inFront*(.46+glancing)*film*occluded;
         // Two shallow creases roll back towards the temple. The edge
         // facing the sky is lighter on the upper fold and on the tear line.
         float sx=abs(i.rest.x);
@@ -1429,18 +1449,30 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float y=i.rest.y-1.6244-.00493*t*t-.00061*t;
         float orbital=exp(-pow(t*.79,4.))*inFront;
         float groove=exp(-pow((y+.00082)*1516.,2.))+.42*exp(-pow((y+.0029)*1749.,2.));
-        linearLight*=1.+orbital*(.243*exp(-pow(y*894.,2.))-.297*groove);
+        linearLight*=1.+orbital*(.164*exp(-pow(y*894.,2.))-.168*groove);
         // Light scatters through the ball of the cheek. Pigmentation varies
         // in coarser clusters than the microsurface response.
         float cheek=exp(-pow((sx-.042)*45.,2.)-pow((i.rest.y-1.613)*81.,2.));
         float nose=exp(-pow(sx*66.,2.)-pow((i.rest.y-1.609)*64.,2.));
         float face=inFront*(1.-smoothstep(.064,.079,sx));
+        float strain=saturate(.38-.42*min(0.,f.kestrel.w)+.52*f.kestrel.z+.45*eyeClosure());
+        float browY=i.rest.y-1.651;
+        float furrow=sx-.00674-.23*browY-.00068*sign(i.rest.x)-.00049*sin(398.*browY);
+        float pinch=exp(-pow(browY*87.,2.))*strain*face;
+        // Only a narrow fold sits in shade. Its far bank reflects sky.
+        float trough=exp(-pow(furrow*1027.,2.));
+        float bank=exp(-pow((furrow-.00158)*712.,2.));
+        linearLight*=1.+pinch*(.192*bank-.31*trough);
         float4 freckles=grainAt(i.rest*346.);
         float4 small=grainAt(i.rest*673.+.45*freckles.bga);
         float freckle=smoothstep(.571,.725,freckles.g*.621+.379*small.r);
         float scatterArea=face*(.94*cheek+.493*nose)*smoothstep(.241,.518,freckles.b);
         linearLight*=1.-float3(.731,.811,.849)*freckle*scatterArea;
-        linearLight*=.992+.153*(small.g-.44)*face;
+        linearLight*=.992+.177*(small.g-.44)*face;
+        // The exposed ridge is cooler than the planes turning away
+        // from the opening in the clouds. Preserve local pigment there.
+        float rose=face*saturate(.36+.76*cheek+.47*nose)*(1.-.55*broad);
+        linearLight*=1.+float3(.04,-.063,-.057)*rose;
 
         linearLight+=float3(.15,.095,.058)*pow(1.-nv,3.7)*smoothstep(-.38,.6,dot(N,L))*occluded;
     }
@@ -1469,32 +1501,51 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     if(hunter && item.animation.y==1&&i.kind==26) {
         float2 delta=i.uv-fixation(i.rest);
         float rim=length(delta);
-        float shelter=.795+.16*saturate(-delta.y*316.);
+        float shelter=.839+.147*saturate(-delta.y*316.);
         float4 lids=eyeRim(i.rest.x);
         float tear=lids.x,upper=lids.y;
         float shine=exp(-pow((i.rest.y-tear-.00026)*2469.,2.))*lids.z;
-        shelter*=1.-.68*exp(-pow((i.rest.y-upper)*495.,2.));
+        shelter*=1.-.54*exp(-pow((i.rest.y-upper)*548.,2.));
         // The corneal dome picks up a strip of overcast sky and a much
         // smaller bright point. Eye rotation changes the reflected patch.
         // Filter the highlight over its actual area on the sensor. An
         // unresolved glint fades with distance without blinking between
         // samples, and a close view still shows the second cloud edge.
-        float2 domed=delta+float2(.00177-.00136*R.x,-.00109-.00035*R.y);
+        float2 domed=delta+float2(.00247-.0009*R.x,-.00173-.00052*R.y);
+        domed.y+=.189*domed.x;
         float2 footprint=min(.004,fwidth(delta));
-        float2 sigma=float2(.000492,.000395);
+        float2 sigma=float2(.000675,.000411);
         float2 width=sqrt(sigma*sigma+.136*footprint*footprint);
         float2 pin=(domed+float2(.00036,.00013))/width;
         float energy=sigma.x*sigma.y/(width.x*width.y);
         float fresnel=.017+.107*pow(1.-nv,3.);
-        float3 cloudy=skyColor*fresnel+float3(.026,.036,.045)*
-                       exp(-dot(domed/float2(.00296,.00071),domed/float2(.00296,.00071)));
+        float3 cloudy=skyColor*fresnel+float3(.039,.047,.066)*
+                       exp(-dot(domed/float2(.00286,.000606),domed/float2(.00286,.000606)));
         float cutoff=1.-smoothstep(.0049,.0084,rim);
         float2 echo=pin+float2(.0016,-.00008)/width;
-        float spark=energy*(.968*exp(-dot(pin,pin))+.126*exp(-1.68*dot(echo,echo)));
-        linearLight=base*(environment*.968+sunLight*.642+float3(.029,.023,.022))*shelter*occluded;
-        linearLight+=(cloudy*.967+spark)*occluded*cutoff*lerp(.37,1.,shelter);
+        float spark=energy*(.968*exp(-dot(pin,pin))+.29*exp(-1.42*dot(echo,echo)));
+        linearLight=base*(environment*.968+sunLight*.642+float3(.056,.047,.039))*shelter*lerp(.324,1.,occluded);
+        linearLight+=(cloudy*.967+spark)*occluded*cutoff*lerp(.31,1.,shelter);
         linearLight+=float3(.091,.084,.071)*shine*(.41+.59*grain4(i.rest.xy*527.).b)*occluded;
-        linearLight+=base*float3(.203,.171,.137)*saturate(-delta.y*352.)*cutoff;
+        linearLight+=base*float3(.385,.281,.196)*saturate(-delta.y*332.)*cutoff;
+        // Keep the white of the eye shaded where the lids converge.
+        // The lacrimal fold covers the innermost few millimetres. Its
+        // highlight sits below the wet rim, in the moving aperture.
+        float u=lids.w;
+        float edge=smoothstep(.03,.34,u)*(1.-smoothstep(.70,.993,u));
+        float v=saturate((i.rest.y-tear)/max(upper-tear,.0001));
+        float rimShade=1.-smoothstep(.017,.31,min(v,1.-v));
+        float caruncle=1.-smoothstep(.048,.16,u+.029*abs(v-.44));
+        float medial=smoothstep(.782,.937,1.-u);
+        float3 inner=toLinear(float3(.421,.188,.154))*(.47+.26*v);
+        linearLight=lerp(linearLight,inner,caruncle*.824);
+        linearLight*=lerp(float3(.57,.388,.339),float3(1.,1.,1.),edge);
+        linearLight*=1.-.31*rimShade;
+        // Light only grazes the sclerotic near the inner and outer corner.
+        float ivory=smoothstep(.0051,.00652,rim);
+        linearLight*=1.-ivory*(.23*abs(2.*u-1.)+.19*smoothstep(.54,1.,v));
+        float meniscus=exp(-pow((i.rest.y-tear-.00053)*3152.,2.));
+        linearLight+=float3(.177,.156,.143)*meniscus*(.27*edge+.474*medial)*occluded;
     }
     if(hunter && item.animation.y==1) {
         if(i.kind==24 && i.rest.y>1.563) {
@@ -1514,7 +1565,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     }
     // Nearby seams and scales shield the diffuse sky even when the
     // moving silhouette is smaller than a sun-shadow texel.
-    float contact=lerp(1.,i.openness,i.kind==24?.73:i.kind==26?.59:.92);
+    float contact=lerp(1.,i.openness,i.kind==24?.698:i.kind==26?.36:.92);
     if(hunter && i.kind==30 && i.uv.x>.024) {
         // Open seams have a view of both sky hemispheres.
         contact=lerp(contact,sqrt(contact),smoothstep(.21,.926,i.uv.y));

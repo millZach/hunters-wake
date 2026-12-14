@@ -108,6 +108,30 @@ def contour(v):
     z+=.0014*jowl+.0011*jaw
     x*=1.-.117*jaw-.014*jowl+.016*mouth-.104*wing-.017*hollow+.016*malar
     x+=.00049*tip-.00066*bridge+.00061*mouth
+    # Roll the upper lip out on either side of the central notch. Keep
+    # the contact line behind the two lips and the corners in the cheek.
+    mid=falloff(.0065,1.5705,.014,.00145)
+    upper=falloff(.0067,1.5756,.0098,.00311)
+    lower=falloff(.005,1.565,.013,.00348)
+    column=falloff(.0051,1.5814,.00197,.0061)
+    z+=.00245*mid-.00217*upper-.00262*lower-.00081*column
+    z+=.00131*falloff(.021,1.569,.0062,.0068)+.00135*falloff(.0,1.5795,.003,.004)
+    y+=.00069*upper-.00124*lower-.00042*mouth
+    # A high malar plane and the hollow running back below it. Bring
+    # the angle of the mandible forward to meet the tip of the chin.
+    cheekbone=falloff(.044,1.608,.013,.0101)
+    buccal=falloff(.041,1.578,.013,.015)
+    gonion=falloff(.044,1.554,.017,.019)
+    z+=.00281*buccal-.0028*cheekbone-.00396*chin+.00181*falloff(.004,1.5525,.018,.004)
+    x*=1.+.054*gonion-.021*buccal+.011*cheekbone
+    y-=.00246*gonion+.00101*chin
+    # Break the curve at the nostril sill. The outer wing turns back
+    # into a small recess above the lip.
+    alar=falloff(.014,1.597,.0046,.0052)
+    nare=falloff(.0094,1.5937,.0047,.00258)
+    z+=.00237*nare+.00156*tip-.00143*alar
+    y+=.00123*nare-.00064*tip+.00077*alar
+    x*=1.-.051*alar-.024*tip
     return (x,y,z)
 
 
@@ -189,14 +213,14 @@ def face():
         rand=Random(791+side)
         def brow(t,offset=0,lift=.00031):
             x=.0106+.046*t
-            y=1.64294+.00607*sin(t*2.69)-.00288*t**4+.00058*side*t+offset
+            y=1.64257+.00636*sin(t*2.49)-.00401*t**4+.00059*side*t+offset
             return skin_point(side*x,y,lift)
         for i in range(437):
             t=rand.uniform(.0,1.)
             q=t**1.5
             slope=.013+.067*t+rand.uniform(.006,.036)
-            root=rand.gauss(-.00117,.00123)*(1.-.58*q)
-            span=rand.uniform(.00187,.00394)*(1.-.74*q)
+            root=rand.gauss(-.00096,.00142)*(1.-.59*q)
+            span=rand.uniform(.00226,.00439)*(1.-.77*q)
             radius=rand.uniform(.000061,.000116)*(1.-.51*q)
             strand((25,rand.choice(('443024','35241a','251914','3c2c20'))),
                    [brow(t,root,.000079),brow(t+slope*.43,root+span*.66,.00054),
@@ -262,9 +286,9 @@ def hair(skin):
             t=edge(a)-rand.uniform(.024,.146)
             length=rand.uniform(.11,.398)
             if j<6:
-                a=side*rand.uniform(.69,.94)
+                a=side*rand.uniform(.62,.88)
                 t=edge(a)-.11
-                length=rand.uniform(.288,.516)
+                length=rand.uniform(.321,.574)
             sway=rand.uniform(.011,.047)
             omega=rand.uniform(5.,10.)
             az=rand.uniform(-.064,.073)
@@ -273,8 +297,8 @@ def hair(skin):
                 for i in range(20):
                     u=i/19
                     x=a+side*(az*u+sway*sin(u*omega+.23*j)+k*.0022*(1.+sin(7*u)))
-                    path.append(at(x,t+length*u,.00032+.00057*sin(pi*u)))
-                    radii.append((.00018-.000163*u)*(1. if k==0 else .55))
+                    path.append(at(x,t+length*u,.00046+(.00184 if j<6 else .00079)*sin(pi*u)))
+                    radii.append((.000207-.000185*u)*(1. if k==0 else .55))
                 strand((25,rand.choice(('31211c','412719','231915'))),path,radii,4)
     for _ in range(57):
         a=rand.uniform(-1.12,1.12)

@@ -52,8 +52,8 @@ float3 wetHair(Surface i,float3 n,float3 view,float3 sky,float occlusion,bool ca
         float wt=(.19+.38*glint+.37*glint*glint)*(.29+.71*up)*(.32+.68*facing);
         float3 thread=toLinear(i.color)*(.16+.41*up)*melanin;
         float3 body=float3(.082,.051,.033)*lift;
-        float3 wet=float3(.257,.245,.213)*root*glint*glint;
-        float3 rim=sky*(.006+.047*edge)*(.32+.42*strands);
+        float3 wet=float3(.341,.323,.299)*root*glint*glint;
+        float3 rim=sky*(.010+.096*edge)*(.32+.54*strands);
         return (thread+rim+(body+wet)*wt*(.17+.81*melanin))*occlusion;
     }
     float3 color=cap?float3(.095,.067,.059):i.color;
@@ -61,6 +61,6 @@ float3 wetHair(Surface i,float3 n,float3 view,float3 sky,float occlusion,bool ca
     float shine=(.29*narrow+.083*veil)*glint*glint;
     shine+=pow(glint,38.)*(.044+.263*speck);
     float3 spec=float3(.93,.924,.907)*shine*(.15+.83*strand.r)*(.32+.68*up);
-    spec+=sky*(.009+.052*edge)*(.22+.78*speck);
-    return (diffuse+spec*(cap?.236:.814))*occlusion;
+    spec+=sky*(.013+.091*edge)*(.23+.76*speck);
+    return (diffuse+spec*(cap?.192:1.06))*occlusion;
 }
