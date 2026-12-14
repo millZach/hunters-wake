@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "motion.hpp"
 #include "telemetry.hpp"
 #include "undertow/session.hpp"
 #ifndef UNDERTOW_NO_WINDOW
@@ -104,7 +105,8 @@ class Mixer {
         const float g=level*p.gain;
         q.gainL=g*std::sqrt(1-.73f*p.pan);
         q.gainR=g*std::sqrt(1+.73f*p.pan);
-        q.delayL=std::max(0.f,29*p.pan);q.delayR=std::max(0.f,-29*p.pan);
+        q.delayL=std::max(0.f,29*p.pan)*speed;
+        q.delayR=std::max(0.f,-29*p.pan)*speed;
         const float cut=p.blocked?.114f:std::clamp(.89f-.58f*p.rear+.18f*p.height,.22f,.98f);
         q.filterL=cut*(1-.62f*std::max(0.f,p.pan));
         q.filterR=cut*(1+.62f*std::min(0.f,p.pan));
@@ -113,11 +115,38 @@ class Mixer {
         q.pinna=.28f*std::min(1.f,2.3f*std::abs(p.height))*(p.blocked?.22f:1.f);
         q.notch=std::lerp(5.87f,2.82f,std::clamp(.5f+1.5f*p.height,0.f,1.f))*speed;
     }
+    static int surface(Vec3 at,float water) {
+        if(at.y<water)return Water;
+        if(at.y>.03f && at.y<3.59f && at.x>-.2f && at.x<3.8f)return Grate;
+        return Boot;
+    }
+    void step(Place source,Role role,int floor,float weight,unsigned count,int seat,bool splash,bool own) {
+        // Permute each set of five contacts in a different order. Both
+        // real steps and a lure use the same surface and mechanical layers.
+        std::uint32_t seed=0xb5297a4du*(count/5+1)+0x68e31da4u*unsigned(seat);
+        seed=(seed^(seed>>16))*0x7feb352du;
+        const int variant=int(((count%5)*(1+(seed>>27)%4)+(seed>>11))%5);
+        seed=(seed^((count+1)*0x9e3779b9u))*0xa24baed5u;
+        seed^=seed>>15;
+        const float side=(count&1)?-1.f:1.f;
+        const float pitch=(role==Role::Alien?.781f:1.016f)+.001f*float(int((seed>>17)%132)-66)+.012f*side;
+        if(own)source.pan=side*(.126f+.0016f*float(seed%42));
+        const float level=weight*(.921f+.0028f*float((seed>>8)%54));
+        const int under=int((variant+1+(seed>>4)%4)%5);
+        play(floor+variant,source,(floor==Grate?.398f:.493f)*level,pitch);
+        if(floor==Water) {
+            if(splash)play(Splash+(seed%2),source,.176f*level,.851f+.038f*float(under));
+        } else if(role==Role::Cyborg) {
+            play(Servo+under,source,.119f*level,pitch*.89f);
+        } else {
+            play(Boot+under,source,.153f*level,pitch*.672f);
+        }
+    }
     void events(const View& v) {
         const auto& m=v.match;
         const auto& me=m.players[v.seat];
         if(!started || m.round!=last.round || m.tick<last.tick) {
-            walked={};foot[0]=foot[1]=0;
+            walked.fill(.38f);foot[0]=foot[1]=0;
             lastStrain=0;exertion=interval=0;pant=0;
             last=m;started=v.connected;
             return;
@@ -196,8 +225,10 @@ class Mixer {
                 play(Strain,source,.489f,.96f+.031f*float(m.tick%5));
             }
             if(m.phase!=last.phase && m.outcome==Outcome::Contact && i==m.winner) {
-                play(Boot+4,local,.53f,.507f);
-                play(Servo+2,local,.236f,.619f);
+                play(Boot+4,local,.679f,.615f);
+                play(Servo+2,local,.257f,.619f);
+                play(Grate+3,local,.148f,.452f);
+                tone(88.f,.391f,.126f,-83.f);
                 if(v.seat!=i)play(Exhale+2,local,.318f,1.26f);
             }
             if(p.focus>0 && !was.focus && i==v.seat)
@@ -214,9 +245,8 @@ class Mixer {
             const auto beat=lureBeat(p);
             if(m.phase==Phase::Hunt && beat>=0 && beat!=lureBeat(was)) {
                 const auto f=spatial(v,p.lureOrigin);
-                const auto sound=p.lureOrigin.y<m.water?Water:Boot;
-                play(sound+(beat*3+1)%5,f,.49f,p.role==Role::Cyborg?.986f:.78f);
-                if(sound==Water)play(Splash+(beat&1),f,.164f,.92f);
+                const int floor=surface(p.lureOrigin,m.water);
+                step(f,p.role,floor,.922f,unsigned(beat)+unsigned(m.round)*11u,i,true,false);
             }
             if(p.deployed&&!was.deployed) {
                 play(Grate+1,source,.43f,.66f);play(Servo+2,source,.26f,.52f);
@@ -237,25 +267,17 @@ class Mixer {
             if(was.escape && !p.escape)tone(445,.23f,.041f);
             if(was.pulse && !p.pulse && i==v.seat)play(Gill,local,.226f,1.31f);
             const float delta=std::hypot(p.feet.x-was.feet.x,p.feet.z-was.feet.z);
-            if(!p.active||delta>.92f) {walked[i]=0;continue;}
-            if(p.grounded)walked[i]+=delta;
-            const bool landed=p.grounded && !was.grounded && was.velocity.y<-.8f;
+            if(!p.active||delta>.92f || was.recalled!=p.recalled) {walked[i]=.38f;continue;}
             const float speed=std::hypot(p.velocity.x,p.velocity.z);
-            if(!p.grounded || (!landed && walked[i]<(p.crouched?.96f:1.48f)))continue;
-            walked[i]=0;
-            const unsigned count=foot[i]++;
-            const int variant=int((count*3+i*2+(count/5)*2)%5);
-            const float weight=landed?1.46f:p.crouched?.19f:std::clamp(speed/5.7f,.57f,1.1f);
-            const float pitch=(p.role==Role::Alien?.79f:1.02f)+.016f*(variant-2)+.006f*float(int(count%7)-3);
-            if(p.feet.y<m.water) {
-                play(Water+variant,source,.49f*weight,pitch);
-                if(p.splashing || landed)play(Splash+(variant%2),source,.21f*weight,.88f+.04f*variant);
-            } else {
-                const bool metal=p.feet.y>.03f && p.feet.y<3.59f && p.feet.x>-.2f && p.feet.x<3.8f;
-                play((metal?Grate:Boot)+variant,source,.49f*weight,pitch);
-                if(p.role==Role::Cyborg)play(Servo+variant,source,.147f*weight,pitch*.85f);
-                else play(Boot+(variant+2)%5,source,.14f*weight,pitch*.62f);
-            }
+            // Match the two plants in gait.cpp. Keep fractional travel when
+            // a snapshot covers several ticks so cadence cannot drift.
+            if(p.grounded)walked[i]+=2*delta/strideMetres(speed);
+            const bool landed=p.grounded && !was.grounded && was.velocity.y<-.8f;
+            if(!p.grounded || (!landed && walked[i]<1.f))continue;
+            walked[i]=landed?0.f:std::fmod(walked[i],1.f);
+            const float weight=landed?1.33f:p.crouched?.151f:std::clamp(speed/6.18f,.479f,1.04f);
+            const int floor=surface(p.feet,m.water);
+            step(source,p.role,floor,weight,foot[i]++,i,p.splashing||landed,i==v.seat);
         }
         last=m;
     }
@@ -274,7 +296,7 @@ public:
         const auto& me=v.match.players[v.seat];
         const auto& other=v.match.players[1-v.seat];
         const bool warning=other.focus>0;
-        const float target=audible&&v.connected?1.47f*v.volume:0;
+        const float target=audible&&v.connected?1.88f*v.volume:0;
         const float covered=sheltered(me.feet)?1.f:0.f;
         const float depth=std::clamp((v.match.water-me.feet.y+.05f)*1.25f,0.f,1.f);
         const float apron=std::clamp((std::abs(me.feet.x-3.f)-8.f)*.107f,0.f,1.f);
@@ -313,7 +335,7 @@ public:
                 q.lpL+=q.filterL*(l-q.lpL);q.lpR+=q.filterR*(r-q.lpR);
                 stereo[0]+=q.lpL*q.gainL;stereo[1]+=q.lpR*q.gainR;
                 q.age+=q.speed;
-                if(q.age>data.size()+43)q.clip=-1;
+                if(q.age>data.size()+std::max(q.delayL,q.delayR)+q.notch+16.f)q.clip=-1;
             }
             for(auto& n:notes) {
                 if(n.t>=n.length)continue;
@@ -325,22 +347,31 @@ public:
             gust+=tau*.059f/rate;if(gust>tau)gust-=tau;
             wash+=tau*.151f/rate;if(wash>tau)wash-=tau;
             const float shower=.262f+.032f*std::sin(gust)+.019f*std::sin(wash);
+            float field[2]{},direct[2]{};
             for(int c=0;c<2;c++){
                 float wet=rain[sampleIndex+c];
                 rainLow[c]+=.12f*(wet-rainLow[c]);
                 const float wave=shore[shoreIndex+c];
                 surfLow[c]+=.083f*(wave-surfLow[c]);
                 const float coast=std::lerp(surfLow[c],wave,.29f+.34f*depth);
-                const float ambience=std::lerp(wet,rainLow[c]*.64f,roof)*shower*(1+(c?.081f:-.081f)*wind)
+                field[c]=std::lerp(wet,rainLow[c]*.64f,roof)*shower*(1+(c?.081f:-.081f)*wind)
                     +coast*surf*(1-.51f*roof)*(1+(c?.14f:-.14f)*wind);
                 // Cross-feed the delayed reflections. Exterior tails decay faster.
                 auto at=[&](int n)->float {return delay[(head+delay.size()-n)%delay.size()][1-c];};
                 const float echo=.6f*at(1919+241*c)+.45f*at(4561-151*c);
                 delay[head][c]=stereo[c]+echo*(.12f+.25f*roof);
-                const float signal=(stereo[c]+echo*(.065f+.26f*roof)+ambience+tension+
-                                   rainLow[c]*pulseMix*.463f)*gain;
-                output[frame+c]=signal/(1+.36f*std::abs(signal));
+                direct[c]=stereo[c]+echo*(.065f+.26f*roof)+tension+rainLow[c]*pulseMix*.463f;
             }
+            // Widen only the recorded sound field. Keep the mono sum and
+            // timing of voices intact, especially when the listener turns.
+            const float mid=.467f*(field[0]+field[1]),side=.714f*(field[0]-field[1]);
+            const float left=(direct[0]+mid+side)*gain,right=(direct[1]+mid-side)*gain;
+            // A linked soft knee preserves the bearing of a loud transient.
+            const float peak=std::max(std::abs(left),std::abs(right));
+            const float above=std::max(0.f,peak-.456f);
+            const float scale=above>0.f?(.456f+above/(1.f+2.49f*above))/peak:1.f;
+            output[frame]=left*scale;
+            output[frame+1]=right*scale;
             head=(head+1)%delay.size();
             sampleIndex+=2;
             if(sampleIndex>=rain.size())sampleIndex=0;

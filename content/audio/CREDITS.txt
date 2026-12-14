@@ -13,11 +13,19 @@ https://freesound.org/people/Eelke/sounds/462598/
 
 These fifteen variations are distributed under Creative Commons Attribution
 3.0 Unported. They were decoded, trimmed, resampled to 48 kHz mono, normalized
-and faded at the edges for this game. Playback varies pitch and perspective.
+and faded at the edges for this game. The concrete and water steps also blend
+separately pitched heel, toe, scuff and splash recordings, with band-pass
+filtering and soft peak compression. Playback varies pitch and perspective.
 https://creativecommons.org/licenses/by/3.0/
 
 CC0 1.0 recordings
 https://creativecommons.org/publicdomain/zero/1.0/
+
+boots0–4.wav, water0–4.wav
+Gravel Footsteps by Ali_6868
+https://freesound.org/people/Ali_6868/packs/21608/
+The gravel recordings supplied with Footsteps on different surfaces were
+filtered and layered as scuffs. Water steps use the splash layers below.
 
 rain.wav
 AMB Rain Loop 2 by Kresiek the Furry
