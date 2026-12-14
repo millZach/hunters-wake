@@ -254,6 +254,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             if(pass!=Reflected || frustum.sees(feet+vec3(0,1,0),vec3(1.01f,1.14f,1.01f)))
                 draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,v.observer?-2.f:-1.f,v.localStride);
         }
+        if(pass!=Sun)pipeline(Scenery);
         for(std::size_t i=0;i<v.match.pickupOwner.size();i++){
             if(v.match.pickupOwner[i]>=0) continue;
             auto p=xyz(pickups[i]);

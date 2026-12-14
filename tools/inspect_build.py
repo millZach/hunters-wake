@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -13,7 +12,7 @@ import tarfile
 import urllib.request
 
 from agent_build import headers
-from undertow import ROOT, QUICK
+from undertow import ROOT, QUICK, shader_entries
 
 GRAPHICS = [
     ("g-truc/glm", "1.0.3", "glm/",
@@ -66,11 +65,7 @@ def run(*args):
 
 
 def shaders(dxc):
-    manifest = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    entries = re.findall(r"^compile_shader\((\w+) (\w+) (\w+)\)$", manifest, re.M)
-    if not entries:
-        raise RuntimeError("Missing shader entry points")
-    for source, entry, profile in entries:
+    for source, entry, profile in shader_entries():
         run(dxc, "-spirv", "-fspv-target-env=vulkan1.3", "-fvk-use-dx-layout",
             "-T", profile + "_6_0", "-E", entry, "-O3", "-Ges", "-WX",
             "-Fo", QUICK / "data" / (entry + ".spv"), ROOT / "shaders" / (source + ".hlsl"))

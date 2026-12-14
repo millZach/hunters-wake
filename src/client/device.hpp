@@ -55,7 +55,7 @@ struct FrameSlot {
 struct PresentImage : Image {
     VkSemaphore ready{};
 };
-enum Pipeline { Terrain, Reflected, Sun, Sky, Water, Rain, Temporal, Resolve, Hud, PipelineCount };
+enum Pipeline { Terrain, Reflected, Scenery, Sun, Sky, Water, Rain, Temporal, Resolve, Hud, PipelineCount };
 
 struct Renderer::Impl {
     static constexpr VkFormat hdrFormat=VK_FORMAT_R16G16B16A16_SFLOAT;

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,14 @@ SUFFIX = ".exe" if os.name == "nt" else ""
 PROTOCOL = "undertow/1"
 INSPECTOR = BIN / "HuntersWake.exe" if os.name == "nt" else QUICK / "undertow_inspect"
 INSPECT_AGENT = INSPECTOR.parent / ("undertow_agent" + SUFFIX)
+
+
+def shader_entries():
+    manifest = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    entries = re.findall(r"^compile_shader\((\w+) (\w+) (\w+)\)$", manifest, re.M)
+    if not entries:
+        raise RuntimeError("Missing shader entry points")
+    return entries
 
 
 def agent_path():

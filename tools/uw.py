@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from undertow import BIN, ROOT, PROTOCOL, INSPECT_AGENT, INSPECTOR, Session, agent_path
+from undertow import BIN, ROOT, PROTOCOL, INSPECT_AGENT, INSPECTOR, Session, agent_path, shader_entries
 
 LEVEL = BIN / "data/station.utw"
 GAME = BIN / "HuntersWake.exe"
@@ -33,6 +33,12 @@ def emit(**fields):
     print(json.dumps(fields, ensure_ascii=True, separators=(",", ":")), flush=True)
 
 
+def missing_render_data(folder):
+    files = ["station.utw", "station.utm", "station.usf"]
+    files.extend(entry + ".spv" for _, entry, _ in shader_entries())
+    return [name for name in files if not (folder / name).is_file()]
+
+
 def doctor(args):
     try:
         engine = agent_path()
@@ -44,8 +50,8 @@ def doctor(args):
     except (OSError, RuntimeError, ValueError) as e:
         agent = {"ready": False, "error": str(e)}
     windows = os.name == "nt"
-    client = windows and all(p.is_file() for p in (GAME, SERVER, LEVEL, LEVEL.with_suffix(".utm"),
-                                                    BIN / "data/scenePS.spv"))
+    missing = missing_render_data(INSPECTOR.parent / "data")
+    client = windows and GAME.is_file() and SERVER.is_file() and not missing
     compiler = shutil.which("cl.exe" if windows else os.environ.get("CXX", "c++"))
     if windows and not compiler:
         vs = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / \
@@ -70,7 +76,8 @@ def doctor(args):
                            same_content_as_agent=meta["fingerprint"] == agent.get("content_id"))
         except (OSError, KeyError, ValueError):
             desktop = {"error": "Invalid cooked level manifest"}
-    inspector = {"files": inspector_ready(), "path": str(INSPECTOR), "offscreen": True}
+    inspector = {"files": INSPECTOR.is_file() and INSPECT_AGENT.is_file() and not missing,
+                 "path": str(INSPECTOR), "offscreen": True, "missing_render_data": missing}
     if inspector["files"]:
         meta_path = INSPECTOR.parent / "data/station.json"
         try:
@@ -156,14 +163,13 @@ def sim(args):
 
 
 def require_game():
-    if os.name != "nt" or not GAME.is_file() or not LEVEL.is_file():
+    if os.name != "nt" or not GAME.is_file() or missing_render_data(BIN / "data"):
         raise FileNotFoundError("Build the desktop client on Windows with uw.cmd build.")
 
 
 def inspector_ready():
     data = INSPECTOR.parent / "data"
-    return all(item.is_file() for item in (INSPECTOR, INSPECT_AGENT, data / "station.utw",
-                                          data / "station.utm", data / "station.usf", data / "scenePS.spv"))
+    return INSPECTOR.is_file() and INSPECT_AGENT.is_file() and not missing_render_data(data)
 
 
 def inspector(desktop=False):
