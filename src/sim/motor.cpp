@@ -163,7 +163,46 @@ bool climb(const World& w,const Match& m,int seat,Hunter& p) {
     if(p.grounded){p.velocity={};p.vaultFrom=p.vaultTo={};}
     return true;
 }
+
+void moveBody(const World& w,const Match& m,int seat,Hunter& p) {
+    using namespace sim;
+    // Share the remaining space equally on the contact normal. Keep all of
+    // the motion around the other body, even while tags are disabled. Use
+    // the same constraint on a local prediction and a server tick.
+    const auto& rival=m.players[1-seat];
+    const float rx=rival.feet.x-p.feet.x,rz=rival.feet.z-p.feet.z;
+    constexpr float separation=.80f;
+    if (rival.active && rx*rx+rz*rz<1.21f &&
+        rival.feet.y < p.feet.y+height(p) && p.feet.y < rival.feet.y+height(rival)) {
+        const float distance=std::hypot(rx,rz);
+        const float nx=distance>eps?rx/distance:(seat?1.f:-1.f);
+        const float nz=distance>eps?rz/distance:0.f;
+        const float closing=nx*p.velocity.x+nz*p.velocity.z;
+        const float allowed=std::max(-2.4f,(distance-separation)*(.5f/dt));
+        if (closing>allowed) {
+            p.velocity.x-=(closing-allowed)*nx;
+            p.velocity.z-=(closing-allowed)*nz;
+        }
+    }
+    auto base = bounds(w);
+    if (m.phase == Phase::Prepare) {
+        if (north(w,seat)) base.hi.z = w.divideZ;
+        else base.lo.z = w.divideZ;
+    }
+    slide(w,m,p,true,p.velocity.x*dt,base.lo.x,base.hi.x);
+    slide(w,m,p,false,p.velocity.z*dt,base.lo.z,base.hi.z);
+    vertical(w,m,p,base.hi.y);
+}
 } // namespace
+
+void forecastRival(const World& w,const Match& m,int seat,Hunter& p,float retention) {
+    if(seat<0||seat>1||!p.active||m.phase!=Phase::Hunt)return;
+    if(p.vault&&climb(w,m,seat,p))return;
+    retention=std::max(0.f,sim::axis(retention));
+    p.velocity.x*=retention;
+    p.velocity.z*=retention;
+    moveBody(w,m,seat,p);
+}
 
 float supportOffset(const World& w,const Match& m,Vec3 point) {
     using namespace sim;
@@ -246,32 +285,7 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
         p.velocity.y = 6.45f;
         p.grounded = false;
     }
-    // Share the remaining space equally on the contact normal. Keep all of
-    // the motion around the other body, even while tags are disabled. Use
-    // the same constraint on a local prediction and a server tick.
-    const auto& rival=m.players[1-seat];
-    const float rx=rival.feet.x-p.feet.x,rz=rival.feet.z-p.feet.z;
-    constexpr float separation=.80f;
-    if (rival.active && rx*rx+rz*rz<1.21f &&
-        rival.feet.y < p.feet.y+height(p) && p.feet.y < rival.feet.y+height(rival)) {
-        const float distance=std::hypot(rx,rz);
-        const float nx=distance>eps?rx/distance:(seat?1.f:-1.f);
-        const float nz=distance>eps?rz/distance:0.f;
-        const float closing=nx*p.velocity.x+nz*p.velocity.z;
-        const float allowed=std::max(-2.4f,(distance-separation)*(.5f/dt));
-        if (closing>allowed) {
-            p.velocity.x-=(closing-allowed)*nx;
-            p.velocity.z-=(closing-allowed)*nz;
-        }
-    }
-    auto base = bounds(w);
-    if (m.phase == Phase::Prepare) {
-        if (north(w,seat)) base.hi.z = w.divideZ;
-        else base.lo.z = w.divideZ;
-    }
-    slide(w,m,p,true,p.velocity.x*dt,base.lo.x,base.hi.x);
-    slide(w,m,p,false,p.velocity.z*dt,base.lo.z,base.hi.z);
-    vertical(w,m,p,base.hi.y);
+    moveBody(w,m,seat,p);
     p.splashing = p.grounded && running && p.feet.y < m.water &&
                   std::hypot(p.velocity.x,p.velocity.z) > 1.f;
 }

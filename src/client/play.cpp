@@ -34,20 +34,17 @@ void Play::advance(const Input& input) {
     }
     ++lookahead;
     auto& rival=projected.players[1-seat];
+    // Both motors must see the same pair of poses at the start of the
+    // step, including on the tick that a hunter runs off a ledge.
+    projected.players[seat]=predicted;
     predict(world,projected,seat,predicted,input);
     if(projected.phase!=Phase::Hunt||!rival.active)return;
     const auto delta=xyz(rival.feet)-xyz(predicted.feet);
     if(glm::dot(delta,delta)>27.f){predicted.reachAge=0;return;}
-    // Decay extrapolation near the end of the forecast. Retain blocking
-    // walls, including when the target is on the other side of a stair.
-    const auto offset=xyz(rival.velocity)*(dt*(1.f-glm::smoothstep(7.f,13.f,float(lookahead))));
-    const auto feet=xyz(rival.feet);
-    const glm::vec3 mid(0,rival.crouched?.59f:.9f,0);
-    if(lineOfSight(world,projected,pose(feet+mid),pose(feet+mid+offset))) {
-        auto next=pose(feet+offset);
-        if(rival.grounded)next.y+=supportOffset(world,projected,next);
-        rival.feet=next;
-    }
+    // Coast only on observed momentum. A landing, wall or the other
+    // capsule can remove a component before the forecast fades out.
+    const float fade=1.f-glm::smoothstep(7.f,13.f,float(lookahead));
+    forecastRival(world,projected,1-seat,rival,fade);
     if(rival.pulse)--rival.pulse;
     if(rival.escape)--rival.escape;
     if(predicted.role==Role::Alien && advanceReach(world,projected,predicted,rival) && rival.deployed)

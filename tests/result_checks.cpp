@@ -21,6 +21,74 @@ bool Peer::failed() const { return false; }
 
 namespace {
 using namespace undertow;
+// A runner leaves a 1.66 m container just as the other hunter arrives
+// underneath. Both clients saw a large correction on this frame. Rebuild
+// the same ten queued controls, then deliver the two-tick acknowledgment.
+void checkCrossing(const World& w,int seat) {
+    auto m=newMatch(w);
+    m.tick=31958;m.round=8;m.phase=Phase::Hunt;
+    m.huntElapsed=1408;m.remaining=5792;m.water=.75f;
+    auto& a=m.players[0];auto& k=m.players[1];
+    a.active=k.active=a.grounded=k.grounded=true;
+    a.role=Role::Alien;k.role=Role::Cyborg;
+    a.feet={11.706868f,0,-15.479263f};a.velocity={-.363107f,0,-3.514214f};
+    k.feet={11.214032f,1.658f,-16.133905f};k.velocity={6.398381f,0,-.2265845f};
+    a.pulse=201;k.escape=70;k.burst=216;
+    struct Control {float f,s,yaw;};
+    constexpr Control alien[]{
+        {.898867f,-.438222f,.350661f},{.916961f,-.398977f,.227328f},
+        {.920885f,-.389833f,.103995f},{.954528f,-.298121f,-.019339f},
+        {.977143f,-.212585f,-.142672f}};
+    constexpr Control cyborg[]{
+        {1,0,1.572254f},{1,0,1.585659f},{1,0,1.606231f},
+        {.396460f,.918052f,1.729564f},{.186378f,.982478f,1.852897f},
+        {.201058f,.979579f,1.976231f}};
+    constexpr int ai[]{0,0,1,1,1,2,3,3,4,4},ki[]{0,1,2,2,2,3,3,4,5,5};
+    Telemetry metrics;
+    Play game(w,{},&metrics);View v{};
+    packet.emplace(m,seat);game.update(0,{},v);
+    Match ack{};
+    for(unsigned i=0;i<10;++i) {
+        const auto x=alien[ai[i]],y=cyborg[ki[i]];
+        std::array<Input,2> inputs{{{i+1,x.f,x.s,x.yaw},{i+1,y.f,y.s,y.yaw,0,Sprint}}};
+        game.turn((inputs[seat].yaw-v.yaw)/.00204f,0);
+        game.update(dt,inputs[seat],v);
+        step(w,m,inputs);
+        if(i==1)ack=m;
+    }
+    if(ack.players[1].grounded || ack.players[seat].ack!=2 || ack.players[0].velocity.x<1.f)
+        throw std::runtime_error("Crossing must make contact at the drop");
+    packet.emplace(ack,seat);game.update(0,{},v);
+    const auto residual=glm::distance(xyz(m.players[seat].feet),xyz(game.localMotion().feet));
+    std::cout<<"Crossing seat "<<seat<<", correction "<<metrics.peakCorrection
+             <<", residual "<<residual<<'\n';
+    if(metrics.snapshots!=2||metrics.largestQueue!=8||!std::isfinite(residual)||
+       metrics.peakCorrection>.03f||residual>.08f)
+        throw std::runtime_error("Late contact drove the predicted hunter off course");
+}
+// Long gaps must not turn the entire pending queue into extra travel.
+// Exercise the open stretch from an earlier prep recording, separately
+// from precise packet timing, which the original recording did not store.
+void checkPredictionLimit(const World& w) {
+    Telemetry metrics;
+    Play game(w,{},&metrics);View v{};
+    auto m=newMatch(w);
+    m.tick=69854;m.phase=Phase::Prepare;m.remaining=prepTicks;
+    auto& p=m.players[1];
+    p.active=m.players[0].active=p.grounded=true;
+    p.feet={-.288721f,0,-14.284737f};
+    p.velocity={3.955549f,0,-.824286f};p.yaw=2.846802f;
+    const Input strafe{0,.089224f,-.996012f,p.yaw};
+    packet.emplace(m,1);
+    for(int i=0;i<96;++i)game.update(dt,strafe,v);
+    float distance=glm::distance(xyz(p.feet),xyz(game.localMotion().feet));
+    if(distance<.7f||distance>.82f||metrics.boundedSteps!=84)
+        throw std::runtime_error("Prediction drifted beyond the 12-tick horizon");
+    m.tick+=2;p.ack=96;
+    packet.emplace(m,1);game.update(0,{},v);
+    if(metrics.largestQueue||metrics.hardCorrections||metrics.peakCorrection>.82f)
+        throw std::runtime_error("Bounded recovery failed to clear stale controls");
+}
 void checkContactView(const World& w,int seat,int rate) {
     Play game(w,{});
     auto m=newMatch(w);
@@ -104,6 +172,8 @@ void checkFinish(const World& world,int seat,int rate) {
 
 int main(int argc,char** argv) try {
     const auto w=undertow::readWorld(argc>1?argv[1]:"out/bin/data/station.utw");
+    checkPredictionLimit(w);
+    for(int seat:{0,1})checkCrossing(w,seat);
     for(int seat:{0,1})for(int hz:{30,60,90,120,144,240}) {
         checkFinish(w,seat,hz);
         checkContactView(w,seat,hz);

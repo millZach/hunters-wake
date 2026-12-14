@@ -77,6 +77,9 @@ const char* outcomeName(Outcome);
 Match newMatch(const World&);
 void step(const World&, Match&, const std::array<Input, 2>&);
 void predict(const World&, const Match&, int seat, Hunter& player, const Input&);
+// Advance only an observed rival's occupancy, without guessing their inputs.
+// The caller supplies the same pre-step poses used by the local motor.
+void forecastRival(const World&,const Match&,int seat,Hunter&,float retention);
 // The collision capsule must clear the ledge before crossing. Pose and sight
 // use the same continuous body path as the hunter tucks their feet under them.
 Vec3 bodyOrigin(const Hunter&);
