@@ -8,8 +8,11 @@ inline float bodyYaw(const Hunter& p) {
     return p.vault ? std::atan2(p.vaultTo.x-p.vaultFrom.x,p.vaultFrom.z-p.vaultTo.z) : p.yaw;
 }
 inline float bodyShift(const Hunter& p,float low) {
-    const float tuck=p.vault?std::sin(float(p.vault)*3.14159265f/vaultTicks):0.f;
-    return .158f+.16f*low-.115f*tuck;
+    const float t=p.vault?1.f-float(p.vault)/vaultTicks:0.f;
+    // During a vault the first-person arms and the world rig must agree
+    // on the position of the fixed edge under the hands.
+    const float planted=glm::smoothstep(.0f,.288f,t)*(1-glm::smoothstep(.60f,.952f,t));
+    return (.158f+.16f*low)*(1.f-planted);
 }
 inline float strideMetres(float speed) {
     return glm::mix(1.38f,2.91f,glm::smoothstep(1.25f,6.65f,speed));

@@ -170,6 +170,80 @@ void checkSideStep(const World& w,const Scene& scene,Role role) {
     if(separation<.134f||slide>.01f) throw std::runtime_error("Side step crossed or slid");
 }
 
+// Exercise the two corner catches in first-hunt and a lower wet-store.
+// Measure actual fingers in both palettes, including their approach and exit.
+void checkVault(const Scene& scene,const World& w,Role role) {
+    const bool alien=role==Role::Alien;
+    const auto draw=scene.draws[alien?AlienBody:CyborgBody];
+    std::array<std::vector<vec3>,2> hands;
+    for(auto i=draw.first;i<draw.first+draw.count;i+=7) {
+        const auto& v=scene.vertices[scene.indices[i]];
+        for(int k=0;k<32;k+=8)if(((v.weights>>k)&255)>248) {
+            auto joint=(v.joints>>k)&255;
+            if(joint==8||joint==12)hands[(joint-8)/4].push_back(xyz(v.position));
+        }
+    }
+    float penetration=0,gap=0,drift=0;
+    struct Attempt { Vec3 from;float yaw; };
+    const Attempt reel{{11.546512f,0,-16.858658f},4.73672f};
+    const Attempt crate{{11.005f,0,9.334954f},1.63529f};
+    const Attempt low{{-10.885f,0,5.7f},.990796f};
+    for(auto start:{reel,crate,low})for(bool remote:{false,true}) {
+        View v{};
+        v.seat=remote?1:0;
+        v.observer=remote;
+        v.match.phase=Phase::Hunt;
+        v.match.players[1].role=alien?Role::Cyborg:Role::Alien;
+        auto& p=v.match.players[0];
+        p.role=role;p.active=p.grounded=true;
+        p.feet=start.from;p.yaw=start.yaw;
+        if(!vaultTarget(w,v.match,0,p,p.vaultTo))throw std::runtime_error("Vault route blocked");
+        p.vaultFrom=p.feet;p.grounded=false;
+        const auto found=std::find_if(w.solids.begin(),w.solids.end(),[&](const auto& box) {
+            auto to=p.vaultTo;
+            return std::abs(box.hi.y-to.y)<.001f && box.lo.x<to.x && box.hi.x>to.x &&
+                   box.lo.z<to.z && box.hi.z>to.z;
+        });
+        if(found==w.solids.end())throw std::runtime_error("Missing grip surface");
+        const auto& box=*found;
+        const float c=std::cos(p.yaw),s=std::sin(p.yaw);
+        std::array<vec3,2> hold{};
+        for(int j=1;j<vaultTicks;++j) {
+            p.vault=std::uint8_t(vaultTicks-j);
+            v.seconds=46.f+j*dt;
+            Matrices pose{};
+            animate(pose,scene.bind,v,w);
+            const auto root=xyz(bodyOrigin(p));
+            for(int h=0;h<2;++h) {
+                const auto& m=pose[(remote?0:jointCount)+8+4*h];
+                auto world=[&](vec3 point) {
+                    auto q=vec3(m*glm::vec4(point,1));
+                    if(!remote)q.z+=bodyShift(p,0);
+                    return root+vec3(c*q.x-s*q.z,q.y,s*q.x+c*q.z);
+                };
+                float nearest=10;
+                for(auto point:hands[h]) {
+                    auto pos=world(point);
+                    float x=std::max(box.lo.x-pos.x,pos.x-box.hi.x);
+                    float z=std::max(box.lo.z-pos.z,pos.z-box.hi.z);
+                    float y=pos.y-box.hi.y;
+                    if(!std::isfinite(x+y+z))throw std::runtime_error("Invalid hand");
+                    penetration=std::max(penetration,-std::max({x,y,z}));
+                    nearest=std::min(nearest,glm::length(vec3(std::max(x,0.f),y,std::max(z,0.f))));
+                }
+                if(j>=13&&j<=17) {
+                    gap=std::max(gap,nearest);
+                    auto wrist=world(xyz(scene.bind[int(role)][8+4*h]));
+                    if(j==13)hold[h]=wrist;
+                    drift=std::max(drift,glm::distance(wrist,hold[h]));
+                }
+            }
+        }
+    }
+    std::cout<<"Vault hands, penetration "<<penetration<<", gap "<<gap<<", drift "<<drift<<'\n';
+    if(penetration>.01f||gap>.012f||drift>.012f)throw std::runtime_error("Missed vault edge");
+}
+
 void checkSensor(const Scene& scene,const World& w) {
     View v{};
     v.seat=1;
@@ -345,6 +419,7 @@ int main(int argc,char** argv) try {
     for(auto role:{Role::Cyborg,Role::Alien}) {
         Stats s;
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
+        checkVault(scene,w,role);
         checkRecall(w,scene,role);
         checkSideStep(w,scene,role);
         std::cout<<(role==Role::Cyborg?"Kestrel":"Mantle")<<", "<<s.samples
