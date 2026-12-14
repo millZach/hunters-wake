@@ -39,7 +39,7 @@ def bolt(p,s,r=.012,mat=STEEL):
     tube(mat,p+normal*.004,p+normal*(.004+r*.47),r,6,smooth=False)
 
 
-def registration(mat,center,s,scale,number):
+def registration(mat,center,s,scale,number,across=False):
     # Stencilled physical bay numbers. The gaps between strokes are the bridges
     # that hold a real sheet stencil together.
     segments=('abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg')
@@ -49,7 +49,10 @@ def registration(mat,center,s,scale,number):
         for i,(u,v,w,h) in enumerate(((0,.45,.41,.10),(.26,.225,.10,.33),(.26,-.225,.10,.33),
                                       (0,-.45,.41,.10),(-.26,-.225,.10,.33),(-.26,.225,.10,.33),(0,0,.41,.10))):
             if 'abcdefg'[i] in segments[int(digit)]:
-                box(mat,(x+s*u*scale,y+v*scale,z),(w*scale,h*scale,.0024))
+                if across:
+                    box(mat,(cx,y+v*scale,z-(x-cx)-s*u*scale),(.0024,h*scale,w*scale))
+                else:
+                    box(mat,(x+s*u*scale,y+v*scale,z),(w*scale,h*scale,.0024))
 
 
 def tide_beacon(center):
@@ -58,7 +61,7 @@ def tide_beacon(center):
     origin=V(center)
     up=V((0,1,0))
     lens=(46,'d9e7d7')
-    brass=(6,'a78354')
+    brass=(49,'aa8854')
     for h,r,mat in ((.006,.637,GASKET),(.011,.614,MOUNT),(.014,.562,brass),
                     (.017,.467,FLOOR),(.021,.351,TRIM),(.024,.236,GASKET),(.026,.182,lens)):
         tube(mat,origin+up*(h-.004),origin+up*h,r,72,smooth=False)
@@ -84,7 +87,11 @@ def tide_beacon(center):
         z=-2
         for end in (-1,1):
             p=V((x,6.384,z+end*1.756))
-            tube(DARK,p+V((s*.724,0,0)),p,.039,10)
+            root=p+V((s*(.82 if s<0 else .69),0,0))
+            casing((54,'697573'),root-V((s*.041,.119,0)),(.193,.451,.136),.038,3)
+            tube(DARK,root,p,.039,10)
+            tube(MOUNT,root,root-V((s*.089,0,0)),.108,16)
+            beam(TRIM,root-up*.29,p+V((s*.36,-.032,0)),.041,.036)
             tube(GASKET,p-up*.245,p-up*.129,.163,24)
             tube(lens,p-up*.129,p+up*.181,.119,32)
             tube(MOUNT,p+up*.181,p+up*.235,.157,24,.138)

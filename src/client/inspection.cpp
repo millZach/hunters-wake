@@ -157,6 +157,14 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         m.water=.75f;m.phase=Phase::Hunt;m.remaining=beaconTicks-60;v.hunt=1;
     } else if(name==L"guide"||name==L"guide-alien"){
         v.help=true;v.seat=name==L"guide"?0:1;v.eye={-4.2f,1.65f,19.65f};
+    } else if(name==L"pumps") {
+        v.eye={1.216f,5.156f,-1.06f};v.yaw=-1.198f;v.pitch=-.071f;v.fov=67.f;
+    } else if(name==L"operations") {
+        v.eye={2.268f,5.184f,-3.31f};v.yaw=1.994f;v.pitch=-.082f;v.fov=66.f;
+    } else if(name==L"receiver") {
+        v.eye={1.257f,4.665f,-.808f};v.yaw=.407f;v.pitch=-.692f;v.fov=54.f;
+    } else if(name==L"quayside") {
+        v.eye={-8.81f,1.731f,13.59f};v.yaw=.556f;v.pitch=.088f;v.fov=55.f;
     } else if(name==L"bridge") {
         v.eye={1.88f,5.20f,1.68f};v.yaw=-1.95f;v.pitch=-.145f;
     } else if(name==L"alien" || name==L"cyborg") {
@@ -254,7 +262,8 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
     } else if(name==L"overlook") {
         v.eye={-27,18,31};v.yaw=.708f;v.pitch=-.358f;
     } else throw std::runtime_error("Unknown view. Run HuntersWake --help for the list.");
-    if(name==L"high"||name==L"quay"||name==L"tunnel"||name==L"bridge") {
+    if(name==L"pumps"||name==L"operations"||name==L"receiver"||name==L"quayside"||
+       name==L"high"||name==L"quay"||name==L"tunnel"||name==L"bridge") {
         m.water=.75f;m.phase=Phase::Hunt;m.remaining=80*tickRate;v.hunt=1;
     }
     return v;

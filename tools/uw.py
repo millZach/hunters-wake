@@ -19,7 +19,7 @@ from undertow import BIN, ROOT, PROTOCOL, INSPECT_AGENT, INSPECTOR, Session, age
 LEVEL = BIN / "data/station.utw"
 GAME = BIN / "HuntersWake.exe"
 SERVER = BIN / "undertow_server.exe"
-VIEWS = ("low", "high", "quay", "pier", "strand", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel", "mantle", "encounter", "overlook",
+VIEWS = ("low", "high", "quay", "pier", "strand", "pumps", "operations", "receiver", "quayside", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel", "mantle", "encounter", "overlook",
          "portrait", "carapace", "claws", "pack", "cell", "run", "run-alien",
          "crouch", "crouch-alien", "focus", "shelter", "stairs", "bay",
          "front", "front-alien", "jacket", "boots", "face", "blink", "chest-alien", "stride-alien",

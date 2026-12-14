@@ -1,6 +1,7 @@
 """Tide Station, with identical north and south access to the main deck."""
 from geometry import *
-from yard import glazing, hatch, service_islands
+from yard import glazing, service_islands
+from relay import hatch, scuppers
 from harbor import intake, service_pier
 from maintenance import lamp, pier_hardware, pipe_end, ceiling_lines
 from intertidal import waterline
@@ -52,16 +53,23 @@ def room(x1,x2,z1,z2,roof,name):
     # hatch hardware. Recess the wall behind those finishes so a shoulder
     # following the playable boundary has room to clear the frame.
     collider(name,(x1,3.60,z1),(x2,roof,z2))
-    box(EARTH,((x1+x2)/2,3.834,(z1+z2)/2),(x2-x1,.468,z2-z1))
+    set_group("HOUSES")
+    # Cast the plinth with two door openings. Only the wall between them
+    # carries through at full depth. Both thresholds meet the flat deck.
+    pad=.351
+    slab(EARTH,(x1+pad,3.60,z1),(x2-pad,4.068,z2))
+    for a,b in ((x1,x1+pad),(x2-pad,x2)):
+        slab(EARTH,(a,3.60,z1),(b,4.068,-2.922))
+        slab(EARTH,(a,3.60,-1.078),(b,4.068,z2))
     box(METAL,((x1+x2)/2,roof+.08,(z1+z2)/2),(x2-x1+.08,.19,z2-z1+.08))
     for x in (x1+.119,x2-.119):
         for z in (z1+.136,z2-.136):
-            box(PAINT,(x,(3.60+roof)/2,z),(.235,roof-3.60,.27))
+            box((54,'757d76'),(x,(3.60+roof)/2,z),(.235,roof-3.60,.27))
             for h in (4.11,5.48,6.36):
                 box(METAL,(x,h,z),(.239,.046,.278))
     x1+=.35;x2-=.35;z1+=.394;z2-=.394
-    slab(PAINT,(x1,3.60,z1),(x2,roof,z2))
-    box(EARTH,((x1+x2)/2,3.88,(z1+z2)/2),(x2-x1+.16,.56,z2-z1+.16))
+    slab((54,'747e7a'),(x1,3.60,z1),(x2,roof,z2))
+    box(EARTH,((x1+x2)/2,3.88,(z1+z2)/2),(x2-x1-.01,.56,z2-z1+.16))
     box(METAL,((x1+x2)/2,roof+.08,(z1+z2)/2),(x2-x1+.5,.19,z2-z1+.5))
     box(STEEL,((x1+x2)/2,roof-.08,(z1+z2)/2),(x2-x1+.18,.23,z2-z1+.18))
     for z,s in ((z2,1),(z1,-1)):
@@ -100,10 +108,9 @@ def room(x1,x2,z1,z2,roof,name):
                 box(STEEL,(i,h+.029,z+s*.089),(.188,.052,.164))
         lamp(x2-.45,6.36,z+s*.28,s)
     for x,s in ((x1,-1),(x2,1)):
-        box(DARK,(x+s*.041,4.93,-2),( .21,2.65,1.8))
-        box((3,'536669'),(x+s*.17,4.91,-2),(.085,2.51,1.62))
-        hatch(x,-2,s)
-        box(AMBER,(x+s*.21,6.50,-2),(.11,.08,1.2))
+        pumps=name=="pumps"
+        hatch(x,-2,s,pumps,pumps==(s==1),roof)
+    set_group("STATION")
 
 
 def stairs(s):
@@ -186,6 +193,7 @@ def deck():
         collider('end'+str(x),(x-.04,3.6,-6),(x+.04,4.64,2))
     room(-10.4,-1.14,-4.63,.42,7.15,"pumps")
     room(4.60,14.43,-4.47,-.03,6.79,"operations")
+    scuppers()
     dish((-5.51,7.25,-1.8))
     beacon(12.1,6.97,-2.4)
     for x in (-8.7,-8.06,-7.42,6.27,6.83):

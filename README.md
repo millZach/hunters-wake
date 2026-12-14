@@ -101,6 +101,7 @@ python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1451 
 .\uw.cmd build
 .\uw.cmd build --offline
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
+.\uw.cmd gallery pumps operations receiver beacon bridge quayside --output out/deck
 .\uw.cmd gallery front face blink nape front-alien crest gills --width 960 --height 900 --output out/hunters
 .\uw.cmd gallery gate hall gate-sharp hall-sharp --width 1200 --height 800 --output out/portraits
 .\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 1440 --seat 1 --output out/match

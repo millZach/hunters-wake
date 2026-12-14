@@ -13,6 +13,7 @@ from causeway import causeway
 from coast import finish_forest
 from station import deck, details
 from outfitting import tide_beacon
+from relay import receiver_grille
 from actors import kestrel, mantle, equipment
 from rig import bind
 from contact import accessibility
@@ -40,6 +41,7 @@ if not cast_only:
     equipment()
     beacon=(1.8,3.60,-2)
     tide_beacon(beacon)
+    receiver_grille(beacon)
     for name, xyz in (
         ('SPAWN_S',(-3,0,16)),('SPAWN_N',(5,0,-20)),
         ('CELL0',(-2,0,11)),('CELL1',(4,0,-15)),('CELL2',(7.5,0,-2)),
@@ -81,6 +83,7 @@ if not cast_only:
     accessibility("COVER",.16)
     accessibility("CARGO",.132,10)
     accessibility("SERVICE",.144,8)
+    accessibility("HOUSES",.15,10)
     accessibility("INTERTIDAL",.08,7)
 if not station_only:
     bind("CYB")

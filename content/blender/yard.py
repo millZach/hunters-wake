@@ -189,23 +189,3 @@ def glazing(x,z,width,s,lit):
     for j in range(6):
         x0=x+(j-2.5)*.104
         box(DARK,(x0,4.674,z+s*.224),(.054,.01,.014))
-
-
-def hatch(x,z,s):
-    # A sealed service hatch, with dogs and the actuator on the hinge side.
-    for side in (-1,1):
-        v=z+side*.767
-        box(METAL,(x+s*.226,4.93,v),(.086,2.47,.063))
-        for h in (3.88,4.48,5.15,5.94):
-            tube(STEEL,(x+s*.265,h,v),(x+s*.265,h+.136,v),.035,9)
-            box(TRIM,(x+s*.255,h+.07,v-side*.079),(.043,.081,.139))
-        box(GASKET,(x+s*.224,5.51,z+.346*side),(.05,.695,.609))
-        box((39,'43565a'),(x+s*.259,5.51,z+.346*side),(.025,.596,.521))
-        for h in (5.311,5.488,5.664):
-            tube(STEEL,(x+s*.277,h,z+.05*side),(x+s*.277,h,z+.653*side),.0094,7)
-    box(GASKET,(x+s*.255,4.65,z+.49),(.041,.26,.074))
-    tube(STEEL,(x+s*.307,4.68,z+.49),(x+s*.307,4.68,z+.197),.024,10)
-    for i in range(6):
-        box(DARK,(x+s*.226,4.026+i*.048,z-.19),(.044,.019,.68))
-    box(STEEL,(x+s*.24,3.641,z),(.23,.072,1.71))
-    box((18,'cca255'),(x+s*.358,3.639,z),(.013,.059,1.72))
