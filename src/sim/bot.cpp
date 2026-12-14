@@ -697,7 +697,12 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         return done("leave lure");
     }
     const bool atStairs=p.feet.y>w.beacon.y-.94f && flatDistance(p.feet,w.beacon)<5.7f;
-    if(beaconActive(m) && (!sees || (atStairs && !identified)) &&
+    // Kestrel needs room to establish a sightline. Use the public clock
+    // to approach a little before the bell, unless still following a cue.
+    const unsigned lead=42u+(key>>13)%86u;
+    const bool approachBell=!alien && !rookie && m.remaining<=beaconTicks+lead &&
+        (!stimulus || m.tick-stimulus>65);
+    if((beaconActive(m)||approachBell) && (!sees || (atStairs && !identified)) &&
        m.control[seat]<=m.control[1-seat]+m.remaining) {
         const bool holding=onBeacon(w,p);
         if(holding)cmd.buttons=Crouch;
@@ -842,6 +847,17 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             cmd.yaw=turn(p.yaw,yawTo(p.feet,w.beacon)+1.21f*sim::math::sin(.023f*m.tick),ticks);
         }
         return done("reposition");
+    }
+    // On a fast opening, cross at an angle and check the opposite stair
+    // instead of running straight into an ambush under the deck.
+    if(rushing && !alien && !rookie && p.grounded && !stimulus && elapsed<tickRate*10 &&
+       std::abs(w.divideZ-p.feet.z)<3.86f && flatDistance(p.feet,w.beacon)>2.5f) {
+        auto overlook=w.beacon;
+        overlook.x+=p.feet.x<w.beacon.x?3.66f:-3.66f;
+        steer(w,m,seat,cmd,overlook,false);
+        if(std::abs(p.feet.z-w.divideZ)<1.6f)cmd.buttons|=Crouch;
+        look(cmd,p,above(yard(w.beacon.x,-8.f),1.22f),float(ticks));
+        return done("check lane");
     }
     // Sweep from cover before committing to a crossing. Follow the edge on
     // this side of the yard and look inwards at its blind corner.

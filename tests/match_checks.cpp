@@ -673,6 +673,33 @@ void beaconGuard() {
     }
     check(checkedRear && tracked,"missed rear stair or failed to reacquire");
 }
+void clockAndCrossing() {
+    const auto w=fixture();
+    auto m=live(w);
+    m.remaining=beaconTicks+42;
+    m.tick=prepTicks+huntTicks-m.remaining;
+    auto plan=[&](Difficulty difficulty) {
+        PracticePilot pilot;
+        pilot.reset(9,{Tactic::Rush,difficulty});
+        pilot.sample(w,m,0);
+        return std::string_view(pilot.activity());
+    };
+    // The timer informs the approach. It must not unlock scoring early.
+    check(plan(Difficulty::Standard)=="beacon" && plan(Difficulty::Veteran)=="beacon" &&
+          plan(Difficulty::Relaxed)!="beacon" && !beaconActive(m),"early approach or beacon timing");
+    m.remaining=beaconTicks+128;
+    m.tick=prepTicks+huntTicks-m.remaining;
+    check(plan(Difficulty::Standard)!="beacon","approach outside the clock window");
+
+    m.remaining=huntTicks-2*tickRate;
+    m.tick=prepTicks+2*tickRate;
+    auto& p=m.players[0];
+    p.feet={-6.f,3.6f,w.divideZ};
+    p.grounded=true;
+    check(plan(Difficulty::Standard)=="check lane","rush missed the stair crossing");
+    p.grounded=false;
+    check(plan(Difficulty::Standard)!="check lane","changed crossing in mid-air");
+}
 void coveredStart(const World& w) {
     // This seed sent both north-side roles into the crate at the east gate.
     // A pilot should settle on its feet before release, without a forced vault.
@@ -694,6 +721,7 @@ void coveredStart(const World& w) {
 void practice(const World& map) {
     practiceSignals();
     beaconGuard();
+    clockAndCrossing();
     coveredStart(map);
     boundedRetreat(fixture());
     botRound(map,1,map.spawns[0].feet,Role::Alien);
