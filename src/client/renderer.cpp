@@ -342,9 +342,10 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         } else {
             const float floor=deck?frame.beacon.y:pass==Reflected?frame.screen.w:-1e9f;
             visibility.collect(visible,frustum,v.eye,floor);
-            // The depth pass uses one pipeline. In the colour passes draw
-            // opaque geometry before overlapping alpha-tested leaves.
-            visibility.surfaces(visibleStation,visible,frustum,floor,pass!=Sun);
+            // Rigid casters need only their positions. Keep moving foliage
+            // in the masked pipeline in both light and camera space.
+            visibility.surfaces(visibleStation,visible,frustum,floor);
+            if(pass==Sun)pipeline(SolidSun);
             if(pass==Terrain && visibility.occluders.count) {
                 pipeline(Prime);
                 issue(visibility.occluders);
@@ -353,7 +354,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             for(const auto& part:visibleStation.solid)issue(part);
             if(pass==Terrain)stamp(7);
             if(!visibleStation.leaves.empty()) {
-                pipeline(pass==Reflected?MirrorFoliage:Foliage);
+                pipeline(pass==Sun?Sun:pass==Reflected?MirrorFoliage:Foliage);
                 for(const auto& part:visibleStation.leaves)issue(part);
             }
         }
@@ -372,7 +373,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         const Frustum farTile(frame.sunProj);
         visibility.collectSun(windCasters,farTile,false);
         beginPass(cmd,fixedSun.extent,&fixedSun);
-        pipeline(Sun);
+        pipeline(SolidSun);
         push({mat4(1),{0.f,float(Station),0.f,0.f}});
         for(const auto& part:windCasters)vkCmdDrawIndexed(cmd,part.count,1,part.first,0,0);
         vkCmdEndRendering(cmd);

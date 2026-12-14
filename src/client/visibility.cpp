@@ -293,7 +293,7 @@ void Visibility::collectSun(std::vector<Draw>& out,const Frustum& clip,bool movi
 }
 
 void Visibility::surfaces(Surfaces& lists,std::span<const std::uint32_t> visible,
-                          const Frustum& clip,float minimumY,bool separateLeaves) const {
+                          const Frustum& clip,float minimumY) const {
     lists.solid.clear();
     lists.leaves.clear();
     for(auto i:visible) {
@@ -301,7 +301,7 @@ void Visibility::surfaces(Surfaces& lists,std::span<const std::uint32_t> visible
         for(auto k=chunk.firstCaster;k<chunk.pastCaster;++k) {
             const auto& span=casters[k];
             if(span.center.y+span.extent.y<minimumY || !clip.sees(span.center,span.extent))continue;
-            auto& out=separateLeaves&&span.moves?lists.leaves:lists.solid;
+            auto& out=span.moves?lists.leaves:lists.solid;
             const auto part=span.draw;
             if(!out.empty() && out.back().first+out.back().count==part.first)
                 out.back().count+=part.count;

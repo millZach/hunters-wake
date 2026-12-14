@@ -27,8 +27,9 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     };
     shader(0,vert,VK_SHADER_STAGE_VERTEX_BIT);
     if(frag)shader(1,frag,VK_SHADER_STAGE_FRAGMENT_BIT);
+    const bool sun=pass==Sun || pass==SolidSun;
     const bool mesh=pass==Terrain || pass==Actor || pass==Reflected || pass==Scenery || pass==MirrorScenery ||
-                    pass==Foliage || pass==MirrorFoliage || pass==Sun || pass==Prime;
+                    pass==Foliage || pass==MirrorFoliage || sun || pass==Prime;
     const bool blended=pass==Rain || pass==Hud;
     VkVertexInputBindingDescription binding{0,pass==Hud?uint32_t(sizeof(UiVertex)):uint32_t(sizeof(Vertex)),VK_VERTEX_INPUT_RATE_VERTEX};
     const VkVertexInputAttributeDescription geo[]={
@@ -48,7 +49,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     VkPipelineVertexInputStateCreateInfo vertex{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     if(mesh||pass==Hud) {
         vertex.vertexBindingDescriptionCount=1;vertex.pVertexBindingDescriptions=&binding;
-        vertex.vertexAttributeDescriptionCount=pass==Hud?3:7;
+        vertex.vertexAttributeDescriptionCount=pass==Hud?3:pass==SolidSun?1:7;
         vertex.pVertexAttributeDescriptions=pass==Hud?uiAttrs:geo;
     }
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -58,7 +59,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     VkPipelineRasterizationStateCreateInfo r{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     r.polygonMode=VK_POLYGON_MODE_FILL;r.cullMode=VK_CULL_MODE_NONE;r.lineWidth=1;
     r.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    if(pass==Sun){r.depthBiasEnable=VK_TRUE;r.depthBiasConstantFactor=1.4f;r.depthBiasSlopeFactor=1.45f;}
+    if(sun){r.depthBiasEnable=VK_TRUE;r.depthBiasConstantFactor=1.4f;r.depthBiasSlopeFactor=1.45f;}
     // Bias away by a few depth units. The normal LESS pass retains
     // first-wins ordering even for coplanar detail.
     if(pass==Prime){r.depthBiasEnable=VK_TRUE;r.depthBiasConstantFactor=4.f;}
@@ -78,12 +79,12 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     attach.alphaBlendOp=VK_BLEND_OP_ADD;
     attach.colorWriteMask=pass==Prime?0:0xf;
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount=pass==Sun?0:1;blend.pAttachments=&attach;
+    blend.attachmentCount=sun?0:1;blend.pAttachments=&attach;
     const VkDynamicState dyn[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dynamic.dynamicStateCount=2;dynamic.pDynamicStates=dyn;
     VkPipelineRenderingCreateInfo targets{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    targets.colorAttachmentCount=pass==Sun?0:1;targets.pColorAttachmentFormats=pass==Hud||pass==Resolve?&format:&hdrFormat;
+    targets.colorAttachmentCount=sun?0:1;targets.pColorAttachmentFormats=pass==Hud||pass==Resolve?&format:&hdrFormat;
     targets.depthAttachmentFormat=depth.depthTestEnable?depthFormat:VK_FORMAT_UNDEFINED;
     VkGraphicsPipelineCreateInfo pc{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     pc.pNext=&targets;pc.layout=layout;pc.pStages=stages;pc.stageCount=frag?2:1;
@@ -98,6 +99,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
 void Renderer::Impl::makePipelines() {
     for(auto& p:pipes) if(p){vkDestroyPipeline(device,p,nullptr);p={};}
     pipes[Sun]=makePipeline(Sun,"shadowVS","shadowPS");
+    pipes[SolidSun]=makePipeline(SolidSun,"solidSunVS",nullptr);
     pipes[Terrain]=makePipeline(Terrain,"sceneVS","scenePS");
     pipes[Actor]=makePipeline(Actor,"sceneVS","actorPS");
     pipes[Prime]=makePipeline(Prime,"sceneryVS",nullptr);

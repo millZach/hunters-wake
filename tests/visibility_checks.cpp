@@ -153,14 +153,14 @@ int main() try {
     std::vector<std::uint32_t> cells;
     Visibility::Surfaces visible;
     vis.collect(cells,camera,{0,0,0},.5f);
-    vis.surfaces(visible,cells,camera,.5f,true);
+    vis.surfaces(visible,cells,camera,.5f);
     if(visible.solid.size()!=1 || visible.solid[0].first!=576*3 || visible.solid[0].count!=576*3 ||
        visible.leaves.size()!=1 || visible.leaves[0].first!=1152*3 || visible.leaves[0].count!=3)
         throw std::runtime_error("Missed a crossing triangle or reflected an invisible range");
-    vis.surfaces(visible,cells,camera,-1.f,false);
-    if(!visible.leaves.empty() || visible.solid.size()!=1 || visible.solid[0].first!=0 ||
-       visible.solid[0].count!=1153*3)
-        throw std::runtime_error("Close shadow runs did not rejoin in their original order");
+    vis.surfaces(visible,cells,camera,-1.f);
+    if(visible.solid.size()!=1 || visible.solid[0].first!=0 || visible.solid[0].count!=1152*3 ||
+       visible.leaves.size()!=1 || visible.leaves[0].first!=1152*3 || visible.leaves[0].count!=3)
+        throw std::runtime_error("Close shadows mixed alpha-tested foliage with rigid casters");
     // A post crosses all tide levels, a hanging section only the two
     // highest. Neither the floor nor an unplaced asset can emit foam.
     Scene coast;

@@ -48,7 +48,7 @@ struct Visibility {
     // survivors. Keep the cell and material ordering of the colour pass.
     struct Surfaces { std::vector<Draw> solid,leaves; };
     void surfaces(Surfaces&,std::span<const std::uint32_t> visible,
-                  const Frustum&,float minimumY,bool separateLeaves) const;
+                  const Frustum&,float minimumY) const;
     static constexpr float mediumCell=.007f, nearCell=.0031f;
     std::array<Draw,2> silhouette{},midDetail{},nearDetail{};
     std::array<BodyRanges,2> firstPerson;

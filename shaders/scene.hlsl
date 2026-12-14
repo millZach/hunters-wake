@@ -220,6 +220,10 @@ struct ShadowVertex {
     float2 uv:TEXCOORD0;
     nointerpolation uint kind:TEXCOORD1;
 };
+// Rigid station casters never need bones, wind or an alpha mask.
+float4 solidSunVS([[vk::location(0)]] float3 position:POSITION):SV_Position {
+    return mul(item.animation.x>1.5?f.closeSun:f.sunProj,mul(item.model,float4(position,1)));
+}
 ShadowVertex shadowVS(InVertex v) {
     float3 p=v.p,n=v.n;
     expression(p,n,v.kind);
