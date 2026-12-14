@@ -6,6 +6,7 @@
 #include <stb_image.h>
 #include <glm/packing.hpp>
 #include "ground.hpp"
+#include "skylight.hpp"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -81,11 +82,13 @@ int main(int argc,char** argv) try {
             surface[j]=n[0];surface[j+1]=n[1];surface[j+2]=a[1];surface[j+3]=a[2];
         }
     }
+    std::vector<unsigned char> irradiance;
     // Concrete has no metal response. Use the two unused metalness channels
     // for ground illumination and retain the existing texture-array budget.
     {
         const auto world=undertow::readWorld(argv[3]);
         const auto scene=undertow::readScene(argv[3],world.fingerprint);
+        irradiance=Skylight{}.bake(scene);
         GroundContact{{-16,-25},{38,46},0.f}.bake(scene,surface.data()+3);
         GroundContact{{-12,-7},{28,10},3.60f}.bake(scene,surface.data()+4*side*side+3);
     }
@@ -105,8 +108,9 @@ int main(int argc,char** argv) try {
     out.write(reinterpret_cast<const char*>(header.data()),sizeof(header));
     for(auto& plane:{&color,&surface})out.write(reinterpret_cast<const char*>(plane->data()),planeBytes);
     out.write(reinterpret_cast<const char*>(light.data()),skyBytes);
+    out.write(reinterpret_cast<const char*>(irradiance.data()),skyFieldBytes);
     out.close();
     if(!out)throw std::runtime_error("Could not write "+target.string());
-    std::cout<<layers<<" scanned materials and 2K HDR sky ready.\n";
+    std::cout<<layers<<" scanned materials, 2K HDR sky and station skylight ready.\n";
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

@@ -23,7 +23,9 @@ inline constexpr std::array names{
 };
 inline constexpr std::uint32_t side=1024, layers=std::uint32_t(names.size());
 inline constexpr std::uint32_t panoramaW=2048, panoramaH=1024;
-inline constexpr std::array<std::uint32_t,5> header{0x33465355,side,layers,panoramaW,panoramaH};
+inline constexpr std::array<std::uint32_t,5> header{0x34465355,side,layers,panoramaW,panoramaH};
 inline constexpr std::size_t planeBytes=side*side*layers*4;
 inline constexpr std::size_t skyBytes=panoramaW*panoramaH*8;
+inline constexpr std::uint32_t skyFieldW=480, skyFieldH=720;
+inline constexpr std::size_t skyFieldBytes=skyFieldW*skyFieldH*4;
 } // namespace undertow::surfaces

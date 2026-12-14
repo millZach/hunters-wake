@@ -1,6 +1,7 @@
 #include "visibility.hpp"
 #include "waterline.hpp"
 #include "lamp_field.hpp"
+#include "../src/cook/skylight.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -201,7 +202,35 @@ int main() try {
     }
     if(field.data.at(LampField::address(3,2,16)).y!=0)
         throw std::runtime_error("Lamp spilled into a distant cell");
-    std::cout<<"Body visibility, reflection planes, draw order, sun casters, water contacts and local lights passed\n";
+    // A freestanding canopy should leave the sunlit side of both edges
+    // brighter than its centre. Neither an animated hunter nor its shadow
+    // belongs in a permanent skylight bake.
+    Scene canopy;
+    for(auto p:{Vec3{-9,3,-13},Vec3{9,3,-13},Vec3{9,3,13},
+                Vec3{9,3,13},Vec3{-9,3,13},Vec3{-9,3,-13},
+                Vec3{-90,5,-90},Vec3{90,5,-90},Vec3{0,5,90}}) {
+        canopy.indices.push_back(std::uint32_t(canopy.vertices.size()));
+        canopy.vertices.push_back({p});
+    }
+    canopy.draws[Station]={0,6};
+    canopy.draws[AlienBody]={6,3};
+    const auto sky=surfaces::Skylight{}.bake(canopy);
+    const auto probe=[&](int x,int layer,int component=0) {
+        const int col=(layer%4)*120+(x+17)*3,row=(layer/4)*144+26*3;
+        return sky.at(4*(row*surfaces::skyFieldW+col)+component);
+    };
+    std::cout<<"Canopy C, above, L, R, apron, open: "<<int(probe(0,4))<<" "<<int(probe(0,12))<<" "
+             <<int(probe(-9,4,1))<<" "<<int(probe(9,4,1))<<" "<<int(probe(0,4,3))<<" "<<int(probe(19,4))<<"\n";
+    // The roof covers a known solid angle. Nearly horizontal rays
+    // still reach the sky past the open edges. Check both elevations.
+    const auto openFraction=[](double h) {
+        return 1.-2.*std::atan2(9.*13.,h*std::sqrt(9.*9.+13.*13.+h*h))/std::numbers::pi;
+    };
+    if(sky.size()!=surfaces::skyFieldBytes||std::abs(probe(0,4)/255.-openFraction(1.5))>.036||
+       std::abs(probe(0,4,3)/255.-openFraction(3.-1./6.))>.036||probe(0,12)<250||
+       probe(-9,4,1)>=92||probe(9,4,1)<=164||probe(19,4)<250)
+        throw std::runtime_error("Canopy skylight disagrees with the open sky or the direction of the edge");
+    std::cout<<"Body visibility, reflection planes, draw order, sun casters, water contacts, local lights and skylight passed\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<'\n';

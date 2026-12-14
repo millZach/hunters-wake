@@ -320,6 +320,9 @@ void Renderer::Impl::loadSurfaces() {
     pixels.resize(skyBytes);
     read(pixels.data(),skyBytes);
     horizon=texture(pixels,{panoramaW,panoramaH},VK_FORMAT_R16G16B16A16_SFLOAT);
+    pixels.resize(skyFieldBytes);
+    read(pixels.data(),skyFieldBytes);
+    skyField=texture(pixels,{skyFieldW,skyFieldH},VK_FORMAT_R8G8B8A8_UNORM);
 }
 
 void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,const Scene& scene,bool sync) {

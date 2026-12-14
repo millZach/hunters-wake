@@ -298,6 +298,26 @@ void projectedLayer(float2 t,float2 dx,float2 dy,float3 px,float3 py,float layer
 #include "maritime.hlsli"
 #include "groom.hlsli"
 
+// Four by five packed slices from the station cooker. Clamp each lookup
+// inside its own texels. Interpolate in height to keep actors in the same
+// irradiance field as their surroundings, even while climbing the stairs.
+float4 skySlice(float2 cell,uint layer) {
+    float2 tile=float2(layer&3,layer>>2);
+    return skyField.SampleLevel(clampSampler,(cell+tile*float2(120,144))/float2(480,720),0);
+}
+float4 incomingSky(float3 p,float3 n) {
+    float3 at=p+.226*n;
+    float3 margin=float3(20.,6.61,24.)-float3(abs(at.x-3.),at.y,abs(at.z+2.));
+    float interior=min(min(margin.x,margin.y),margin.z);
+    const float4 unobstructed=float4(1.,.5,.5,1.);
+    [branch]if(interior<=0.)return unobstructed;
+    float2 xy=clamp((at.xz+float2(17.,26.))*3.,.5,float2(119.5,143.5));
+    float y=clamp(3.*at.y-.5,0.,19.);
+    uint layer=min((uint)y,18u);
+    float4 exposure=lerp(skySlice(xy,layer),skySlice(xy,layer+1),y-float(layer));
+    return lerp(unobstructed,exposure,smoothstep(0.,1.18,interior));
+}
+
 Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
     uint k=i.kind;
     if(!hunter && (k==42||k==43)) {
@@ -1252,13 +1272,24 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float G=(nv/(nv*(1-k)+k))*(nl/(nl*(1-k)+k));
     float3 ggx=D*G*F/max(.001,4*nl*nv);
     float3 environment=lerp(float3(.092,.118,.127),float3(.56,.66,.725),saturate(N.y*.54+.46));
-    float occluded=lerp(1.,.257,dark);
+    float4 incoming=incomingSky(p,n);
+    // Bent light follows the largest visible opening. Slab undersides
+    // receive a diffuse return from the apron, tinted by the rising tide.
+    float side=dot((incoming.yz-.5)*(2./3.),N.xz);
+    float skyAccess=saturate(incoming.x+1.28*side);
+    float occluded=min(1.,.184+.902*skyAccess);
+    float flood=smoothstep(-.065,.54,f.screen.z);
+    float below=1.-smoothstep(2.99,3.57,p.y);
+    float returnLight=(.062+.53*incoming.w)*saturate(.46-.65*N.y);
+    float enclosure=below*saturate(1.38-1.49*incoming.x);
+    float3 reflected=lerp(float3(.422,.416,.367),float3(.281,.706,.729),flood);
+    float3 bounce=reflected*returnLight*enclosure;
     float3 sunLight=light*lerp(.243,.12,dark)*shadow*nl;
     float3 skyColor=lerp(float3(.054,.073,.079),radiance(R),smoothstep(-.14,.32,R.y));
     float fr=pow(1.-nv,4);
     float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
-    float3 linearLight=base*(1.-metal*.64)*(environment*occluded+sunLight)
-                     +indirectSpec*occluded+ggx*sunLight;
+    float3 linearLight=base*(1.-metal*.64)*(environment*occluded+bounce+sunLight)
+                     +indirectSpec*occluded+ggx*sunLight+bounce*F0*(1.-.64*rough);
     if(!hunter && (i.kind==35||i.kind==36)) {
         float wetEdge=pow(saturate(1.-abs(R.y-.38)),6.);
         float entry=smoothstep(-40.6,-37.2,p.x);
