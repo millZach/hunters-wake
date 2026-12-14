@@ -1,4 +1,5 @@
 #include "visibility.hpp"
+#include "waterline.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -72,7 +73,35 @@ int main() try {
         const auto expected=moving?std::vector<unsigned>{32,44,45}:std::vector<unsigned>{4,1,49};
         if(actual!=expected)throw std::runtime_error("Missing, repeated or misclassified shadow triangle");
     }
-    std::cout<<"Body visibility, draw order and sun casters passed\n";
+    // A post crosses all tide levels, a hanging section only the two
+    // highest. Neither the floor nor an unplaced asset can emit foam.
+    Scene coast;
+    auto panel=[&](float x,float bottom,float lo,float hi) {
+        const auto start=std::uint32_t(coast.vertices.size());
+        for(auto p : {Vec3{x,bottom,lo},Vec3{x,1,lo},Vec3{x,1,hi},Vec3{x,bottom,hi}})
+            coast.vertices.push_back({p});
+        for(auto id : {0,1,2,3,0,2})coast.indices.push_back(start+id);
+    };
+    panel(1,-1,-100,100);
+    panel(-2,.25f,-1,1);
+    panel(45,-2,-1,1);
+    for(auto p:{Vec3{-12,0,-12},Vec3{12,0,-12},Vec3{6,0,10}}) {
+        coast.indices.push_back(std::uint32_t(coast.vertices.size()));
+        coast.vertices.push_back({p});
+    }
+    coast.draws[Station]={0,std::uint32_t(coast.indices.size())};
+    panel(12,-1,-1,1);
+    Waterline shore(coast);
+    auto distance=[&](int x,int z,int layer) {
+        const int center=Waterline::side/2;
+        return shore.pixels.at((z+center)*Waterline::side+x+center)[layer];
+    };
+    for(int k=0;k<4;++k) {
+        if(distance(16,0,k)!=0||distance(18,0,k)!=20||distance(12,2,k)!=40||
+            distance(-32,0,k)!=(k<2?255:0)||distance(192,0,k)!=255||distance(507,0,k)!=255)
+            throw std::runtime_error("Unexpected high or low tide contact");
+    }
+    std::cout<<"Body visibility, draw order, sun casters and water contacts passed\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<'\n';

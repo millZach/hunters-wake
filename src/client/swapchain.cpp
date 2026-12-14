@@ -20,7 +20,7 @@ void Renderer::Impl::initDescriptors() {
     makeSampler(VK_FILTER_LINEAR,VK_SAMPLER_ADDRESS_MODE_REPEAT,repeat);
     makeSampler(VK_FILTER_LINEAR,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,clamp);
     makeSampler(VK_FILTER_NEAREST,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,nearest);
-    std::array<VkDescriptorSetLayoutBinding,17> bindings{};
+    std::array<VkDescriptorSetLayoutBinding,18> bindings{};
     bindings[0]={0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
     for(uint32_t n=1;n<bindings.size();n++)
         bindings[n]={n,n<5||n>=8?VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:VK_DESCRIPTOR_TYPE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
@@ -32,7 +32,7 @@ void Renderer::Impl::initDescriptors() {
     pc.setLayoutCount=1;pc.pSetLayouts=&setLayout;pc.pushConstantRangeCount=1;pc.pPushConstantRanges=&range;
     check(vkCreatePipelineLayout(device,&pc,nullptr,&layout),"Pipeline layout");
     constexpr uint32_t count=2;
-    VkDescriptorPoolSize counts[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,count},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,count*13},
+    VkDescriptorPoolSize counts[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,count},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,count*14},
                                    {VK_DESCRIPTOR_TYPE_SAMPLER,count*3}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets=count;dp.poolSizeCount=3;dp.pPoolSizes=counts;
@@ -67,10 +67,10 @@ void Renderer::Impl::writeDescriptors(FrameSlot& slot) {
     const VkDescriptorBufferInfo ubo{slot.constants.buffer,0,sizeof(FrameData)};
     const VkImageView views[]={slot.shadow.view,slot.reflection.view,noise.view,atlas.view,
                                slot.sceneColor.view,slot.depth.view,albedo.view,detail.view,horizon.view,
-                               slot.bed.view,slot.bedDepth.view,slots[&slot==&slots[0]?1:0].history.view,slot.history.view};
+                               slot.bed.view,slot.bedDepth.view,slots[&slot==&slots[0]?1:0].history.view,slot.history.view,shore.view};
     const VkSampler samplers[]={repeat,clamp,nearest};
-    VkDescriptorImageInfo ii[16]{};
-    VkWriteDescriptorSet writes[17]{};
+    VkDescriptorImageInfo ii[std::size(views)+std::size(samplers)]{};
+    VkWriteDescriptorSet writes[std::size(ii)+1]{};
     for(std::uint32_t i=0;i<std::size(writes);i++) {
         auto& w=writes[i];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w.dstSet=slot.descriptor;w.dstBinding=i;w.descriptorCount=1;
@@ -213,7 +213,7 @@ Renderer::Impl::~Impl() {
         if(layout) vkDestroyPipelineLayout(device,layout,nullptr);
         if(setLayout) vkDestroyDescriptorSetLayout(device,setLayout,nullptr);
         for(auto s:{repeat,clamp,nearest}) if(s) vkDestroySampler(device,s,nullptr);
-        destroy(fixedSun);destroy(albedo);destroy(detail);destroy(horizon);
+        destroy(fixedSun);destroy(albedo);destroy(detail);destroy(horizon);destroy(shore);
         destroy(noise);destroy(atlas);destroy(vertices);destroy(indices);
         vkDestroyDevice(device,nullptr);
     }

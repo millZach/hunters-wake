@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "waterline.hpp"
 #include <algorithm>
 #include <cstring>
 #include <iostream>
@@ -333,6 +334,10 @@ void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,cons
     std::mt19937 generator(9842);
     for(auto& x:random) x=generator();
     noise=texture(std::as_bytes(std::span(random)),{256,256},VK_FORMAT_R8G8B8A8_UNORM);
+    {
+        const Waterline mask(scene);
+        shore=texture(std::as_bytes(std::span(mask.pixels)),{Waterline::side,Waterline::side},VK_FORMAT_R8G8B8A8_UNORM);
+    }
     atlas=texture(std::as_bytes(std::span(ui.pixels())),{Overlay::side,Overlay::side},VK_FORMAT_R8_UNORM);
     loadSurfaces();
     initSlots();

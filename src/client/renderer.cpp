@@ -406,7 +406,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     preserve(slot.depth,slot.bedDepth,depthAspect,depthTarget);
     beginPass(cmd,size,&slot.depth,slot.sceneColor.view,true);
     pipeline(Water);vkCmdDraw(cmd,6*160*160,1,0,0);
-    pipeline(Rain);vkCmdDraw(cmd,6*11900,1,0,0);
+    pipeline(Rain);vkCmdDraw(cmd,6*(24200+4*64),1,0,0);
     vkCmdEndRendering(cmd);
     stamp(4);
     changeImage(cmd,slot.sceneColor.image,colorAspect,colorTarget,sampleTarget);

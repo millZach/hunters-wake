@@ -94,7 +94,7 @@ struct Renderer::Impl {
     VkCommandPool immediatePool{};
     std::array<VkPipeline,PipelineCount> pipes{};
     VkSampler repeat{},clamp{},nearest{};
-    Image noise,atlas,albedo,detail,horizon;
+    Image noise,atlas,albedo,detail,horizon,shore;
     Image fixedSun;
     bool fixedSunReady{};
     std::vector<Draw> windCasters;

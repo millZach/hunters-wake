@@ -45,6 +45,7 @@ struct Instance {
 [[vk::binding(12,0)]] Texture2D<float4> horizonMap;
 [[vk::binding(13,0)]] Texture2D<float4> bedColor;
 [[vk::binding(14,0)]] Texture2D<float> bedDepth;
+[[vk::binding(17,0)]] Texture2D<float4> shoreline;
 
 // Clamp each reflection inside its own texels so ripples never pull
 // pixels from the other floor, including on odd-size displays.
