@@ -2,7 +2,7 @@
 from geometry import *
 from anatomy import strand
 
-NACRE=(29,'a49581')
+NACRE=(29,'bcad9f')
 RIDGE=(29,'c8baa2')
 OLD=(29,'877766')
 ROOT=(31,'33262a')
@@ -31,7 +31,7 @@ def surface(t,s):
     h,z,w,drop,recede=path_sample(crown,t)
     u=abs(s)
     rise=sin(min(1.,t/3)*pi*.5)
-    undulate=.00093*sin(34*u+1.56*sin(5*t))+.00076*sin(t*33+16*u)+.00072*sin(u*112+t*5+s*8)
+    undulate=.00076*sin(34*u+1.56*sin(5*t))+.00043*sin(t*33+16*u)+.00038*sin(u*112+t*5+s*8)
     crest=.0058*math.exp(-u*16.)-.0017*math.exp(-((u-.132)*33)**2)
     d=(undulate+crest)*rise
     slope=(t-2.3)*.31
@@ -58,11 +58,11 @@ def socket(s):
     up=right.cross(out)*s
     def orbital(a,r,depth):
         x,y=cos(a),sin(a)
-        h=(.0194 if y>0 else .0164)
-        return o+right*(.0287*r*x)+up*(h*r*y*(1-.164*x*x)+.0069*x*r)+out*(depth-.0022*x*x*r*r)
+        h=(.0171 if y>0 else .0152)
+        return o+right*(.0265*r*x)+up*(h*r*y*(1-.164*x*x)+.0069*x*r)+out*(depth-.0022*x*x*r*r)
     def loop(r,depth):
         return [orbital(k*tau/60,r,depth) for k in range(61)]
-    grid(EYE,[loop(.001+.999*u/13,.002+.0116*(1-(u/13)**2)) for u in range(14)])
+    grid(EYE,[loop(.001+.999*u/13,.002+.0092*(1-(u/13)**2)) for u in range(14)])
     rows=[]
     for j in range(21):
         u=j/20;row=[]
@@ -177,13 +177,13 @@ def casque():
                 t=a+long*v
                 pt=surface(t,s*(u+.012*sin(3*v+j)+.009*cos(7*v+j*3)))
                 path.append(pt+V((s*.00033*u,.00028,-.00022)))
-            strand(RIDGE if j%3 else OLD,path,[.00012+.00069*sin(pi*i/17)**.83 for i in range(18)],4)
+            strand(RIDGE if j%3 else OLD,path,[.00012+.00042*sin(pi*i/17)**.83 for i in range(18)],4)
         nare=[]
         for i in range(24):
-            u=i/23;p=surface(1.06+1.394*u,s*(.335+.148*sin(pi*u*.85)))
+            u=i/23;p=surface(.87+1.09*u,s*(.274+.146*sin(pi*u*.67)))
             nare.append(p+V((s*.00021,0,-.00132)))
-        strand((29,'6a5341'),nare,[.00044+.00696*sin(k*pi/23)**.73 for k in range(24)],9)
+        strand((29,'6a5341'),nare,[.00044+.00459*sin(k*pi/23)**.73 for k in range(24)],9)
         strand((31,'140e0b'),[p+V((s*.00075,0,-.00231))for p in nare],
-               [.00029+.00564*sin(k*pi/23)**.77 for k in range(24)],8)
+               [.00029+.0032*sin(k*pi/23)**.77 for k in range(24)],8)
         socket(s)
         mandible(s)

@@ -1,4 +1,5 @@
 """Mantle. Layered shell growth, gill fans, leathery joints and woven harness."""
+import geometry
 from geometry import *
 from anatomy import strand
 from casque import path_sample,grid,surface
@@ -49,13 +50,13 @@ def recess(corners,rand,membrane=False):
 def shell_leaf(site,side,seed,large):
     # Grow each shell layer radially. A few eroded cells near the lip open
     # into the dark surface below. Rim the openings with fresh nacre.
-    n,m=(79,23) if large else (37,15)
+    n,m=(83,30) if large else (49,24)
     rand=Random(16337+seed*70+side)
     scars=[]
     for k in range(38 if large else 6):
         i=rand.uniform(2,n-2)
-        scars.append((i,rand.uniform(m-5.14,m-1.03),rand.uniform(.38,1.53),rand.uniform(.46,1.85)))
-    rows=[];fs=[];rim=[]
+        scars.append((i,rand.uniform(m-5.78,m-1.03),rand.uniform(.48,1.73),rand.uniform(.46,1.92)))
+    rows=[];fs=[];rim=[];uv=[]
     holes=set()
     for j in range(m):
         u=j/(m-1);row=[]
@@ -63,8 +64,13 @@ def shell_leaf(site,side,seed,large):
             v=i/(n-1)*2-1
             wave=cos(12.7*v+.58*sin(12*v)+seed)+.56*sin(29*v-seed*2)+.43*cos(57*v+seed)
             lip=.061*wave+.018*sin(52*v+seed)+.016*sin(76*v+2*seed)+rand.uniform(-.018,.018)
-            stria=.0011*sin(22*u+1.52*sin(11*v)+.6*wave)+.00133*cos(73*v+u+seed)
-            p=site(v,u+lip*u**7,stria+.0016*wave*u)
+            # Growth follows each plate from its own root, including
+            # the ripples in its outer edge. Preserve that coordinate for
+            # the finer mineral bands in the renderer.
+            band=.736*u+.148*v*v+.019*wave+.009*sin(19*v+4*u)+.025*cos(seed)
+            stria=.00118*cos(tau*6*band)+.00076*cos(73*v+u+seed)
+            uv.append((.52+.465*v,.12+.84*band))
+            p=site(v,u+lip*u**7,stria+.0012*wave*u)
             row.append(p)
             if not i or not j:continue
             if j>=m-7 and any(((i-a)/w)**2+((j-b)/h)**2<1 for a,b,w,h in scars):
@@ -84,9 +90,15 @@ def shell_leaf(site,side,seed,large):
         stream=[p for r in rows for p in r]
         used=sorted({p for f in faces for p in f})
         idx={p:j for j,p in enumerate(used)}
-        geom(code,[stream[p] for p in used],[tuple(idx[k]for k in f)for f in faces],True)
-    faceset((29,['aa9883','988776','90806d','b0a18c'][seed%4]),fs)
-    faceset((29,'b5a38c'),rim)
+        triangles=[tuple(idx[k] for k in f) for f in faces]
+        ob=mesh(f"{geometry.prefix}_29_Scutum",[blender(stream[p]) for p in used],
+                triangles,code,[True]*len(faces))
+        layer=ob.data.uv_layers.new(name="Growth")
+        for l in ob.data.loops:
+            u,v=uv[used[l.vertex_index]]
+            layer.data[l.index].uv=(u,1.-v)
+    faceset((29,['b6a897','afa08e','aa9988','beae9d'][seed%4]),fs)
+    faceset((29,'c4b3a1'),rim)
     # Hairline crystalline growth bands, worn away on alternating sectors.
     for j in (m-1,m-3,m-5):
         start=0
@@ -138,11 +150,14 @@ def shoulder(s,layer,skin):
 def ulnar(s,layer,skin):
     def site(v,u,worn):
         a=1.448+v*1.427+.171*u-.032*layer
-        y=1.07-.078*layer-u*(.135-layer*.005-.036*v*v)+.022*sin(pi*u)
+        y=1.07-.081*layer-u*(.113-layer*.003-.033*v*v)+.017*sin(pi*u)
         y+=.007*sin(v*6+.81*layer)+.024*v
         p=skin(a,y)
-        p.y+=worn
-        return p+V((s*sin(a),0,-cos(a)))*(-.002+.027*u+.004*sin(pi*u)+worn)
+        p.y+=worn-.009*u*(1.-v*v)
+        # Roll each free edge outward, then pull the following root back
+        # toward the forearm. Keep the stack visible in profile.
+        flare=-.002+.035*u**1.42+.0058*sin(pi*u)+worn
+        return p+V((s*sin(a),0,-cos(a)))*flare
     shell_leaf(site,s,layer+7,False)
 
 
@@ -299,23 +314,24 @@ def fan(s):
             # Each ray starts on the orbital keel. The outer rays bridge
             # the shoulder with a single slope, ending in independent tips.
             start=surface(3.54+7.08*t,.956*s)+V((-.0031*s,-.004,.0018))
-            endX=.088+.267*arch+.016*sin(t*8.)+.016*t
-            endY=1.264+.221*arch+.049*t+.017*sin(t*13+.8*s)
+            endX=.086+.243*arch+.015*sin(t*8.)+.012*t
+            endY=1.254+.198*arch+.064*t+.021*sin(t*13+.8*s)
             endZ=-.331+.597*t+.022*sin(t*9+.51)
-            fraction=sin(pi*a)**.72
-            endY+=.046*fraction-.023*sin(64*t+s)-.011*cos(107*t)
-            endZ+=.029*fraction*cos(pi*t)
-            endX-=.017*fraction
+            fraction=sin(pi*a)**1.42
+            endY+=.026*fraction-.013*sin(64*t+s)-.009*cos(107*t)
+            endY+=.0045*sin(251*t+3*s)+.0042*cos(146*t-2*s)
+            endZ+=.015*fraction*cos(pi*t)
+            endX-=.014*fraction
             phase=cos(tau*a+.12*sin(6*u+14*t))
             billow=sin(pi*u)
             flow=cos(2.1*pi*t+1.2*s)
             x=abs(start.x)+(endX-abs(start.x))*u
-            x+=(.007+.0063*phase+.012*flow)*billow
+            x+=(.013+.0082*phase+.015*flow)*billow
             x+=.0037*sin(46*t+u*9)*u
-            y=start.y*(1-u)+endY*u+.0083*phase*billow
+            y=start.y*(1-u)+endY*u+.0112*phase*billow
             y+=.009*sin(5*u+4*t)*billow
             z=start.z*(1-u)+endZ*u+.0056*sin(tau*a)*billow
-            z+=(-.017*cos(t*pi)+.0065*flow)*billow
+            z+=(-.021*cos(t*pi)+.0086*flow)*billow
             p=V((s*x,y,z))
             row.append(p)
             if i and j and (i,j) not in tears:
@@ -348,7 +364,7 @@ def fan(s):
                 b=min(m-j-1,span)
                 track=[rows[j+q][i+min(9,int(q*1.18))]+V((s*.00021,0,0)) for q in range(b+1)]
                 strand((30,'94664e'),track,[.00036-.00031*q/b for q in range(b+1)],3)
-        tip=path[-1]+(path[-1]-path[-2]).normalized()*rand.uniform(.008,.027)
+        tip=path[-1]+(path[-1]-path[-2]).normalized()*rand.uniform(.002,.016)
         strand((30,'784429'),path[-8:]+[tip],[.001,.0017,.0019,.0021,.0021,.0021,.002,.0018,.00027],6)
         if rand.random()<.74:
             bead((56,'84412a'),tip,rand.uniform(.00125,.00246),rand.uniform(.004,.0094))
@@ -367,21 +383,62 @@ def fan(s):
     grid((31,'422821'),root)
 
 
+def dorsal_fan(s):
+    """A smaller fan bridging the back of the ribs under the side plates."""
+    rng=Random(5523+s)
+    n,m=61,30
+    rows=[];faces=[];holes=[]
+    for j in range(m):
+        v=j/(m-1)
+        row=[]
+        for i in range(n):
+            t=i/(n-1)
+            bay=sin(pi*(i%10)/10)**1.47
+            x=.039+.149*t+.049*v*t+.0064*sin(14*t+3*v)
+            y=1.362+.089*t-v*(.303-.025*t+.036*cos(pi*t))
+            y+=.059*(1-t)**3+.033*bay*v**3+.014*sin(14*t+1.23*s)*v
+            z=.156+.033*cos(1.92*t)+.024*sin(pi*v)-.067*t*t
+            z+=.015*cos(pi*12*t+.45*sin(5*v))+.0036*sin(19*t+v)
+            point=V((x*s,y,z))
+            row.append(point)
+            if i and j:
+                k=(j-1)*n+i
+                if j>m-6 and rng.random()<.14:holes.append((i,j))
+                else:faces.append((k-1,k,k+n,k+n-1))
+        rows.append(row)
+    ob=mesh(f"{geometry.prefix}_30_Dorsal",[blender(p)for row in rows for p in row],
+            faces,(30,'355452'),[True]*len(faces))
+    uv=ob.data.uv_layers.new(name="Rays")
+    for loop in ob.data.loops:
+        k=loop.vertex_index
+        uv.data[loop.index].uv=(.04+.94*(k%n)/140,1.-(k//n)/(m-1))
+    for i,j in holes:
+        recess([rows[j-1][i-1],rows[j-1][i],rows[j][i],rows[j][i-1]],rng,True)
+    for i in range(0,n,10):
+        path=[r[i]for r in rows]
+        strand((30,'7d5d44'),path,[.00071+.00355*(1-q/m)**.77 for q in range(m)],7)
+        p=path[-1]
+        strand((30,'9a5839'),path[-3:]+[p+V((.009*s,-rng.uniform(.013,.036),.001))],
+               [.0022,.0025,.0021,.00029],7)
+    strand((30,'955534'),rows[-1],.00125,6)
+
+
 def spinal():
-    # The short overlapping pieces keep the central ridge covered as the
-    # shoulder blades move against the diagonal harness.
-    for k in range(7):
-        y=1.628-k*.066
-        z=.118+.0096*k
+    # The nape slides under the sagittal stripe. Carry each plate below
+    # the root of the next. Only a few millimetres of gap show at the lip.
+    rows=[]
+    for j in range(37):
+        t=j/36
+        w=.018+.052*sin(pi*t)**.87
+        z=.063+.084*t+.019*sin(pi*t)
+        rows.append([V((w*v,1.758-.269*t,z-.066*v*v))for v in [i/18 for i in range(-18,19)]])
+    grid((29,'9e8d76'),rows)
+    for k in range(8):
+        y=1.722-k*.069
+        z=.078+.093*min(1.,k/3)+.008*(k-3)
         def site(v,u,worn):
-            x=v*(.043+.026*u)
-            return V((x,y-u*(.104-.043*v*v)+worn,z+.051*u+.02*sin(pi*u)-.014*v*v+worn))
+            x=v*(.032+.042*u+.014*min(1.,k/2))
+            ridge=.01*cos(v*3.6)
+            return V((x,y-u*(.106-.033*v*v)+worn,z+.043*u+.019*sin(pi*u)-.018*v*v+worn+ridge))
         shell_leaf(site,1,23+k,False)
-    for i in (-1,1):
-        for j in range(5):
-            y=1.326-.055*j
-            keys=[(.011,y+.048,.156),(.052,y,.161),(.097,y-.031,.132),
-                  (.14-.006*j,y-.042,.096),(.162-.006*j,y-.039,.026)]
-            path=[V(path_sample(keys,j/4)) for j in range(17)]
-            strand((31,'3b2d26'),[(i*p.x,p.y,p.z)for p in path],
-                   [.004+.017*sin(pi*k/16)**.62 for k in range(17)],8)
+    for s in (-1,1):dorsal_fan(s)

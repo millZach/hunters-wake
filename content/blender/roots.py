@@ -84,3 +84,55 @@ def coverage():
     encoded=b'UWG1'+np.clip(np.rint(255*data),0,255).astype(np.uint8).tobytes()
     if not path.exists() or path.read_bytes()!=encoded:
         path.write_bytes(encoded)
+
+
+def plait(row,path,basis):
+    """Three locks cross alternately. Give each one a continuous direction
+    map in the otherwise unused interval between strands and scalp UVs.
+    """
+    from geometry import V, mesh, blender, tau
+    stride=3
+    n=stride*(len(path)-1)+1
+    steps=7
+
+    def sample(nodes,k):
+        j=min(len(nodes)-2,k//stride)
+        u=k/stride-j
+        a,b,c,d=(nodes[max(0,min(len(nodes)-1,j+l))] for l in (-1,0,1,2))
+        return b+.5*u*((c-a)+u*((2*a-5*b+4*c-d)+u*(3*(b-c)+d-a)))
+
+    centers=[sample(path,k) for k in range(n)]
+    axes=[sample(basis,k).normalized() for k in range(n)]
+    sides=[axes[j].cross(centers[min(j+1,n-1)]-centers[max(0,j-1)]).normalized() for j in range(n)]
+    length=[0.]
+    for j in range(1,n):
+        length.append(length[-1]+(centers[j]-centers[j-1]).length)
+    for lock,dye in enumerate(('322017','201613','3c2a20')):
+        fiber=[];radii=[]
+        for k,p in enumerate(centers):
+            j=k/stride
+            phase=j*(.932+.083*sin(row*3.62))+.297*sin(j*.32+row)+row*1.47+tau*lock/3
+            thick=min(1.,(j+.32)/7.4)*(.98+.089*sin(j*.76+row)+.061*sin(row*1.37))
+            # A figure eight in section gives two crossings per cycle.
+            offset=.0041*sin(phase)*sides[k]+.00182*sin(phase*2)*axes[k]
+            fiber.append(p+thick*offset)
+            radii.append(.00023+.00217*thick)
+        pts=[];faces=[];uv=[]
+        transverse=axes[0]
+        for k,p in enumerate(fiber):
+            along=(fiber[min(n-1,k+1)]-fiber[max(0,k-1)]).normalized()
+            transverse=(transverse-along.dot(transverse)*along).normalized()
+            across=along.cross(transverse).normalized()
+            for j in range(steps):
+                a=tau*j/steps
+                pts.append(blender(p+radii[k]*(cos(a)*transverse+.95*sin(a)*across)))
+                if k:
+                    q=steps*(k-1)
+                    a=q+j;b=q+(j+1)%steps
+                    faces.append((a,b,b+steps,a+steps))
+                    uv.extend((.003+.033*(j+x)/steps,1.-length[k-1+y]/length[-1])
+                              for x,y in ((0,0),(1,0),(1,1),(0,1)))
+        ob=mesh(f'CYB_head_25_Plait_{row}_{lock}',pts,faces,(25,dye),[True]*len(faces))
+        layer=ob.data.uv_layers.new(name='Weave')
+        for loop in ob.data.loops:
+            layer.data[loop.index].uv=uv[loop.index]

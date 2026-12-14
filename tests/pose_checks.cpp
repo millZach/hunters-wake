@@ -114,6 +114,23 @@ void checkFace(const Scene& scene) {
         }
     }
     if(!brow||!eyes[0]||!eyes[1])throw std::runtime_error("Missing facial surfaces");
+    // After UNORM conversion, each lock must preserve a nonzero direction.
+    const auto woven=[](const Vertex& v) {
+        return v.material==25 && v.uv[0]>131 && v.uv[0]<2621;
+    };
+    bool found=false;
+    for(auto i=draw.first;i<draw.first+draw.count;i+=3) {
+        const auto& a=scene.vertices[scene.indices[i]];
+        const auto& b=scene.vertices[scene.indices[i+1]];
+        const auto& c=scene.vertices[scene.indices[i+2]];
+        if(!woven(a)&&!woven(b)&&!woven(c))continue;
+        const int du=b.uv[0]-a.uv[0],dv=b.uv[1]-a.uv[1];
+        const int eu=c.uv[0]-a.uv[0],ev=c.uv[1]-a.uv[1];
+        if(!woven(a)||!woven(b)||!woven(c)||du*ev==dv*eu)
+            throw std::runtime_error("Hair tangent lost across a UV seam");
+        found=true;
+    }
+    if(!found)throw std::runtime_error("Missing braid directions");
 }
 
 void checkSideStep(const World& w,const Scene& scene,Role role) {
@@ -244,6 +261,50 @@ void checkContact(const Scene& scene,const World& w) {
     if(miss>.002f||jump>.035f) throw std::runtime_error("Contact separated from the jacket");
 }
 
+void checkKneel(const World& w,const Scene& scene) {
+    const auto& bind=scene.bind[int(Role::Cyborg)];
+    const auto draw=scene.draws[CyborgBody];
+    std::vector<Vertex> sample;
+    for(auto i=draw.first;i<draw.first+draw.count;i+=19) {
+        const auto& vertex=scene.vertices[scene.indices[i]];
+        if(vertex.position.y<.63f)sample.push_back(vertex);
+    }
+    // Both sides and both starting heights. The trailing boot must stay on
+    // this side of a wall or change of level, even during the swing.
+    for(int obstruction:{0,1,2})for(int side:{1,-1})for(bool low:{false,true}) {
+        auto stage=w;
+        if(obstruction)stage.solids.push_back({{1,3.6f,-2.83f},{2.5f,obstruction==1?5.f:3.699f,-2.34f}});
+        View v{};
+        v.observer=true;v.contactSide=side;v.finishAge=0;
+        v.match.phase=Phase::Result;v.match.outcome=Outcome::Contact;v.match.winner=0;
+        auto& a=v.match.players[0];auto& k=v.match.players[1];
+        a.active=k.active=a.grounded=k.grounded=true;
+        k.role=Role::Cyborg;k.feet={1.8f,3.6f,-2.01f};k.yaw=3.14159265f;
+        a.role=Role::Alien;a.feet={1.8f,3.6f,-1.2f};
+        k.crouched=low;v.remoteLow=float(low);
+        const int toe=side>0?20:16;
+        for(int i=0;i<=90;++i) {
+            v.finishAge=v.seconds=i*dt;
+            advanceStride(v,scene.bind,stage,dt);
+            Matrices pose{};
+            animate(pose,scene.bind,v,stage);
+            const auto rear=vec3(pose[toe]*glm::vec4(xyz(bind[toe]),1));
+            if(obstruction&&rear.z>.27f)throw std::runtime_error("Trailing boot inside wall or step");
+            if(obstruction)continue;
+            float cap=10,sole=10;
+            for(const auto& p:sample) {
+                const float h=skin(pose,p).y;
+                if(!std::isfinite(h)||h<-.006f)throw std::runtime_error("Kneeling below the deck");
+                if(p.position.x*side>0) {
+                    if(p.position.y<.18f)sole=std::min(sole,h);
+                    if(p.position.y>.31f)cap=std::min(cap,h);
+                }
+            }
+            if(i>=52&&(sole>.012f||cap>.014f))throw std::runtime_error("Floating knee or trailing toe");
+        }
+    }
+}
+
 void checkRecall(const World& w,const Scene& scene,Role role) {
     View v{};
     v.match.phase=Phase::Hunt;
@@ -279,6 +340,7 @@ int main(int argc,char** argv) try {
     const auto scene=readScene(path,w.fingerprint);
     checkFace(scene);
     checkContact(scene,w);
+    checkKneel(w,scene);
     checkSensor(scene,w);
     for(auto role:{Role::Cyborg,Role::Alien}) {
         Stats s;

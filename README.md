@@ -11,9 +11,9 @@ After you build, you can spend time on a second cell or take up a position. Two 
 When the barriers drop, the hunt lasts up to two minutes. The lower yard floods over the first 23 seconds. Mantle moves through deep water more easily. Kestrel can stay dry and keep a long sightline on the exposed upper walk.
 
 - **Kestrel**, the cyborg, needs 1.15 seconds of focus within 25 metres. You can correct a brief slip in aim. Solid cover and Mantle’s pulse break the track immediately.
-- **Mantle**, the alien, reaches automatically when facing Kestrel within 1.83 metres. Stay facing her for about 0.22 seconds and close to 1.05 metres to tag. Turning away or losing sight behind cover cancels the reach. Pulse to break a track and sprint through open ground. You can’t tag during the 1.4-second pulse or the following third of a second. The pulse recharges after eight seconds.
+- **Mantle**, the alien, reaches automatically when facing Kestrel within 1.83 metres. Stay facing her for about 0.22 seconds and close to 1.05 metres to tag. Turning away or losing sight behind cover cancels the reach. Pulse to break a track and sprint through open ground. You can’t tag during the 1.4-second pulse or the following third of a second. Watch Mantle’s gills for a violet wave during the pulse and an amber glow during recovery. The pulse recharges after eight seconds.
 
-A first tag consumes the victim’s shelter and gives both sides four seconds to separate. A tag without a shelter wins. Ready up to trade roles and play another round.
+A first tag consumes the victim’s shelter and gives both sides four seconds to separate. A tag without a shelter wins. At close range your view follows the other hunter as they drop to one knee. Move the camera to take control immediately. Ready up to trade roles and play another round.
 
 The final bell opens the upper beacon for the last 25 seconds. Standing alone inside its lights earns control time. A tag can still win on the last tick. At timeout the longer hold wins. Equal control goes to whoever forced a recall, with a draw if both records match.
 

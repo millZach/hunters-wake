@@ -62,7 +62,7 @@ def eyes(side, skin_point, strand, skin, head):
     def lid(t,upper):
         curve=sin(pi*t)**.82
         px=.01746+.02894*t
-        py=1.63257+.00156*t+(.00531 if upper else -.00417)*curve
+        py=1.63257+.00156*t+(.00576 if upper else -.00432)*curve
         py+=(.00036 if upper else -.00026)*sin(t*tau)
         py+=.00037*side*t
         pz=-.14164+.00913*t-.00566*curve
@@ -97,8 +97,8 @@ def eyes(side, skin_point, strand, skin, head):
                 u=k/(m-1)
                 q=p.lerp(border,u)
                 # Roll the lid into a recessed crease under the brow bone.
-                fold=.00051*math.exp(-((u-.745)/.224)**2) if upper else 0
-                q.z-=(.00122 if upper else .00084)*sin(pi*u)*width-fold*width
+                fold=.00079*math.exp(-((u-.757)/.168)**2) if upper else 0
+                q.z-=(.00158 if upper else .00112)*sin(pi*u)*width-fold*width
                 grid.append(q)
                 if j and k:
                     a=j*m+k
@@ -107,22 +107,28 @@ def eyes(side, skin_point, strand, skin, head):
         def taper(width):
             return [.00008+width*sin(pi*i/40)**.59 for i in range(41)]
         if upper:
-            strand(brown,rim,taper(.00032),6)
+            strand(brown,rim,taper(.000414),7)
             for j in range(71):
                 t=.093+.868*(j+hairs.uniform(-.4,.4))/71
                 a=lid(t,True)
-                length=hairs.uniform(.66,1.14)*sin(pi*t)**.36
-                flick=V((side*(.00072+.00157*t),.00051,-.00286-.00256*t))*length
-                strand(brown,[a,a+flick*.5,a+flick+V((side*.00033,.00139*length,-.00016))],
-                       [.000093,.000063,.000013],4)
+                length=hairs.uniform(.69,1.22)*sin(pi*t)**.31
+                # The rain pulls neighbouring lashes into small fans. A
+                # curved tip cuts a readable edge against the upper lid.
+                sweep=.00071+.00251*t+.00062*sin(j*1.36)
+                flick=V((side*sweep,.00021,-.00343-.00284*t))*length
+                path=[a,a+.43*flick-V((0,.00044,0)),
+                      a+.79*flick+V((0,.00061*length,0)),
+                      a+flick+V((side*.00052,.00294*length,-.00012))]
+                width=.000132 if j%3 else .000186
+                strand(brown,path,[width,width*.85,width*.56,.000013],4)
         else:
-            strand((24,'b77560'),[p+V((0,.00012,-.00016)) for p in rim],taper(.000129),5)
+            strand((24,'b77560'),[p+V((0,.00012,-.00016)) for p in rim],taper(.000187),5)
             for j in range(37):
                 t=.177+.764*(j+hairs.uniform(-.39,.39))/37
                 a=lid(t,False)
                 d=V((side*.00117*t,-.00116,-.00154))*hairs.uniform(.5,1.12)
                 strand((25,'482e24'),[a,a+d*.49,a+d+V((0,-.00024,0))],
-                       [.000063,.000041,.000009],3)
+                       [.000092,.000057,.000009],3)
     ellipsoid((24,'9a5143'),(side*.0186,1.63272,-.1422),(.00134,.00055,.00042),14,9)
 
 

@@ -104,6 +104,8 @@ def bodice(a,y,lift=0):
     fold+=.0074*pleat(y-1.333+.055*abs(sx)+.026*sin(6*a),.019)*sx*sx
     fold+=.004*sin(13*a-6*y)*bell((y-1.381)*11)
     fold+=.0016*cos(19*a+38*y)*sin(14*a-31*y)
+    fold+=.0023*pleat(y-1.253-x*.75+.015*sin(6*a),.009)*front
+    fold+=.00137*sin(11*a-43*y)*sin(9*a+62*y)
     fold+=lift
     # Flat-cut back and small gather under each arm.
     zz=z-(d+fold)*cz-.013*front*bell((y-1.319)/.048)*bell((abs(sx)-.50)/.38)
@@ -117,7 +119,7 @@ def storm_flap():
     # An overlapping, double-stitched storm flap. Its edge curves back from
     # the shoulder towards the opposite hip. Storm hardware is concealed.
     def bind_angle(t):
-        return path_sample([(-.112,),(.159,),(.48,),(.721,),(.53,),(.054,),(-.49,)],t*6)[0]
+        return path_sample([(.058,),(-.179,),(-.458,),(-.72,),(-.684,),(-.168,),(.44,)],t*6)[0]
     rows=[]
     for i in range(87):
         t=i/86
@@ -126,19 +128,25 @@ def storm_flap():
         row=[]
         for j in range(20):
             k=j/19
-            angle=a-.458*k
-            lift=.003+.0055*(1.-k)+.0016*sin(3.14159*k)
+            angle=a+.482*k
+            lift=.0043+.0059*(1.-k)+.0018*sin(pi*k)
             ripple=.0029*sin(9*t+5*k)*sin(pi*k)
             row.append(bodice(angle,y,lift+ripple))
         rows.append(row)
-    panel(CLOTH,rows,flip=True)
+    panel(CLOTH,rows)
+    edge=[r[0] for r in rows]
+    panel(LINING,[edge,[p+V((.001,0,.0071))for p in edge]])
     for i in (0,2,16,19):
         path=[row[i] for row in rows]
         if i in (0,19):mark(BIND,path,.00182)
         else:stitches(path,.0059,(0,0,-.00125),.00054)
-    for t in (.09,.55,.86):
-        p=rows[int(t*86)][4]
-        tube((6,'7e563a'),p,p+V((0,0,-.0028)),.0045,12)
+    for t in (.067,.574,.875):
+        j=int(t*86)
+        p=rows[j][4]
+        normal=(rows[j+1][4]-rows[j-1][4]).cross(rows[j][5]-rows[j][3]).normalized()
+        tube((6,'77583e'),p,p+normal*.0018,.0055,17)
+        tube(TRIM,p+normal*.0018,p+normal*.0026,.0041,17)
+        tube((6,'664835'),p+normal*.0026,p+normal*.0031,.0028,16)
     mark(WORN,rows[0],.00131)
 
 
@@ -186,20 +194,79 @@ def collar():
 
 
 def shoulders():
-    rows=[]
-    for j in range(27):
-        t=j/26
-        row=[]
-        for i in range(72):
-            a=.5*pi+pi*i/71
-            y=1.451-.137*t-.025*cos(4*a)*t+.011*sin(5*a)
-            row.append(bodice(a,y,.006+.017*t**2+.0036*sin(a*9)*t))
-        rows.append(row)
-    panel(CLOTH,rows,flip=True)
-    for i in (1,24,26):
-        mark(BIND if i!=24 else WORN,rows[i],.00157,(0,0,.00173))
-    for side in (0,-1):
-        mark(BIND,[r[side]for r in rows],.00221)
+    # Two loose storm vents. The upper one arches away from the back,
+    # shading the short, straighter panel over the waist. The straps are
+    # fitted over both vents after sewing the turned hems.
+    for upper in (False, True):
+        rows=[]
+        for j in range(36):
+            t=j/35
+            row=[]
+            for i in range(85):
+                v=i/84
+                a=pi*(.5+v) if upper else pi*(.616+.768*v)
+                arch=sin(pi*v)
+                if upper:
+                    top=1.432+.019*arch+.004*sin(4*a)
+                    hem=1.278+.069*arch**1.72+.0041*sin(7*a+.92)
+                    ease=.006+.039*t**2+.0073*arch+.0044*sin(9*a+3*t)*t
+                else:
+                    top=1.383+.013*arch
+                    hem=1.204+.006*sin(3*a)-.013*arch+.0034*cos(7*a)
+                    ease=.0015+.017*t*t+.0032*sin(11*a+t*1.8)*t
+                y=top+(hem-top)*t
+                ease+=.0026*sin(6*a-2*t)+.0012*sin(21*a+4*t)
+                ease+=.002*pleat(1.-t-.033,.031)
+                row.append(bodice(a,y,ease))
+            rows.append(row)
+        panel(CLOTH,rows,flip=True)
+        inner=[p+V((-p.x*.018,.0021,-.0036))for p in rows[-1]]
+        panel(LINING,[rows[-1],inner],flip=True)
+        panel(LINING,[inner,[p+V((0,.014,-.0015))for p in inner]],flip=True)
+        for side in (0,-1):
+            mark(BIND,[r[side]for r in rows],.0018)
+        mark(BIND,rows[-1],.00157)
+        stitches(rows[-3],.0057,(0,0,.00163),.00046)
+        if not upper:
+            for col in (41,43):
+                mark(BIND,[row[col]for row in rows],.001,(0,0,.00176))
+
+
+def adjuster(rows,i,side):
+    # A round-edged slide with a captive centre bar. Follow both the
+    # across-body slope and the pitch of the stretched leather underneath.
+    out=V((0,0,side))
+    p,q=rows[i][0],rows[i][-1]
+    across=(q-p).normalized()
+    rise=(rows[i+2][4]-rows[i-2][4]).normalized()
+    normal=across.cross(rise).normalized()*side
+    if normal.dot(out)<0:normal=-normal
+    center=(p+q)*.5+normal*.0039
+    half=(q-p).length*.5+.00132
+    def point(x,y,z=0):
+        return center+x*across+y*rise+z*normal
+    loop=[]
+    for j in range(4):
+        a=pi*.5*j
+        x=(half-.0023)*(1 if j in (0,3) else -1)
+        y=.0071*(1 if j<2 else -1)
+        for k in range(6):
+            angle=a+pi*.1*k
+            loop.append(point(x+.0023*cos(angle),y+.0023*sin(angle)))
+    strand(TRIM,closed(loop),.00183,9)
+    tube(TRIM,point(-half,0),point(half,0),.00148,10)
+    tube(TRIM,point(-.0088,0),point(.0088,0),.00213,12)
+    strand(TRIM,[point(0,0,.0016),point(.0003,.005,.0022),point(.0005,.011,.0016)],.00112,8)
+    # The strap doubles back through the slot. Allow the cross bar to
+    # hide the join and keep the bar tack clear of the return loop.
+    tab=[]
+    for j in range(5):
+        tab.append([x+normal*(.00196+.0015*(j/4)**3)for x in rows[i-5+j]])
+    panel(HIDE,tab,flip=side>0)
+    mark(CORD,tab[0],.00151)
+    for j in (1,2):stitches(tab[j],.0047,out*.00095,.00047,EDGE)
+    for j in (i-6,i-7):
+        strand(CORD,[x+out*.0024 for x in rows[j]],.00205,7)
 
 
 def coat():
@@ -285,7 +352,7 @@ def sleeve(s):
         # The large outer tube hangs across the elbow. Shorter, steeper
         # pinches meet it on the inside. No two folds circle the entire limb.
         for h,slope,depth,width,phase in [
-            (.944,.027,.0106,.011,1.1),(.989,-.036,.0127,.014,2.5),
+            (.944,.027,.0106,.011,1.1),(.989,-.036,.0107,.014,2.5),
             (1.027,-.041,.0098,.017,-.23),(1.064,-.023,.0118,.012,.08),
             (1.096,.031,.0137,.011,1.1),(1.135,.043,.0104,.016,.371),
             (1.169,.035,.0154,.013,2.971),(1.216,-.012,.0088,.014,1.2),
@@ -293,14 +360,20 @@ def sleeve(s):
             (1.355,.04,.0054,.017,2.11)]:
             u=a+phase+s*.37
             line=y-h+slope*sin(u)+.0064*sin(2*u+4*y)+.0021*sin(4*a-13*h)
-            delta+=depth*pleat(line,width)*(.55+.45*cos(u+phase))
+            weight=.52+.48*cos(u+phase)
+            delta+=depth*weight*(.86*pleat(line,width)
+                +.163*pleat(line+.016+.005*sin(4*u),width*.52))
+        # Fine pulls at the inset seam and long compression folds at the cuff.
+        delta+=.0028*bell((y-1.051)/.107)*sin(6*a-13*y+s)*cos(4*a+21*y)
+        delta+=.0024*bell((y-1.34)/.084)*pleat(y-1.334-.039*cos(3*a+s),.007)
         delta+=elbow*(.0041*cos(5*a+y*21)+.0022*sin(8*a-y*19))
         delta+=bell((y-1.332)*11.)*.0067*pleat((a-1.71)+3.89*(y-1.316),.162)
         delta+=bell((y-1.351)*13.)*.0042*cos(a*9+21*y)
-        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.92-.29*elbow)
-        d*=1-.068*bell((y-1.30)/.146)
+        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.89-.29*elbow)
+        d*=1-.094*bell((y-1.30)/.146)-.065*bell((y-1.011)/.106)
+        w*=1-.057*bell((y-1.035)/.125)
         return V((s*(x+sa*(w+delta+lift)),y,z-ca*(d+delta+lift)))
-    rows=[loop(arm,.891+.561*j/109,60) for j in range(110)]
+    rows=[loop(arm,.891+.561*j/134,68) for j in range(135)]
     panel(CLOTH,rows,True,s<0)
     # A fitted elbow patch, the inside seam and the eased armhole.
     elbow=[]
@@ -346,7 +419,7 @@ def straps():
             center=s*(.114+.026*u-.009*sin(tau*u))
             a=[];b=[]
             for k in range(n):
-                x=center+.0245*(k/8-.5)
+                x=center+.0251*(k/8-.5)
                 outward=.0044+.00093*sin(pi*k/8)
                 for side,r in [(-1,a),(1,b)]:
                     hit=tree.ray_cast((x,y,side*.45),(0,0,-side),.441)[0]
@@ -380,15 +453,51 @@ def straps():
             out=V((0,0,.00126*side))
             for col in (1,7):
                 stitches([r[col]for r in rows],.0064,out,.00038,EDGE)
-            for i in (19,57):
-                p,q=rows[i][0]+out*3,rows[i][-1]+out*3
-                rise=V((0,.009,0))
-                for end in (p,q):
-                    beam(TRIM,end-rise,end+rise,.00265)
-                for edge in (rise,-rise,-out):
-                    beam(TRIM,p+edge,q+edge,.00336)
-                for j in (i-5,i-6):
-                    strand(CORD,[x+out*1.8 for x in rows[j]],.00227,6)
+            for i in ((20,58) if side<0 else (22,)):
+                adjuster(rows,i,side)
+
+
+def roll():
+    """Canvas wrapped over itself under a pair of tight leather straps."""
+    def wrap(x,a,lift=0):
+        u=abs(x)
+        grip=bell((u-.115)/.021)
+        fold=.0036*cos(3*a+24*x)+.0027*sin(6*a-16*x)+.0019*cos(11*a+8*x)
+        gather=.0029*pleat(u-.147+.009*sin(5*a+4*x),.009)
+        r=.072-.0084*grip+(.99-.84*grip)*(fold+gather)+lift
+        return V((x,1.056-r*cos(a)-.0029*cos(18*x),.175+r*sin(a)))
+    def turn(x):
+        a=2.144+.21*sin(11*x)+.056*cos(51*x)
+        # The last turn ends in an overlapping edge with a stitched hem.
+        return [wrap(x,a+tau*j/76,.0063*(j/76-.7))for j in range(77)]
+    rows=[turn(x*.176/40)for x in range(-40,41)]
+    panel((17,'524437'),rows)
+    for k in (-3,-1):
+        path=[r[k]for r in rows]
+        mark(EDGE if k==-1 else CORD,path,.00172)
+        if k==-3:stitches(path,.006,(0,.0017,.0015),.00062)
+    for s in (-1,1):
+        edge=rows[0 if s<0 else -1]
+        center=V((s*.176,1.056,.175))
+        geom(WEB,[center]+edge,[(0,i+2,i+1)if s>0 else(0,i+1,i+2)for i in range(len(edge)-1)])
+        spiral=[]
+        for j in range(286):
+            t=j/285
+            a=2.194+tau*(t-1)*4.68
+            p=center.lerp(wrap(s*.176,a),.073+.904*t)
+            p.x+=s*(.0017+.0026*sin(a*2+t*27))
+            spiral.append(p)
+        strand(HIDE,spiral,.00578,9)
+        mark(EDGE,edge,.0025)
+        strap=[]
+        for j in range(81):
+            angle=tau*j/80
+            strap.append([wrap(s*.115+.0035*(k-4),angle,.0052)for k in range(9)])
+        panel(WEB,strap,flip=True)
+        for k in (0,8):
+            mark(EDGE,[row[k]for row in strap],.00163)
+            stitches([row[1 if k==0 else 7]for row in strap[8:33]],.0059,(0,0,.00139),.00046)
+        adjuster(strap,21,1)
 
 
 def belt():
@@ -406,9 +515,11 @@ def belt():
     center=V((.019,1.06,-.112))
     for s in (-1,1):
         p=center+V((s*.031,0,0))
-        beam(TRIM,p+V((0,-.022,0)),p+V((0,.022,0)),.0054,.0067)
+        tube(TRIM,p+V((0,-.02,0)),p+V((0,.02,0)),.0034,12)
         p=center+V((0,s*.02,0))
-        beam(TRIM,p+V((-.031,0,0)),p+V((.031,0,0)),.0056,.0067)
+        tube(TRIM,p+V((-.031,0,0)),p+V((.031,0,0)),.0033,12)
+        for end in (-.031,.031):
+            ellipsoid(TRIM,p+V((end,0,0)),(.00345,.00345,.00345),10,7)
     for x,mat in ((.008,HIDE),(-.044,WEB),(.063,TRIM)):
         box(mat,(x,1.06,-.115),(.013,.041,.006))
     beam(TRIM,center+V((-.033,0,-.005)),center+V((-.005,.001,-.004)),.0037)

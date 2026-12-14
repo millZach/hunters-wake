@@ -180,8 +180,26 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const float time=v.seconds;
     const float stride=own?v.localStride:v.stride;
     const auto gait=v.gait[index].ready?v.gait[index]:planStride(v,index,bind,world);
-    const float low=gait.low;
-    const float aim=own?v.localAim:v.remoteAim;
+    const bool tagged=(v.match.outcome==Outcome::Focus||v.match.outcome==Outcome::Contact)&&
+                      v.match.winner==1-index;
+    const auto stagger=motion::sample(motion::stagger,tagged?v.finishAge:0.f);
+    // Keep the authoritative body and the first-person eye stationary.
+    // Use the existing grounded leg solver to take the weight at the end.
+    const float collapse=stagger.a*(p.grounded&&!p.vault?1.f:0.f);
+    float kneel=0;
+    if(!alien && collapse>0) {
+        // Make space behind the struck shoulder for the trailing boot.
+        // A step, drop, or wall keeps both feet at the original support.
+        const float c=std::cos(p.yaw),s=std::sin(p.yaw);
+        const auto heel=Vec3{p.feet.x+c*.18f*v.contactSide-s*.609f,
+                             p.feet.y,p.feet.z+s*.18f*v.contactSide+c*.609f};
+        auto start=p.feet,finish=heel;
+        start.y+=.146f;finish.y+=.146f;
+        if(std::abs(supportOffset(world,v.match,heel))<.037f &&
+           lineOfSight(world,v.match,start,finish))kneel=glm::smoothstep(.197f,.66f,v.finishAge);
+    }
+    const float low=std::lerp(gait.low,alien?1.f:std::lerp(std::max(.604f,gait.low),.816f,kneel),collapse);
+    const float aim=(own?v.localAim:v.remoteAim)*(1-stagger.b);
     const float speed=p.vault?0.f:std::hypot(p.velocity.x,p.velocity.z);
     const float run=std::clamp(speed/6.6f,0.f,1.f)*(1.f-.66f*low);
     const float moving=std::clamp(speed/2.19f,0.f,1.f);
@@ -202,7 +220,6 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const float t=1.f-std::abs(action);
     const auto task=action<0?motion::sample(motion::unfold,t):motion::sample(motion::pickup,t);
     const auto follow=motion::sample(motion::finish,v.finishAge);
-    const bool tagged=(v.match.outcome==Outcome::Focus||v.match.outcome==Outcome::Contact)&&v.match.winner==1-index;
     const float flinch=tagged?follow.b:0.f;
     const auto pulse=motion::sample(motion::veil,alien?(veilCycle-p.pulse)*dt:.0f);
     const auto pursuit=motion::sample(motion::intercept,alien?v.contactReach:0.f);
@@ -221,31 +238,34 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     // Rest principally on one foot. The pelvis settles over it while the
     // free shoulder and the head balance the weight in opposite directions.
     const float quiet=(1-moving)*(1-low)*(1-aim)*(1-std::max({pursuit.b,protect.b,task.b,flinch}));
-    const float idle=quiet*(p.grounded&&!p.vault?1.f:0.f);
+    const float idle=quiet*(p.grounded&&!p.vault?1.f:0.f)*(1-stagger.a);
     const float poise=idle*(alien?-.91f:1.f)*(.84f+.19f*std::sin(.93f*time+.72f));
     const float settle=std::sin(time*(alien?1.27f:1.68f)+.8f);
     const float tuck=gait.tuck;
-    const float drop=(alien?.392f:.456f)*low-(alien?.074f:.119f)*tuck+(alien?.021f:.005f)+.026f*run+carry.a*moving+idle*(alien?.043f:.013f)
-        +.013f*aim+(own?.046f*v.landing:0.f)+.193f*pick+.043f*flinch+.142f*brace.b+.084f*push+
-        (.031f*pursuit.b+.027f*protect.b)*(1.f-low);
-    const float lean=.047f+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.124f:.021f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
-        .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+.726f*brace.b;
+    const float crouch=(alien?.392f:.456f)*low-(alien?.074f:.119f)*tuck+(alien?.021f:.005f)+.026f*run+carry.a*moving+idle*(alien?.043f:.013f)
+        +.013f*aim+(own?.046f*v.landing:0.f)+.193f*pick+(.043f-.02f*low)*flinch+.142f*brace.b+.084f*push+
+        (.031f*pursuit.b+.027f*protect.b)*(1.f-low)+collapse*(alien?.019f:.034f);
+    // Keep the loaded knee planted as breathing and recoil move the trunk.
     const float lift=.0038f*breathe;
+    const float drop=std::lerp(crouch,.448f+lift,kneel*glm::smoothstep(.36f,.696f,v.finishAge));
+    const float lean=.047f+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.124f:.021f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
+        .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+.726f*brace.b+stagger.b*(alien?.352f:.073f)-.449f*kneel;
     const float recoil=tagged?follow.c:0.f;
     const float turn=task.c+.208f*poise+v.contactSide*(.236f*pursuit.b-.183f*protect.c+
-                     (alien?.142f:.238f)*flinch);
+                     (alien?.142f:.238f)*flinch-.276f*stagger.b);
     auto pivot=[&](int n){return xyz(bind[n]);};
     // Transfer weight over the lead toes and raise the trailing hock.
     // Avoid a forward slide through a nearby opponent.
     const float press=pursuit.b*(1-.55f*low)*(p.grounded?1.f:0.f);
-    skin[0]=move({.021f*sway+.033f*press*v.contactSide+.048f*poise,-drop+lift-.019f*press,
-                  .084f*low+.063f*recoil-.075f*press})*
+    skin[0]=move({.021f*sway+.033f*press*v.contactSide+.048f*poise-(.081f-.073f*kneel)*collapse*v.contactSide,
+                  -drop+lift-.019f*press,
+                  .084f*low+.063f*recoil-.075f*press+(alien?.053f:.19f-.115f*kneel)*collapse})*
         spin(pivot(0),{-.08f*low,carry.b*moving-.1f*poise,.032f*sway+.049f*poise});
     skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn+.1f*poise,-.045f*poise-.091f*lateral});
-    skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch-.041f*poise});
-    const float glance=own?0.f:v.glance;
-    skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch,-.54f*turn-.53f*carry.c*moving+.37f*glance,0});
-    skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch+.239f*flinch-(alien?0.f:.069f)*(1.f-aim),
+    skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch-.041f*poise-.15f*stagger.b*v.contactSide});
+    const float glance=own?0.f:v.glance*(1-stagger.b);
+    skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch*(1-stagger.b)-(alien?.49f:.54f)*stagger.b,-.54f*turn-.53f*carry.c*moving+.37f*glance,0});
+    skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch*(1-stagger.b)+.239f*flinch-.474f*stagger.b-(alien?0.f:.069f)*(1.f-aim),
         -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance,.017f*breathe+.108f*flinch-.069f*glance+.036f*poise+.067f*lateral});
     FootPlacement feet[2];
     float hipAdjust=0;
@@ -260,6 +280,14 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             toePitch-=.118f*press;
         }
         sole.y+=jump*(.122f+.048f*side);
+        if(side==v.contactSide && kneel>0) {
+            const float liftBoot=std::sin(kneel*3.14159265f);
+            sole.x=std::lerp(sole.x,side*.171f,kneel);
+            sole.z=std::lerp(sole.z,.46f,kneel);
+            sole.y+=.095f*liftBoot+.118f*kneel;
+            toePitch=std::lerp(toePitch,-1.09f,kneel);
+            roll=std::lerp(roll,-1.16f,kneel);
+        }
         if(p.vault) {
             // Drive the lead leg up the near face. Keep the trail leg behind
             // the lip until the hips can carry it onto the crate.
@@ -300,7 +328,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     for(int s=0;s<2;++s) {
         const float side=s?1.f:-1.f,phase=gait.feet[s].phase;
         const int arm=s?9:5,thigh=s?17:13;
-        leg(skin,bind,thigh,feet[s],side,std::max(low,brace.c));
+        leg(skin,bind,thigh,feet[s],side,std::max(low,brace.c)*(side==v.contactSide?1-kneel:1.f));
         // Arms move past the hips in counterphase. At a sprint, anticipate
         // the opposite heel strike without copying the foot's abrupt landing.
         const float wave=side*std::cos(stride+1.016f)*moving;
@@ -387,9 +415,43 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 taskPose(skin,bind,arm+1,side,true,pursuit.c,wrist,{side*.092f,-.138f,-.211f});
             }
         }
+        if(collapse>0 && stagger.c>.001f) {
+            // The trailing arm falls free while the hand on the loaded
+            // side catches the body. The two species have different spans.
+            const bool heavy=side==-v.contactSide;
+            const float weight=stagger.c;
+            const float height=alien?(heavy?.272f:.414f):(heavy?.63f:.899f)-.34f*(low-.604f);
+            const float forward=alien?(heavy?.572f:.359f):(heavy?.276f:.194f);
+            vec3 wrist{side*(alien?.436f:heavy?.266f:.177f),height,-forward-shift};
+            vec3 direction{-.036f*side,heavy?-.122f:-.157f,heavy?-.137f:-.053f};
+            if(!alien&&!heavy) {
+                direction={-.166f*side,.029f,.006f};
+                wrist=glm::mix(wrist,point(skin[2],{.132f*side,1.192f,-.218f}),kneel);
+            } else if(!alien) {
+                const auto knee=point(skin[thigh],pivot(thigh+1));
+                wrist=glm::mix(wrist,knee+vec3(.043f*side,.098f,.056f),kneel);
+                direction=glm::mix(direction,vec3(-.05f*side,-.056f,-.179f),kneel);
+            }
+            taskPose(skin,bind,arm+1,side,alien,weight,wrist,direction);
+        }
     }
 }
 } // namespace
+
+float resultPitch(const Match& match,int seat,float pitch,float age) {
+    if(match.phase!=Phase::Result || match.outcome!=Outcome::Contact ||
+       match.winner!=seat || age<=.229f)return 0.f;
+    const auto& self=match.players[seat];
+    const auto& other=match.players[1-seat];
+    const auto v=xyz(bodyOrigin(other))-xyz(bodyOrigin(self));
+    const auto distance=std::hypot(v.x,v.z);
+    if(distance<.15f || distance>contactRange+.02f ||
+       v.x*std::sin(self.yaw)-v.z*std::cos(self.yaw)<.69f*distance)return 0.f;
+    const float end=std::atan2(v.y+1.028f-(self.crouched?eyeLow:eyeStanding),distance);
+    // Follow the shoulder only as far as the lower centre of the frame.
+    // No horizontal steering, no rewind and no adjustment if already low.
+    return std::clamp(end+.095f-pitch,-.463f,0.f)*glm::smoothstep(.229f,.941f,age);
+}
 
 void updateGestures(View& v,const Match& m,float delta,const World& w) {
     const bool fresh=m.round!=v.match.round || m.phase==Phase::Waiting||m.tick<v.match.tick;
@@ -468,9 +530,9 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     else if(recalled==1-alien) v.contactReach=1.f;
     else v.contactReach=std::lerp(v.contactReach,contact,1-std::exp(-delta*(contact>0?65.f:12.f)));
     if(contact<.01f&&v.contactReach<.067f)v.contactLatched=false;
-    const float track=(recalled==alien || m.outcome==Outcome::Focus)?1.f:
+    const float track=m.outcome==Outcome::Focus?1-glm::smoothstep(.026f,.196f,v.finishAge):recalled==alien?1.f:
                       (won||a.escape||c.escape)?0.f:c.focus;
-    v.focusLight=std::lerp(v.focusLight,track,1-std::exp(-delta*(track>0?36.f:13.f)));
+    v.focusLight=veiled(a)?0.f:std::lerp(v.focusLight,track,1-std::exp(-delta*(track>0?36.f:13.f)));
 }
 
 void animate(std::array<glm::mat4,jointCount*3>& palettes,const std::array<BindPose,2>& rigs,const View& view,const World& world) {

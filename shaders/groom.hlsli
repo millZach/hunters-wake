@@ -27,6 +27,35 @@ float3 wetHair(Surface i,float3 n,float3 view,float3 sky,float occlusion,bool ca
     float speck=smoothstep(.41,.88,strand.b);
     float edge=pow(1.-saturate(dot(n,view)),3.);
     float up=saturate(.49+.51*n.y);
+    if(!cap && i.uv.x>.002) {
+        // The Blender ribbons store circumference in (.003,.036) and
+        // arc length in V. Recover a tangent on the deformed head. The
+        // highlight turns with each individual crossing, even in motion.
+        float2 uv=float2((i.uv.x-.003)/.033,i.uv.y);
+        float2 dx=ddx(uv),dy=ddy(uv);
+        float3 across=ddx(i.pos)*dy.x-ddy(i.pos)*dx.x;
+        across*=dot(across,T)<0.?-1.:1.;
+        T=unitOr(across,T);
+        float width=max(abs(dx.x),abs(dy.x));
+        float2 st=uv*float2(256.,79.);
+        float4 fibers=grain4(st+float2(21.,31.));
+        float4 bundles=grain4(uv*float2(256.,32.)+float2(.64,13.));
+        float wave=sin(6.2831853*(uv.x*19.+.067*sin(uv.y*86.)));
+        float strands=lerp(.5,fibers.r,1.-smoothstep(.006,.026,width));
+        float ridges=wave*(1.-smoothstep(.019,.068,width));
+        float shift=.039*(bundles.g-.5)+.077*(strands-.5)+.028*ridges;
+        float response=dot(T,V)+shift;
+        float root=exp(-57.*(response-.079)*(response-.079));
+        float lift=exp(-14.*(response+.232)*(response+.232));
+        float melanin=.3+.337*strands+.175*ridges+.434*bundles.r;
+        float facing=saturate(dot(n,view));
+        float wt=(.19+.38*glint+.37*glint*glint)*(.29+.71*up)*(.32+.68*facing);
+        float3 thread=toLinear(i.color)*(.16+.41*up)*melanin;
+        float3 body=float3(.082,.051,.033)*lift;
+        float3 wet=float3(.257,.245,.213)*root*glint*glint;
+        float3 rim=sky*(.006+.047*edge)*(.32+.42*strands);
+        return (thread+rim+(body+wet)*wt*(.17+.81*melanin))*occlusion;
+    }
     float3 color=cap?float3(.095,.067,.059):i.color;
     float3 diffuse=toLinear(color)*(.19+.43*up)*(.53+.84*strand.g);
     float shine=(.29*narrow+.083*veil)*glint*glint;

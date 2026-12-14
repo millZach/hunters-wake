@@ -9,7 +9,7 @@ struct Frame {
     float4 eyeTime;
     float4 screen;  // width, height, water line, reflected plane
     float4 sun;     // point towards the sun, rain intensity
-    float4 state;   // hunt blend, role, feedback, under cover
+    float4 state;   // hunt blend, role, feedback, remote veil
     float4 contact; // opponent ground position, visible
     float4 coverA;
     float4 coverB;

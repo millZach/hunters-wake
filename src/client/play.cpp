@@ -15,6 +15,11 @@ Play::Play(const World& w,NetworkOptions o,Telemetry* report):world(w),peer(w.fi
     predicted=state.players[0];yaw=predicted.yaw;lastPosition=xyz(bodyOrigin(predicted));
 }
 void Play::turn(float dx,float dy) {
+    if(state.phase==Phase::Result&&(dx!=0||dy!=0)) {
+        // Hand control back from the exact displayed direction, even if
+        // the player interrupts the downward movement halfway through.
+        pitch+=finishOffset;finishOffset=0;freeLook=true;
+    }
     yaw=wrapped(yaw+.00204f*dx);
     pitch=std::clamp(pitch-.00204f*dy,-1.51f,1.51f);
 }
@@ -71,6 +76,7 @@ void Play::confirm(const Snapshot& snap) {
     if(reset){
         yaw=me.yaw;pitch=me.pitch;
         buttons={};error={};blend=0;stride=0;
+        finishOffset=0;freeLook=false;
         remote.clear();pending.clear();feedback=0;
         eyeHeight=me.crouched?eyeLow:eyeStanding;
         clockOffset=time-m.tick*dt;
@@ -223,6 +229,8 @@ void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
             if(v.finishAge<=finishSpan+delta)stats->finishStep.push_back(step);
         }
         v.eye=eye;
+        finishOffset=freeLook?0.f:resultPitch(state,seat,pitch,v.finishAge);
+        v.pitch+=finishOffset;
         v.correction=glm::distance(eye,goal);
     } else {
         const auto feet=glm::mix(lastPosition,xyz(bodyOrigin(predicted)),accumulator/dt);

@@ -73,11 +73,18 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     f.lens.z=std::abs(proj[1][1])*wh.height*.5f;
     f.screen=vec4(float(wh.width),float(wh.height),m.water,plane);
     f.sun=vec4(light,1.f);
-    f.state=vec4(view.hunt,self.role==Role::Alien?1.f:0.f,view.feedback,veiled(other)?1.f:0.f);
+    // Positive while the veil is up, negative while the gills recover.
+    // Relative time anchors both ends of the pulse to the simulation.
+    auto veil=[](const Hunter& hunter){
+        const auto age=veilCycle-hunter.pulse;
+        if(veiled(hunter))return float(veilDuration-age)/veilDuration;
+        return recovering(hunter)?-float(veilDuration+veilRecovery-age)/veilRecovery:0.f;
+    };
+    f.state=vec4(view.hunt,self.role==Role::Alien?1.f:0.f,view.feedback,veil(other));
     f.flow=vec4(other.velocity.x,other.velocity.z,other.feet.y,other.grounded?1.f:0.f);
     f.localFlow=vec4(self.velocity.x,self.velocity.z,self.feet.y,self.grounded?1.f:0.f);
     f.localPosition=vec4(xyz(self.feet),view.body?1.f:0.f);
-    f.interaction=vec4(view.focusLight,veiled(self)?1.f:0.f,
+    f.interaction=vec4(view.focusLight,veil(self),
                        float(self.escape)/escapeWindow,float(other.escape)/escapeWindow);
     f.grip.x=fingerFlex(view,1-view.seat);
     f.grip.y=fingerFlex(view,view.seat);
@@ -112,7 +119,7 @@ vec4 kestrelExpression(const View& v,const World& world,const FrameData& f) {
     const auto& a=m.players[1-i];
     if(!k.active||!a.active)return {};
     const float impact=m.outcome==Outcome::Contact && m.winner==1-i?
-        (1-glm::smoothstep(.056f,.46f,v.finishAge)):0.f;
+        (1-.46f*glm::smoothstep(.056f,.29f,v.finishAge)+.29f*glm::smoothstep(.31f,.65f,v.finishAge)):0.f;
     auto eyes=[](const Hunter& p) {
         auto point=bodyOrigin(p);
         point.y+=p.crouched?eyeLow:eyeStanding;

@@ -26,7 +26,8 @@ private:
     std::deque<Input> pending;
     std::deque<Remote> remote;
     glm::vec3 error{},lastPosition{},finishFrom{};
-    float finishSpan{};
+    float finishSpan{},finishOffset{};
+    bool freeLook{};
     float time{},accumulator{},yaw{},pitch{},eyeHeight{eyeStanding},blend{},feedback{},clockOffset{},stride{};
     unsigned seq{};
     TickButtons buttons;

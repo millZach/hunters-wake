@@ -5,10 +5,9 @@ from rigging import harness, sling
 from sinew import haunch
 from casque import casque
 from gular import trunk, lamellae
-from anatomy import face, glove, roll
+from anatomy import face, glove
 from footwear import overtrousers, prosthesis, shoe
-from tailoring import coat, sleeve, straps, belt, collar
-FABRIC=(17,'453f3d')
+from tailoring import coat, sleeve, straps, belt, collar, roll
 
 
 def contour(mat, rings, count=16, side=1, crease=0):
@@ -34,9 +33,6 @@ def kestrel():
     straps()
     collar()
     belt()
-    tube((17,'42362d'),(-.174,1.055,.177),(.174,1.055,.177),.072,28)
-    for s in (-1,1):
-        tube(FABRIC,(.1*s,1.055,.177),(.13*s,1.055,.177),.075,24)
     roll()
     set_group('CYB_head')
     face()

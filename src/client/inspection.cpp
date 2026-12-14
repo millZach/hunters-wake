@@ -312,7 +312,7 @@ std::vector<View> replayViews(const World& w,const Options& opt,const std::array
         const auto& me=m.players[v.seat];
         const auto& other=m.players[1-v.seat];
         v.eye=xyz(bodyOrigin(me))+glm::vec3(0,glm::mix(eyeStanding,eyeLow,v.localLow),0);
-        v.yaw=me.yaw;v.pitch=me.pitch;
+        v.yaw=me.yaw;v.pitch=me.pitch+resultPitch(m,v.seat,me.pitch,v.finishAge);
         v.hunt=(m.phase==Phase::Hunt||m.phase==Phase::Result)?1.f:0.f;
         v.remoteSpeed=std::min(1.f,std::hypot(other.velocity.x,other.velocity.z)*.25f);
         Vec3 position;

@@ -21,6 +21,39 @@ bool Peer::failed() const { return false; }
 
 namespace {
 using namespace undertow;
+void checkContactView(const World& w,int seat,int rate) {
+    Play game(w,{});
+    auto m=newMatch(w);
+    m.tick=5969;m.phase=Phase::Hunt;
+    auto& a=m.players[seat];auto& c=m.players[1-seat];
+    a.active=c.active=a.grounded=c.grounded=true;
+    a.role=Role::Alien;c.role=Role::Cyborg;
+    a.feet={1.8f,3.6f,-1.2f};a.yaw=a.pitch=0;
+    c.feet={1.8f,3.6f,-2.01f};
+    packet.emplace(m,seat);
+    View v{};
+    game.update(dt,{},v);
+    ++m.tick;m.phase=Phase::Result;m.outcome=Outcome::Contact;m.winner=seat;
+    packet.emplace(m,seat);
+    for(int i=0;i<=rate/2;++i) {
+        float last=v.pitch;
+        game.update(1.f/rate,{},v);
+        if((i==0&&v.pitch!=0)||v.pitch>last || last-v.pitch>1.1f/rate)
+            throw std::runtime_error("Contact follow jumped or changed direction");
+    }
+    if(v.pitch>-.07f || v.pitch<-.37f || game.confirmed().players[seat].pitch!=0)
+        throw std::runtime_error("Result was not framed independently of aim");
+    auto pitch=v.pitch;
+    game.turn(1,0);
+    for(int i=0;i<rate;++i) {
+        game.update(1.f/rate,{},v);
+        if(std::abs(v.pitch-pitch)>.00001f)
+            throw std::runtime_error("Camera fought manual input or snapped back");
+    }
+    game.turn(0,4);
+    game.update(dt,{},v);
+    if(v.pitch>=pitch)throw std::runtime_error("Pitch input blocked during result");
+}
 void checkFinish(const World& world,int seat,int rate) {
     Telemetry metrics;
     Play game(world,{},&metrics);
@@ -71,8 +104,11 @@ void checkFinish(const World& world,int seat,int rate) {
 
 int main(int argc,char** argv) try {
     const auto w=undertow::readWorld(argc>1?argv[1]:"out/bin/data/station.utw");
-    for(int seat:{0,1})for(int hz:{30,60,90,120,144,240})checkFinish(w,seat,hz);
-    std::cout<<"Late result and next round verified at six rates for both seats.\n";
+    for(int seat:{0,1})for(int hz:{30,60,90,120,144,240}) {
+        checkFinish(w,seat,hz);
+        checkContactView(w,seat,hz);
+    }
+    std::cout<<"Late result, contact follow, manual control and next round verified at six rates for both seats.\n";
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<e.what()<<'\n';

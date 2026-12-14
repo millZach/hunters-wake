@@ -3,7 +3,7 @@ from geometry import *
 from pathlib import Path
 import json
 from face_detail import eyes, auricle, vertebrae
-from roots import coverage, edge
+from roots import coverage, edge, plait
 
 parts=json.loads((Path(__file__).with_name('parts')/'kestrel.json').read_text())
 SKIN=(24,'a3684e')
@@ -73,7 +73,19 @@ def contour(v):
     # Flatten the infraorbital shelf and soften the edge of the cheek.
     z-=.00124*falloff(.029,1.623,.023,.0056)
     z+=.00089*falloff(.05,1.611,.016,.009)
-    x*=1.-.148*jaw+.042*mouth-.109*wing-.036*hollow+.039*malar
+    # Turn the lower vermilion back towards the chin. The centre lip
+    # rolls out more than the ends. Define the two peaks above it with
+    # a shallow trough instead of one smooth bulge into the philtrum.
+    z+=.00215*falloff(.003,1.558,.018,.0053)+.00139*falloff(.018,1.562,.009,.0055)
+    z+=.00194*falloff(.008,1.580,.015,.005)+.00061*falloff(0,1.575,.004,.004)
+    z-=.00088*falloff(.008,1.573,.0075,.003)+.00105*falloff(.004,1.540,.015,.008)
+    y+=.00124*falloff(.004,1.561,.015,.0067)-.00103*falloff(0,1.573,.012,.0036)
+    y+=.00076*falloff(.023,1.569,.0067,.0043)
+    # A soft plane between the infraorbital rim and the cheek. The
+    # nasolabial crease begins beside the alar wing and fades into it.
+    z-=.00156*falloff(.028,1.589,.0125,.022)
+    z+=.00072*falloff(.017+.48*max(0,1.595-y),1.588,.0031,.0108)
+    x*=1.-.115*jaw+.017*mouth-.127*wing-.019*hollow+.035*malar
     x+=.00049*tip-.00066*bridge+.00061*mouth
     return (x,y,z)
 
@@ -158,13 +170,13 @@ def face():
             x=.0106+.046*t
             y=1.64472+.00538*sin(t*2.33)-.00418*t**4+.00046*side*t+offset
             return skin_point(side*x,y,lift)
-        for i in range(312):
+        for i in range(437):
             t=rand.uniform(.0,1.)
             q=t**1.5
-            slope=.013+.064*t+rand.uniform(.006,.026)
+            slope=.013+.067*t+rand.uniform(.006,.036)
             root=rand.gauss(-.00112,.00135)*(1.-.63*q)
-            span=rand.uniform(.00205,.00476)*(1.-.81*q)
-            radius=rand.uniform(.000063,.000138)*(1.-.54*q)
+            span=rand.uniform(.00187,.00394)*(1.-.74*q)
+            radius=rand.uniform(.000061,.000116)*(1.-.51*q)
             strand((25,rand.choice(('443024','35241a','251914','3c2c20'))),
                    [brow(t,root,.000079),brow(t+slope*.43,root+span*.66,.00054),
                     brow(t+slope,root+span,.00027)],
@@ -260,20 +272,11 @@ def hair(skin):
             radius=sqrt(max(.015,1.-side*side))
             phi=-theta+(2.098+theta)*u
             d=V((side,radius*cos(phi),radius*sin(phi)))
-            p=surface(d,-.0013+(.00437+.00049*sin(14*u+i))*min(1.,u*8.1))
+            p=surface(d,-.0013+(.00451+.00054*sin(14*u+i))*min(1.,u*8.1))
             path.append(p)
             basis.append(d)
-        strand(HAIR,path,[.000161+.00316*min(1,j/8)for j in range(len(path))],7)
-        for k in range(3):
-            braided=[]
-            for j,(p,d) in enumerate(zip(path,basis)):
-                axis=(path[min(j+1,71)]-path[max(j-1,0)]).normalized()
-                across=d.cross(axis).normalized()
-                b=j*(1.51+.125*sin(3.62*i))+.46*sin(j*.41+i)+pi*i*.721+tau*k/3
-                r=min(1.,(j+1)/8)*(.94+.116*sin(j*1.03+i)+.073*sin(i*1.37))
-                braided.append(p+(.00446*across*sin(b)+.00232*d*cos(b))*r)
-            strand((25,['3b281d','211815','473324'][k]),braided,
-                   [.000126+.00271*min(1,j/8)for j in range(len(path))],7)
+        strand(HAIR,path,[.000161+.00238*min(1,j/8)for j in range(len(path))],7)
+        plait(i,path,basis)
         # Root fibres drawn into the plait from each side leave a narrow,
         # non-uniform parting. Keep them very close to the skull.
         for j in range(2,104,2):
@@ -366,20 +369,3 @@ def glove(s):
         box((3,'54504a'),(.320,.849,-.165),(.002,.021,.032))
         for j in range(3):
             box((23,'eab27b'),(.322,.847,-.172+.006*j),(.0011,.007+j*.002,.002))
-
-
-def roll():
-    # Cinched canvas roll with raised binding stitches, coiled ends and buckles.
-    for s in (-1,1):
-        for k in range(4):
-            r=.016+.014*k
-            rim=[(s*.175,1.055+r*cos(j*tau/32),.177+r*sin(j*tau/32))for j in range(33)]
-            strand((17,'554239' if k%2 else '312721'),rim,.0047,7)
-        for a in (.099,.129):
-            path=[(s*a,1.055+.076*cos(j*tau/36),.177+.076*sin(j*tau/36))for j in range(37)]
-            strand((17,'785640'),path,.0034,6)
-        box(TRIM,(s*.115,1.062,.254),(.045,.032,.013))
-        box(WEB,(s*.115,1.062,.262),(.029,.02,.007))
-    for i in range(21):
-        x=-.167+.016*i
-        strand((17,'745742'),[(x,1.031,.247),(x+.008,1.031,.248)],.0014,5)

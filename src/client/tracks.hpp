@@ -72,6 +72,12 @@ inline constexpr Key finish[]={
     {0,1,0,0},{.083f,.99f,.64f,.35f},{.172f,.962f,1,1},
     {.34f,.643f,.516f,.87f},{.573f,.127f,.157f,.33f},
     {.822f,0,.229f,.116f},{1,0,.16f,.084f}};
+// A lost hunt. Hips give way, the torso pitches after them, then the
+// hands brace. Keep the lowered resting pose until the next round.
+inline constexpr Key stagger[]={
+    {0,0,0,0},{.157f,0,0,0},{.269f,.063f,.041f,.018f},
+    {.409f,.333f,.212f,.224f},{.614f,.936f,.769f,.846f},
+    {.737f,1,1,1},{.89f,.925f,.864f,.948f},{1.27f,.957f,.905f,.975f}};
 // Grip the cargo, tuck the leading knee and recover upright on top.
 inline constexpr Key vault[]={
     {0,0,0,0},{.074f,.69f,.27f,.031f},{.14f,1,.38f,.055f},

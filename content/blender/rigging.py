@@ -123,10 +123,10 @@ def harness():
         p+=n*(.014+.017*v)+V((.04*v,-.197*v*v,.027*v**2))
         tail.append((p,b,t,n))
     ribbon(tail,43,True)
-    for j,k in enumerate((3.612,4.75)):
+    for j,k in enumerate((4.026,5.204)):
         p,b,t,n=tape(k)
-        if j:p=tail[5][0]
-        clasp(p+n*.012,b,t,n,j)
+        if j:p=tail[7][0]+V((.027,-.026,-.007))
+        clasp(p+n*.015,b,t,n,j)
 
 
 def girdle(a,u):
@@ -145,14 +145,14 @@ def net(a,v,back):
     # A v-shaped panel. Each successive course is picked up from fewer
     # loops so that the cords converge between the legs.
     wave=.0033*cos(18*a+v*14)+.002*sin(34*a+9*v)
-    x=a*(.184-.121*v+.012*cos(4*v))
+    x=a*(.188-.108*v+.008*cos(4*v))
     start=.91+.048*u if back else .855+.074*u
     y=start-v*(.366-.15*u-.091*u**3)-.021*(1-u**1.43)*sin(pi*v)
     y+=.009*sin(4*a+2*v)+wave
     if back:
-        z=.256+.046*sin(4.12*v)-.099*u*u-.146*v*v
+        z=.288+.035*sin(4.12*v)-.052*u*u-.146*v*v
     else:
-        z=-.126-.064*sin(1.79*v)+.031*u*u+.008*sin(5.1*v)
+        z=-.139-.078*sin(1.79*v)+.023*u*u+.007*sin(5.1*v)
     return V((x,y,z+wave))
 
 
