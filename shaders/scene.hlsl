@@ -771,6 +771,22 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             c*=1.-.52*crevice;
             c+=float3(.12,.116,.109)*fleck*(1.-red)*detail;
             rough+=.081*crevice;
+            // The pigment on the back of the hand breaks into thin lines
+            // toward the wrist. Fluid gathers in the deep interdigital folds.
+            float palm=smoothstep(.27,.346,abs(q.x))*(1.-smoothstep(.642,.818,q.y));
+            float heel=1.-smoothstep(.097,.217,q.y);
+            float extremity=max(palm,heel);
+            float warm=smoothstep(.027,.115,i.color.r-i.color.b);
+            float sole=1.-smoothstep(-.85,.043,i.restNormal.x*sign(q.x));
+            float3 pad=lerp(float3(.194,.177,.209),float3(.328,.239,.193),sole*.72+warm*.28);
+            float3 top=pale*float3(1.01,1.058,1.19);
+            float veins=smoothstep(.625,.839,.53*split.r+.29*hide.b+.18*spots.z);
+            float3 skinColor=lerp(pad,top,saturate(.34*veins+.26*bank*island+.16*stripe+.099*fleck));
+            skinColor*=.79+.472*coarse+.102*pore+.11*island;
+            skinColor=lerp(skinColor,i.color,.232+.41*warm);
+            c=lerp(c,skinColor*(1.-.766*crevice),extremity*.87);
+            mat.normal=normalize(lerp(mat.normal,n,extremity*.43));
+            rough=lerp(rough,.147+.074*coarse+.142*crevice,extremity);
         } else {
             c=i.color*(.66+.26*seams+.45*coarse+.20*spots.b);
             c*=1.-.56*crevice;
@@ -1325,6 +1341,14 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             float shadowing=.129+.871*i.openness*i.openness;
             linearLight+=float3(1.,.914,.812)*(.438*specularLobe+.043*sheen+.024*gleam)*occluded*layer*shadowing;
             linearLight+=base*float3(.37,.31,.276)*broad*occluded*shadowing;
+            if(i.kind==31) {
+                // A broad, broken reflection of the sky over wet cuticle.
+                float edge=smoothstep(.198,.611,R.y)*(1.-smoothstep(.59,.953,R.y));
+                float flood=max(smoothstep(.27,.357,abs(i.rest.x)),1.-smoothstep(.117,.25,i.rest.y));
+                float lightBand=pow(saturate(1.-abs(R.y-.42)),19.);
+                float coat=smoothstep(.64,.85,1.-rough)*flood*(1.-smoothstep(.61,.82,i.rest.y));
+                linearLight+=float3(.731,.857,.914)*coat*(.019*edge+.049*lightBand)*occluded*shadowing;
+            }
             if(i.kind==29) {
                 float horizon=smoothstep(.014,.39,R.y)*(1.-smoothstep(.59,.823,R.y));
                 float rim=.006+.068*horizon+.079*pow(saturate(1.-nv),3.);

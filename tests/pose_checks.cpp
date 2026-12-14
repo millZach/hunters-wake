@@ -170,7 +170,8 @@ void checkSideStep(const World& w,const Scene& scene,Role role) {
     if(separation<.134f||slide>.01f) throw std::runtime_error("Side step crossed or slid");
 }
 
-// Exercise the two corner catches in first-hunt and a lower wet-store.
+// Two corner catches in first-hunt, a lower wet-store and both oblique
+// approaches to the tallest crate. Check wrist rotation as well as contact.
 // Measure actual fingers in both palettes, including their approach and exit.
 void checkVault(const Scene& scene,const World& w,Role role) {
     const bool alien=role==Role::Alien;
@@ -183,12 +184,14 @@ void checkVault(const Scene& scene,const World& w,Role role) {
             if(joint==8||joint==12)hands[(joint-8)/4].push_back(xyz(v.position));
         }
     }
-    float penetration=0,gap=0,drift=0;
+    float penetration=0,gap=0,drift=0,bend=0,plantBend=0;
     struct Attempt { Vec3 from;float yaw; };
     const Attempt reel{{11.546512f,0,-16.858658f},4.73672f};
     const Attempt crate{{11.005f,0,9.334954f},1.63529f};
     const Attempt low{{-10.885f,0,5.7f},.990796f};
-    for(auto start:{reel,crate,low})for(bool remote:{false,true}) {
+    const Attempt right{{-7.8f,0,-8.391f},.67f};
+    const Attempt left{{-7.8f,0,-8.391f},-.67f};
+    for(auto start:{reel,crate,low,right,left})for(bool remote:{false,true}) {
         View v{};
         v.seat=remote?1:0;
         v.observer=remote;
@@ -215,7 +218,12 @@ void checkVault(const Scene& scene,const World& w,Role role) {
             animate(pose,scene.bind,v,w);
             const auto root=xyz(bodyOrigin(p));
             for(int h=0;h<2;++h) {
-                const auto& m=pose[(remote?0:jointCount)+8+4*h];
+                const auto index=(remote?0:jointCount)+8+4*h;
+                const auto& m=pose[index];
+                const auto turn=glm::transpose(glm::mat3(pose[index-1]))*glm::mat3(m);
+                const float angle=std::acos(std::clamp(.5f*(turn[0][0]+turn[1][1]+turn[2][2]-1.f),-1.f,1.f));
+                if(!std::isfinite(angle))throw std::runtime_error("Invalid wrist");
+                bend=std::max(bend,angle);
                 auto world=[&](vec3 point) {
                     auto q=vec3(m*glm::vec4(point,1));
                     if(!remote)q.z+=bodyShift(p,0);
@@ -233,6 +241,7 @@ void checkVault(const Scene& scene,const World& w,Role role) {
                 }
                 if(j>=13&&j<=17) {
                     gap=std::max(gap,nearest);
+                    plantBend=std::max(plantBend,angle);
                     auto wrist=world(xyz(scene.bind[int(role)][8+4*h]));
                     if(j==13)hold[h]=wrist;
                     drift=std::max(drift,glm::distance(wrist,hold[h]));
@@ -240,7 +249,9 @@ void checkVault(const Scene& scene,const World& w,Role role) {
             }
         }
     }
-    std::cout<<"Vault hands, penetration "<<penetration<<", gap "<<gap<<", drift "<<drift<<'\n';
+    std::cout<<"Vault hands, penetration "<<penetration<<", gap "<<gap<<", drift "<<drift
+             <<", wrist radians "<<bend<<", planted "<<plantBend<<'\n';
+    if(bend>2.25f||plantBend>1.49f)throw std::runtime_error("Wrist folded on the climb");
     if(penetration>.01f||gap>.012f||drift>.012f)throw std::runtime_error("Missed vault edge");
 }
 

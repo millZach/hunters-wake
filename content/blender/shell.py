@@ -179,13 +179,14 @@ def backplate(s,k):
 
 def mantle_arm(s):
     from sinew import forelimb
+    from palms import grasp
     skin=forelimb(s)
     for i in range(3):shoulder(s,i,skin)
     for i in range(4):ulnar(s,i,skin)
     grasp(s)
 
 
-def digit(s,knots,thumb=False,toe=False):
+def toe(s,knots):
     """Variable elliptical sections around the joint line, closed by the nail."""
     def mirror(p):
         return V((s*p[0],p[1],p[2]))
@@ -197,12 +198,12 @@ def digit(s,knots,thumb=False,toe=False):
     # Bring the pads together around the bone. Only the dorsal half has
     # a hard nail. The end slopes down to a blunt point on the ground.
     d=(line[-1]-line[-3]).normalized()
-    norm=V((0,1,0) if toe else (s*.39,-.15,-.89))
+    norm=V((0,1,0))
     norm=(norm-d*norm.dot(d)).normalized()
     side=norm.cross(d).normalized()
     r=radii[-1]
-    tip=line[-1]+d*(.034 if toe else .019)+norm*.004
-    if toe:tip.y=.009
+    tip=line[-1]+d*.034+norm*.004
+    tip.y=.009
     cap=[];pad=[]
     for j in range(12):
         u=j/11
@@ -212,7 +213,7 @@ def digit(s,knots,thumb=False,toe=False):
         nails=[];inside=[]
         for k in range(18):
             v=pi*(k/17-.5)
-            width=r*(.969 if toe else .892)*scale
+            width=r*.969*scale
             p=center+side*(width*sin(v))
             p.y=max(.003,p.y)
             nails.append(p+norm*r*cos(v)*scale*(.86+.038*cos(12*v)))
@@ -230,7 +231,7 @@ def digit(s,knots,thumb=False,toe=False):
         ellipsoid((31,'504343'),p,(r*1.018,r*1.041,r*1.073),12,8)
         # The folds wrap across each joint rather than intersecting the fingers.
         tangent=(line[k*6+1]-line[k*6-1]).normalized()
-        ext=V((0,1,0) if toe else (s*.83,0,-.53))
+        ext=V((0,1,0))
         ext=(ext-ext.dot(tangent)*tangent).normalized()
         cross=ext.cross(tangent).normalized()
         for j in (-1,0,1):
@@ -242,43 +243,6 @@ def digit(s,knots,thumb=False,toe=False):
             strand((31,'3e342e' if j else '50413b'),path,.00096,5)
 
 
-def grasp(s):
-    # Palm with an opposed thumb and long offset knuckles. The outside
-    # digits close further towards the palm in the relaxed pose.
-    rows=[]
-    keys=[(.57,.407,-.069,.029,.052),(.59,.407,-.072,.034,.07),
-          (.618,.405,-.067,.037,.069),(.648,.404,-.066,.039,.059),
-          (.676,.405,-.064,.041,.05),(.713,.402,-.056,.041,.046)]
-    for k in range(26):
-        y,x,z,w,d=path_sample(keys,k/5)
-        row=[]
-        for i in range(35):
-            a=tau*i/34
-            h=.0026*cos(9*a+6*y)+.0014*sin(16*a+3*y)
-            row.append((s*(x+(w+h)*cos(a)+.012*sin(a)),y+.008*sin(a),z+(d+h)*sin(a)))
-        rows.append(row)
-    grid((31,'4c4042'),rows)
-    for i in range(4):
-        x=.376+.0215*i
-        z=-.126+.0325*i
-        length=(.939,1.,.962,.796)[i]
-        size=(.963,1.,.934,.874)[i]
-        flex=(.027,.041,.059,.067)[i]
-        spread=(i-1.5)*.0098
-        digit(s,[(x,.639,z,.0236*size),(x+spread,.588,z-.007,.0208*size),
-                 (x+.005+spread,.596-.102*length,z-.032,.0181*size),
-                 (x-.002+spread,.59-.153*length,z-.046,.016*size),
-                 (x-flex*.61+spread,.591-.199*length,z-.049,.0124*size),
-                 (x-flex+spread,.59-.208*length,z-.037,.0091*size)])
-        for j in (-1,1):
-            strand((31,'634e43' if j==1 else '514038'),[(s*.397,.767,-.094+.018*i),
-                   (s*(.403+.004*i),.681,-.109+.032*i),
-                   (s*(x+.011),.635,z-.01+j*.006),(s*(x+spread+.013),.591,z-.011+j*.005)],
-                   [.0022,.0071,.0042,.0016],7)
-    digit(s,[(.404,.655,-.091,.033),(.36,.627,-.119,.028),(.327,.567,-.146,.022),
-             (.32,.533,-.162,.017),(.328,.511,-.168,.014)],thumb=True)
-
-
 def soles(s):
     # The inner toe meets the ground slightly ahead of the three outer toes.
     # Knuckle widths overlap only at their bases.
@@ -287,11 +251,11 @@ def soles(s):
         t=j-1.5
         off=(.048,0.,.026,.087)[j]
         base=.204+.014*j
-        digit(s,[(base+.011*t,.127,.019,.023),
+        toe(s,[(base+.011*t,.127,.019,.023),
                  (base+.021*t,.076,-.059+.32*off,.033),
                  (base+.039*t,.048,-.132+.83*off,.031),
                  (base+.054*t,.033,-.193+off,.026),
-                 (base+.067*t,.025,-.226+off,.0215)],toe=True)
+                 (base+.067*t,.025,-.226+off,.0215)])
         for k in (-1,1):
             stride=[(s*(.193+.019*t),.231,.102),
                     (s*(.218+.022*t),.122,.003),
