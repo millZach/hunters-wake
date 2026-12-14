@@ -11,6 +11,35 @@ WARNING=(48,'b48539')
 WIRE=(22,'22211e')
 
 
+def deadlight(p,primary):
+    """A round pressure window with a raised dogged rim and a weep slot."""
+    y=5.542
+    bronze=(49,'af8f59')
+    enamel=(54,'765039' if primary else '596a64')
+    def ring(material,r,a,b):
+        tube(material,p(0,y,a),p(0,y,b),r,56,smooth=False)
+    ring(GASKET,.454,.21,.236)
+    ring(enamel,.441,.233,.269)
+    ring(GALV,.421,.268,.296)
+    ring(IRON,.351,.293,.309)
+    ring(bronze,.341,.308,.317)
+    ring(GASKET,.324,.316,.32)
+    ring((39,'8d7954') if primary else (39,'42616a'),.306,.319,.321)
+    for i in range(16):
+        angle=tau*(i+.5)/16
+        u,h=.387*sin(angle),y+.387*cos(angle)
+        tube(OIL,p(u,h,.295),p(u,h,.302),.025,12)
+        tube(BOLT,p(u,h,.302),p(u,h,.318),.017,6,smooth=False)
+    for sign in (-1,1):
+        # Two narrow bars stand proud of the glass behind the bronze lip.
+        u=.157*sign
+        tube(GALV,p(u,y-.273,.33),p(u,y+.273,.33),.013,9)
+        for h in (y-.273,y+.273):
+            tube(BOLT,p(u,h,.312),p(u,h,.339),.024,12)
+        u=sign*.588
+        beam(enamel,p(u,5.172,.229),p(u,5.906,.229),.034,.053)
+
+
 def hatch(x,z,s,pumps,primary,roof):
     """All dimensions in metres. Local u runs right when facing the door.
     The last 35 cm between wall and collision boundary house the fittings.
@@ -28,7 +57,7 @@ def hatch(x,z,s,pumps,primary,roof):
     def raised(mat,u,h,d,w,t,r=.016):
         casing(mat,p(u,h,d),(.038,t,w),r,2)
 
-    enamel=(54,'4c6165' if pumps else '506365')
+    enamel=(54,('66706b' if primary else '495954') if pumps else '42646b')
     stripe=(54,'bd793d' if pumps else '487471')
     number=(3 if pumps else 4)+(0 if primary else 4)
     # A coaming with a black rubber seal, a formed inner skin and a low
@@ -50,18 +79,19 @@ def hatch(x,z,s,pumps,primary,roof):
         pad(WIRE,u,4.905,.212,.018,2.539,.009)
         for j in range(8):
             stud(u+.039*sign,3.788+j*.327,.21)
-        # Window glass is set behind drainable metal retaining strips.
-        u=sign*.349
-        raised(GASKET,u,5.538,.227,.644,.752)
-        pad((39,'405658'),u,5.538,.247,.571,.665,.013)
-        for k in (-1,1):
-            pad(TRIM,u+k*.303,5.537,.252,.031,.736,.022)
-            for h in (5.204,5.87):
-                stud(u+k*.303,h,.262,.0095)
-            pad(GALV,u,5.538+k*.342,.251,.595,.036,.035)
-        for j in range(3):
-            h=5.366+.178*j
-            tube(IRON,p(u-.306,h,.266),p(u+.306,h,.266),.011,9)
+        if not pumps:
+            # Window glass is set behind drainable metal retaining strips.
+            u=sign*.349
+            raised(GASKET,u,5.538,.227,.644,.752)
+            pad((39,'405658'),u,5.538,.247,.571,.665,.013)
+            for k in (-1,1):
+                pad(TRIM,u+k*.303,5.537,.252,.031,.736,.022)
+                for h in (5.204,5.87):
+                    stud(u+k*.303,h,.262,.0095)
+                pad(GALV,u,5.538+k*.342,.251,.595,.036,.035)
+            for j in range(3):
+                h=5.366+.178*j
+                tube(IRON,p(u-.306,h,.266),p(u+.306,h,.266),.011,9)
         for h in (3.886,4.722,5.12,6.035):
             # Cast dogs bridge the seam. Show the pin, both ferrules,
             # the slotted retainer and the two mounting screws.
@@ -71,6 +101,7 @@ def hatch(x,z,s,pumps,primary,roof):
             for k in (-1,1):
                 tube(BOLT,p(u,h+k*.047,.264),p(u,h+k*.073,.264),.045,12)
                 stud(u+.079*k,h,.254)
+    if pumps: deadlight(p,primary)
     # Keyed push bar, upper vent, stencil and shallow pressed channels.
     raised(GASKET,.507,4.627,.222,.184,.316)
     raised(GALV,.507,4.632,.242,.144,.285)

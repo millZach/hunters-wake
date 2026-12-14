@@ -2,6 +2,8 @@
 from geometry import *
 from outfitting import casing,bolt,inspection_plate,registration,FILM,TRIM,MOUNT,INK,GASKET
 
+from field_service import cable_bay, weather_panel
+
 SEA=(54,'577679')
 BLUE=(54,'526268')
 IRON=(49,'514941')
@@ -12,9 +14,22 @@ def cabinet(x,z,n):
     # One solid for the base and both doors. Visible dimensions follow it.
     collider('motor_'+str(n),(x-1.09,0,z-.54),(x+1.09,2.14,z+.54))
     casing(EARTH,(x,.13,z),(2.18,.26,1.08),.056)
-    casing(SEA,(x,1.16,z),(2.047,1.92,.935),.034)
+    front=1 if n<5 else -1
+    skin=SEA if n%2 else (54,'59615b')
+    # Recess the working face into the envelope, keeping the back flush
+    # with its original waterproof doors.
+    casing(skin,(x,1.16,z-.107*front),(2.047,1.92,.721),.034)
+    for side in (-1,1):
+        casing(skin,(x+side*.971,1.16,z+front*.345),(.106,1.91,.319),.036,2)
+    for h in (.304,2.027):
+        casing(skin,(x,h,z+front*.342),(2.036,.093,.324),.025,2)
+    if n%2: weather_panel(x,z,front,n)
+    else: cable_bay(x,z,front,n)
     casing(METAL,(x,2.103,z),(2.187,.076,1.079),.047)
     for s in (-1,1):
+        if s==front:
+            box(HAZARD,(x,.153,z+.532*s),(1.83,.089,.01))
+            continue
         for j in (-1,1):
             u=x+.497*j
             box(GASKET,(u,1.17,z+.466*s),(.977,1.736,.024))
@@ -33,6 +48,7 @@ def cabinet(x,z,n):
             for w in (-.39,.39):
                 bolt((u+w,.42,z+.5*s),s,.015)
         box(HAZARD,(x,.153,z+.542*s),(1.83,.089,.01))
+    for s in (-1,1):
         for j in range(3):
             u=x+s*1.036
             v=z+.19*(j-1)

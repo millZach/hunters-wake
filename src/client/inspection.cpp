@@ -261,6 +261,20 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
     } else if(name==L"encounter") {
         v.showRemote=true;v.eye={3.2f,1.64f,14.1f};v.yaw=.62f;v.pitch=-.115f;
         m.players[1].feet={5.62f,0,10.6f};m.players[1].yaw=-2.6f;
+    } else if(name==L"switchgear") {
+        v.eye={-10.56f,1.583f,-13.318f};v.yaw=-.742f;v.pitch=-.236f;v.fov=54.f;
+    } else if(name==L"salvage") {
+        v.eye={-12.763f,1.425f,13.02f};v.yaw=.497f;v.pitch=-.126f;v.fov=56.f;
+    } else if(name==L"roofline") {
+        v.eye={1.14f,8.355f,9.6f};v.yaw=-.601f;v.pitch=-.163f;v.fov=44.f;
+    } else if(name==L"weather") {
+        v.eye={4.87f,6.582f,5.73f};v.yaw=.563f;v.pitch=-.019f;v.fov=43.f;
+    } else if(name==L"inlet") {
+        v.eye={-2.69f,5.274f,-5.411f};v.yaw=-2.309f;v.pitch=.034f;v.fov=61.f;
+    } else if(name==L"grove") {
+        v.eye={12.85f,5.294f,-5.756f};v.yaw=.984f;v.pitch=.324f;v.fov=42.f;
+    } else if(name==L"apron") {
+        v.eye={-11.648f,1.356f,15.392f};v.yaw=-.937f;v.pitch=-.491f;v.fov=57.f;
     } else if(name==L"overlook") {
         v.eye={-27,18,31};v.yaw=.708f;v.pitch=-.358f;
     } else throw std::runtime_error("Unknown view. Run HuntersWake --help for the list.");

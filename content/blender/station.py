@@ -5,6 +5,7 @@ from relay import hatch, scuppers
 from harbor import intake, service_pier
 from maintenance import lamp, pier_hardware, pipe_end, ceiling_lines
 from intertidal import waterline
+from roofs import dish_mount, weather_roof, intake_grille
 
 
 def dish(at):
@@ -22,7 +23,7 @@ def dish(at):
         for j in range(5):
             r1,r2=.025+j*.43,.025+(j+1)*.43
             points=[rim(r1,a),rim(r2,a),rim(r2,b),rim(r1,b)]
-            geom((3,'bbbbb0') if i%7 else (3,'979e9c'),points,[(0,1,2,3)],True)
+            geom((54,'c9c8b6') if i%7 else (54,'a6aaa1'),points,[(0,1,2,3)],True)
             if i%3==0:
                 tube(METAL,rim(r1,a)-axis*.07,rim(r2,a)-axis*.07,.034,6)
         tube(STEEL,rim(2.175,a),rim(2.175,b),.041,6)
@@ -30,6 +31,7 @@ def dish(at):
             tube(METAL,rim(2.10,a),center+axis*2.03,.031,6)
     tube(DARK,center+axis*1.91,center+axis*2.19,.14,10,.20)
     tube(WHITE,center+axis*2.19,center+axis*2.30,.16,10)
+    dish_mount(base,axis,x,center,rim)
 
 
 def beacon(x,y,z):
@@ -79,13 +81,7 @@ def room(x1,x2,z1,z2,roof,name):
             x=x1+.36+i*(x2-x1-.72)/3
             box(STEEL,(x,(roof+3.65)/2,z+s*.073),(.135,roof-3.65,.118))
         if x1<0:
-            # Intakes with asymmetric broken slats
-            x=x1+2.25
-            box(DARK,(x,5.54,z+s*.14),(3.21,2,.13))
-            for j in range(11):
-                box(METAL if j%3 else STEEL,(x,4.67+j*.17,z+s*.22),(3.05,.076,.19))
-            for i in (-1,0,1):
-                box(PAINT,(x+1.54*i,5.54,z+s*.36),(.065,2,.085))
+            intake_grille(x1+2.25,z,s)
             start=x1+4.3
         else:
             start=x1+.56
@@ -194,9 +190,12 @@ def deck():
     room(-10.4,-1.14,-4.63,.42,7.15,"pumps")
     room(4.60,14.43,-4.47,-.03,6.79,"operations")
     scuppers()
+    set_group("HOUSES")
     dish((-5.51,7.25,-1.8))
     beacon(12.1,6.97,-2.4)
-    for x in (-8.7,-8.06,-7.42,6.27,6.83):
+    weather_roof()
+    set_group("STATION")
+    for x in (-8.7,-8.06,-7.42):
         y=7.26 if x<0 else 6.90
         tube(METAL,(x,y,-2.27),(x,y+.87,-2.27),.24,10)
         tube(STEEL,(x,y+.83,-2.27),(x,y+.99,-2.27),.32,12,.29)
