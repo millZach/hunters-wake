@@ -134,12 +134,12 @@ void BodyRanges::partition(const Scene& scene, std::span<const std::uint32_t> pa
             const auto& p=vertex.position;
             const vec3 point(p.x,p.y,p.z);
             // fingers() bends in bind space before every weighted bone.
-            // At full grip the largest offsets on both hands are <10 cm
-            // laterally and <8.1 cm vertically. Leave the palm unchanged.
+            // Mantle's knuckles are oblique. Flexion moves the tips by
+            // up to 67 mm in Y, 65 mm in X and 60 mm in Z.
             const auto primary=vertex.joints&255;
-            const bool finger=(primary==8||primary==12)&&p.y<.788f;
+            const bool finger=(primary==8||primary==12)&&p.y<.795f;
             const bool frill=(vertex.material==30||vertex.material==56)&&p.y>1.19f;
-            const vec3 travel=finger?vec3(.105f,.09f,0):frill?vec3(.072f):vec3(0);
+            const vec3 travel=finger?vec3(.075f):frill?vec3(.072f):vec3(0);
             for(unsigned shift=0;shift<32;shift+=8) {
                 if(!((vertex.weights>>shift)&255))continue;
                 const auto k=(vertex.joints>>shift)&255;
@@ -268,6 +268,11 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
             const auto minY=std::min({a.y,b.y,c.y});
             const auto maxX=std::max({std::abs(a.x),std::abs(b.x),std::abs(c.x)});
             if(minY>1.29f || (minY>1.f && maxX<.21f))continue;
+            // The first-person neckline crosses Mantle's lowest shoulder
+            // plate. Omit the whole plate and its drops in this view only.
+            // The separate forearm plates end below 1.10 m at rest.
+            const auto material=scene.vertices[scene.indices[k]].material;
+            if(role && minY>1.2f && (material==29 || material==55))continue;
             packed.insert(packed.end(),scene.indices.begin()+k,scene.indices.begin()+k+3);
         }
         draw.count=std::uint32_t(packed.size())-draw.first;

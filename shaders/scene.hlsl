@@ -36,17 +36,29 @@ void fingers(inout float3 p,inout float3 n,uint joint) {
     float amount=item.animation.z>1.5?f.grip.z:(item.animation.z<0?f.grip.y:f.grip.x);
     if(amount<.001)return;
     float side=sign(p.x);
-    float2 palm=alien?float2(.396*side,.583):float2(.249*side,.788);
-    float d=palm.y-p.y;
-    if(d<=0)return;
-    float span=alien?.196:.07;
-    float chain=d/span;
-    float thumb=alien?(1.-smoothstep(-.174,-.141,p.z))*(1.-smoothstep(.331,.357,abs(p.x))):
-        (1.-smoothstep(-.142,-.111,p.z));
-    float curl=amount*side*(1.-.9*thumb)*(alien?.46:1.);
-    float2 hinge=palm-float2(side*(alien?.013:.011),span*.484);
-    knuckle(p,n,hinge,.791*curl*smoothstep(.39,.65,chain));
-    knuckle(p,n,palm,.753*curl*smoothstep(.01,.29,chain));
+    float x=abs(p.x),y=p.y;
+    if(alien) {
+        if(y>=.592)return;
+        // The distal finger pads curl past the thumb in X and Z. Only
+        // isolate the thumb between the web and its tip, never below it.
+        float u=smoothstep(.52,.59,y);
+        float thumb=smoothstep(.47,.495,y)*(1.-smoothstep(.333-.014*u,.34+.019*u,x));
+        float curl=amount*(1.-.92*thumb);
+        // Rotate in the plane perpendicular to the slanted knuckle row.
+        // The four long fingers have a common hinge across the palm.
+        const float a=.738,b=0.674800711;
+        float2x2 frame=float2x2(a*side,-b,b*side,a);
+        p.xz=mul(frame,p.xz);n.xz=mul(frame,n.xz);
+        knuckle(p,n,float2(.379,.475),.399*curl*(1.-smoothstep(.438,.512,y)));
+        knuckle(p,n,float2(.367,.560),.315*curl*(1.-smoothstep(.516,.592,y)));
+        p.xz=mul(p.xz,frame);n.xz=mul(n.xz,frame);
+    } else {
+        if(y>=.795)return;
+        float thumb=smoothstep(.752,.78,y)*(1.-smoothstep(.237,.252,x));
+        float curl=amount*side*(1.-thumb);
+        knuckle(p,n,float2(.235*side,.745),.453*curl*(1.-smoothstep(.72,.769,y)));
+        knuckle(p,n,float2(.255*side,.772),.375*curl*(1.-smoothstep(.749,.795,y)));
+    }
 }
 void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights) {
     if(item.animation.y!=1 && item.animation.y!=2)return;

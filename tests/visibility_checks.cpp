@@ -58,10 +58,33 @@ int main() try {
         digits.vertices.push_back({p,{},0,30,12,255});
     digits.indices={0,1,2};
     body.partition(digits,digits.indices,{0,3});
+    bones[12][3].z=.556f;
+    check({{0,3}});
+    bones[12][3].z=.592f;
+    check({});
+    bones[12][3].z=0;
     bones[12][3].x=.714f;
     check({{0,3}});
     bones[12][3].x=.86f;
     check({});
+    // A near-camera cut through the lower shoulder rim left an isolated
+    // arc over the wrist. Keep the forearm, and the complete remote mesh.
+    Scene shell;
+    for(const auto& [height,kind]:{std::pair{1.08f,29u},{1.26f,29u},{1.26f,55u}}) {
+        for(Vec3 p:{Vec3{.36f,height,.5f},Vec3{.38f,height,.5f},Vec3{.38f,height+.05f,.5f}}) {
+            shell.indices.push_back(std::uint32_t(shell.vertices.size()));
+            shell.vertices.push_back({p,{},0,kind,7,255});
+        }
+    }
+    shell.draws[AlienBody]={0,9};
+    Visibility cover;
+    const auto parts=cover.partition(shell);
+    bones[7][3].y=-1;
+    cover.firstPerson[1].collect(draws,glm::mat4(1),bones);
+    if(draws.size()!=1||draws[0].count!=3||parts.at(draws[0].first)!=0||
+       !std::equal(shell.indices.begin(),shell.indices.end(),parts.begin()))
+        throw std::runtime_error("Incomplete first-person arm or shoulder fragment");
+    bones[7][3].y=0;
     // Opaque and wind-driven triangles share a cell. The two shadow
     // passes must partition it without changing the normal colour order.
     Scene site;
