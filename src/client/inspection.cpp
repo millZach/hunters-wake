@@ -1,4 +1,5 @@
 #include "inspection.hpp"
+#include "frame_wait.hpp"
 #include "audio.hpp"
 #include "motion.hpp"
 #include "telemetry.hpp"
@@ -450,11 +451,14 @@ int inspectOffscreen(const Options& opt,const World& world) {
     Renderer renderer(nullptr,opt.map.parent_path(),scene,world,false,opt.metrics?&metrics:nullptr,opt.width,opt.height);
     scene={};
     float smooth=.01667f;
+    FrameWait wait;
     auto last=Clock::now(),next=last;
     for(int frame=0;frame<opt.frames;++frame) {
         const auto now=Clock::now();
         const float delta=std::chrono::duration<float>(now-last).count();last=now;
-        if(frame>5 && delta>.0001f)metrics.interval.push_back(delta*1000.f);
+        const bool measure=frame>5 && delta>.0001f;
+        if(opt.metrics)metrics.startFrame(now,next,measure);
+        if(measure)metrics.interval.push_back(delta*1000.f);
         smooth=std::lerp(smooth,std::min(.25f,delta),.08f);
         inspection.begin(view,frame);
         view.frameMs=smooth*1000;view.avgHz=1.f/std::max(smooth,.0001f);
@@ -464,7 +468,7 @@ int inspectOffscreen(const Options& opt,const World& world) {
         if(opt.motion && frame+1<opt.frames) {
             next+=std::chrono::nanoseconds(1000000000ll/opt.fps);
             if(next+std::chrono::milliseconds(60)<now)next=now;
-            std::this_thread::sleep_until(next);
+            wait.until(next);
         }
     }
     renderer.finishCaptures();

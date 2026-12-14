@@ -26,6 +26,18 @@ Json distribution(std::vector<float> samples) {
             {"p999",at(.999)},{"max",samples.back()}};
 }
 }
+void Telemetry::startFrame(Clock::time_point now,Clock::time_point deadline,bool measure) {
+    if(measure && finished>start && frames.size()<100000) {
+        using Millis=std::chrono::duration<float,std::milli>;
+        pending.duration=Millis(now-start).count();
+        pending.work=Millis(finished-start).count();
+        pending.idle=Millis(now-finished).count();
+        // Only count actual wakeup overshoot, excluding work past the deadline.
+        pending.late=finished<deadline?std::max(0.f,Millis(now-deadline).count()):0.f;
+        frames.push_back(pending);
+    }
+    start=now;pending={};
+}
 void Telemetry::print(bool rendering,int cap) const {
     Json out={{"mode",rendering?"hidden_vulkan":"network_only"},{"cap_hz",cap},{"seat",seat},
         {"first_tick",firstTick},{"last_tick",lastTick},{"round",round},{"hunts_observed",releaseCount},
@@ -51,6 +63,25 @@ void Telemetry::print(bool rendering,int cap) const {
         for(std::size_t i=0;i<triangles.size();++i)out["triangles"][names[i+1]]=distribution(triangles[i]);
     }
     if(rendering && !interval.empty()) {
+        if(!frames.empty()) {
+            const auto report=[&](const char* name,float Frame::* member){
+                std::vector<float> samples;
+                samples.reserve(frames.size());
+                for(const auto& f:frames)samples.push_back(f.*member);
+                out["cpu_ms"][name]=distribution(std::move(samples));
+            };
+            report("work",&Frame::work);report("acquire",&Frame::acquire);
+            report("record",&Frame::record);report("submit",&Frame::submit);
+            report("present",&Frame::present);
+            report("idle",&Frame::idle);report("wake_late",&Frame::late);
+            const auto& worst=*std::max_element(frames.begin(),frames.end(),
+                [](const Frame& a,const Frame& b){return a.duration<b.duration;});
+            out["longest_interval_ms"]={{"tick",worst.tick},{"total",worst.duration},
+                {"work",worst.work},{"acquire",worst.acquire},{"record",worst.record},
+                {"submit",worst.submit},{"present",worst.present},{"idle",worst.idle},{"wake_late",worst.late}};
+            out["over_budget_one_ms"]=std::count_if(frames.begin(),frames.end(),
+                [cap](const Frame& f){return f.duration>1000.f/cap+1.f;});
+        }
         auto tail=interval;
         const auto count=std::size_t(std::ceil(.01*tail.size()));
         std::partial_sort(tail.begin(),tail.begin()+count,tail.end(),std::greater<>());

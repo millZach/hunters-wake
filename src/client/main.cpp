@@ -4,6 +4,7 @@
 #include "play.hpp"
 #include "renderer.hpp"
 #include "inspection.hpp"
+#include "frame_wait.hpp"
 #include <SDL3/SDL.h>
 #include <Windows.h>
 #include <algorithm>
@@ -166,13 +167,16 @@ int run(const Options& opt) {
     int lastRole=-1;
     std::string lastSenses;
     bool padPreferred=opt.side==L"right";
+    FrameWait wait;
     auto start=Clock::now(),last=start,next=start;
     float smooth=.01667f;
     fs::path screenshot;
     while(running) {
         auto now=Clock::now();
         const float delta=std::chrono::duration<float>(now-last).count();last=now;
-        if(frame>5 && delta>.0001 && intervals.size()<100000)intervals.push_back(delta*1000.f);
+        const bool measure=frame>5 && delta>.0001 && intervals.size()<100000;
+        if(opt.metrics)metrics.startFrame(now,next,measure);
+        if(measure)intervals.push_back(delta*1000.f);
         smooth=std::lerp(smooth,std::min(.25f,delta),.08f);
         inspection.begin(view,frame);
         view.frameMs=smooth*1000;view.avgHz=1.f/std::max(smooth,.0001f);
@@ -274,7 +278,7 @@ int run(const Options& opt) {
         const int cap=(!focused&&!opt.hidden&&!inspect&&!view.pad&&opt.audioDevice<0)?std::min(30,opt.fps):opt.fps;
         next+=std::chrono::nanoseconds(1000000000ll/cap);
         now=Clock::now();
-        if(next>now) SDL_DelayPrecise(std::chrono::duration_cast<std::chrono::nanoseconds>(next-now).count());
+        if(next>now)wait.until(next);
         else if(next+60ms<now)next=now;
     }
     renderer.finishCaptures();

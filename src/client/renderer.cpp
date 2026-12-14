@@ -385,6 +385,9 @@ void Renderer::Impl::saveFrame(FrameSlot& slot,const std::filesystem::path& path
     });
 }
 bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
+    using Clock=Telemetry::Clock;
+    const auto sample=[&]{return report?Clock::now():Clock::time_point{};};
+    const auto before=sample();
     if(changed&&!rebuild()) return false;
     auto& s=slots[cursor];
     check(vkWaitForFences(device,1,&s.fence,VK_TRUE,UINT64_MAX),"Frame fence");
@@ -396,9 +399,11 @@ bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
         if(result==VK_SUBOPTIMAL_KHR) changed=true;
         else check(result,"Acquire swapchain image");
     }
+    const auto ready=sample();
     auto& target=images[imageIndex];
     check(vkResetCommandPool(device,s.pool,0),"Reset frame pool");
     record(s,target,v,!path.empty());
+    const auto recorded=sample();
     check(vkResetFences(device,1,&s.fence),"Reset frame fence");
     VkPipelineStageFlags wait=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -408,6 +413,7 @@ bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
     }
     submit.commandBufferCount=1;submit.pCommandBuffers=&s.cmd;
     check(vkQueueSubmit(queue,1,&submit,s.fence),"Queue frame");
+    const auto submitted=sample();
     s.timestampReady=bool(s.timestamps);
     if(chain) {
         VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
@@ -416,6 +422,15 @@ bool Renderer::Impl::frame(const View& v,const std::filesystem::path& path) {
         auto result=vkQueuePresentKHR(queue,&p);
         if(result==VK_ERROR_OUT_OF_DATE_KHR || result==VK_SUBOPTIMAL_KHR) changed=true;
         else check(result,"Present frame");
+    }
+    if(report) {
+        using Millis=std::chrono::duration<float,std::milli>;
+        report->finished=Clock::now();
+        report->pending.tick=v.match.tick;
+        report->pending.acquire=Millis(ready-before).count();
+        report->pending.record=Millis(recorded-ready).count();
+        report->pending.submit=Millis(submitted-recorded).count();
+        report->pending.present=Millis(report->finished-submitted).count();
     }
     if(!path.empty()) saveFrame(s,path);
     cursor=(cursor+1)%slots.size();

@@ -1,6 +1,7 @@
 #pragma once
 #include "undertow/match.hpp"
 #include <cstdint>
+#include <chrono>
 #include <vector>
 #include <span>
 #include <string_view>
@@ -13,6 +14,17 @@ struct Telemetry {
     float water{};
     std::array<std::vector<float>,6> gpu;
     std::array<std::vector<float>,3> triangles;
+    using Clock=std::chrono::steady_clock;
+    // Timings for one completed start-to-start interval. The CPU and
+    // Vulkan timestamps run concurrently and must not be added together.
+    struct Frame {
+        std::uint32_t tick{};
+        float duration{},work{},acquire{},record{},submit{},present{},idle{},late{};
+    };
+    std::vector<Frame> frames;
+    Clock::time_point start{},finished{};
+    Frame pending{};
+    void startFrame(Clock::time_point now,Clock::time_point deadline,bool measure);
     std::uint32_t firstTick{},lastTick{},round{},snapshots{},releaseCount{},resultCount{};
     std::uint32_t interpolatedGaps{},worstGap{},recalls{},hardCorrections{},disconnects{};
     std::uint32_t lastDeparture{},highestRound{},worstTick{};
