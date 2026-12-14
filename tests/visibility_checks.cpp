@@ -46,6 +46,17 @@ int main() try {
     check({});
     bones[1][3].z=0;
     check({{3+count,4*count}});
+    // Bind-pose fingertips beyond the right edge can still curl into
+    // view. A completely off-screen hand should still be rejected.
+    Scene digits;
+    for(Vec3 p:{Vec3{.361f,.38f,.5f},Vec3{.376f,.40f,.5f},Vec3{.38f,.36f,.5f}})
+        digits.vertices.push_back({p,{},0,30,12,255});
+    digits.indices={0,1,2};
+    body.partition(digits,digits.indices,{0,3});
+    bones[12][3].x=.714f;
+    check({{0,3}});
+    bones[12][3].x=.86f;
+    check({});
     // Opaque and wind-driven triangles share a cell. The two shadow
     // passes must partition it without changing the normal colour order.
     Scene site;

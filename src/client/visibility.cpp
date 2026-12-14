@@ -75,12 +75,20 @@ void BodyRanges::partition(const Scene& scene, std::span<const std::uint32_t> pa
         for(auto i=first;i<last;++i) {
             const auto& vertex=scene.vertices[packed[i]];
             const auto& p=vertex.position;
+            const vec3 point(p.x,p.y,p.z);
+            // fingers() bends in bind space before every weighted bone.
+            // At full grip the largest offsets on both hands are <10 cm
+            // laterally and <8.1 cm vertically. Leave the palm unchanged.
+            const auto primary=vertex.joints&255;
+            const bool finger=(primary==8||primary==12)&&p.y<.788f;
+            const bool frill=(vertex.material==30||vertex.material==56)&&p.y>1.19f;
+            const vec3 travel=finger?vec3(.105f,.09f,0):frill?vec3(.072f):vec3(0);
             for(unsigned shift=0;shift<32;shift+=8) {
                 if(!((vertex.weights>>shift)&255))continue;
                 const auto k=(vertex.joints>>shift)&255;
                 if(k>=jointCount)throw std::runtime_error("Invalid joint in body mesh");
-                low[k]=glm::min(low[k],vec3(p.x,p.y,p.z));
-                high[k]=glm::max(high[k],vec3(p.x,p.y,p.z));
+                low[k]=glm::min(low[k],point-travel);
+                high[k]=glm::max(high[k],point+travel);
             }
         }
         const auto begin=std::uint32_t(bounds.size());
