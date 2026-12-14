@@ -68,6 +68,7 @@ function(compile_shader source entry profile)
             -E "${entry}" -O3 -Ges -WX -Fo "${spv}" "${PROJECT_SOURCE_DIR}/shaders/${source}.hlsl"
     DEPENDS "shaders/${source}.hlsl" shaders/common.hlsli
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/maritime.hlsli>"
+            "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/rooms.hlsli>"
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/groom.hlsli>" VERBATIM)
   set(COMPILED_SPV ${COMPILED_SPV} "${spv}" PARENT_SCOPE)
 endfunction()

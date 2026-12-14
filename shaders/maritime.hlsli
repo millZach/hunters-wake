@@ -104,9 +104,11 @@ void marineCoating(Surface i,float3 n,float2 plane,float patch,float large,
         float recess=saturate(1.13*(1.-i.openness));
         float broad=.32*flake.r+.35*scale.r+.19*patch+.14*large;
         float bed=smoothstep(.535,.78,broad+.161*recess+.052*tide+.09*corner+.155*drip);
-        float age=.41*scale.y+.33*sand.r+.16*fine.z+.10*flake.w
-                     +.196*bed+.131*seam+.052*corner+.084*drip+.056*recess;
-        age+=.251*(grit.g-.5)+.206*(chip.b-.5);
+        // Rust grows in connected islands below a seam or a chipped
+        // corner. Keep sheltered broad panels intact between those runs.
+        float age=.347*scale.y+.271*sand.r+.197*fine.z+.121*flake.w
+                     +.219*bed+.163*seam+.074*corner+.087*drip+.069*recess;
+        age+=.205*(grit.g-.5)+.163*(chip.b-.5);
         float open=smoothstep(.692,.799,age);
         float split=smoothstep(.729,.763,age);
         float burr=4.*open*(1.-open);
@@ -116,7 +118,7 @@ void marineCoating(Surface i,float3 n,float2 plane,float patch,float large,
         float3 oxide=lerp(float3(.121,.075,.061),float3(.595,.272,.083),
                           saturate(.34*scale.b+.49*sand.b+.27*grit.r-.27*recess));
         float3 steel=lerp(float3(.254,.276,.26),float3(.74,.71,.608),grit.b);
-        float3 hull=lerp(enamel,oxide,.245*bed+.31*drip);
+        float3 hull=lerp(enamel,oxide,.243*bed+.386*drip);
         hull*=1.-.214*burr;
         hull=lerp(hull,oxide,split);
         mat.color=lerp(hull,steel,bright);

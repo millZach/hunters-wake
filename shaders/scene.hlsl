@@ -420,42 +420,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
     }
     return o;
 }
-// A sealed room reflected behind streaked glass. Intersect a virtual
-// ceiling and back wall along the eye ray for correct motion parallax.
-float3 roomGlass(float3 p,float3 n,float3 v,float3 reflected,float3 tint,float streak,float depth) {
-    bool side=abs(n.x)>.68;
-    float2 anchor=float2(side?p.z:p.x,p.y);
-    float2 slope=-float2(side?v.z:v.x,v.y)/max(.15,abs(dot(n,v)));
-    float2 panel=anchor+slope*2.42;
-    float3 inside=float3(.071,.102,.111);
-    float bay=abs(frac(panel.x*.384)-.5);
-    float ceiling=(6.45-p.y)/max(.003,slope.y);
-    float2 above=float2(anchor.x+slope.x*ceiling,ceiling);
-    float stripe=abs(frac(above.x/2.6)-.5);
-    float fixture=(1.-smoothstep(.037,.067,abs(ceiling-1.06)))*(1.-smoothstep(.29,.33,stripe));
-    float warm=step(tint.b,tint.r);
-    float3 emission=lerp(float3(.64,.884,.965),float3(1.04,.71,.373),warm);
-    float band=smoothstep(.51,.89,bandNoise(panel*float2(1.5,.76)));
-    inside+=float3(.06,.081,.09)*band;
-    inside*=.68+.32*smoothstep(.01,.024,bay);
-    inside+=emission*(.054+.14*warm)*saturate((panel.y-4.)*.68);
-    float pipes=abs(frac(panel.x/1.76-.08)-.5);
-    inside*=1.-.47*(1.-smoothstep(.05,.065,pipes));
-    float soffit=smoothstep(6.32,6.47,panel.y);
-    inside=lerp(inside,float3(.123,.143,.133)+emission*(.043+.21*warm+.91*fixture),soffit);
-    float runoff=bandNoise(anchor*float2(51.,1.32)+.1*sin(anchor.y*22.));
-    float4 drops=grain4(anchor*147.);
-    float dust=.52*streak+.31*runoff+.17*drops.x;
-    float3 R=normalize(reflected+(drops.yzw-.5)*.064);
-    float horizon=.035*bandNoise(R.xz*27.);
-    float3 outside=lerp(float3(.053,.104,.091),toDisplay(radiance(R)),smoothstep(.17+horizon,.22+horizon,R.y));
-    float mu=abs(dot(n,v));
-    float blend=.187+.67*pow(1.-mu,3)+.113*runoff;
-    float3 window=lerp(inside,outside,blend);
-    window+=.189*smoothstep(.57,.82,dust);
-    window+=.092*smoothstep(.74,.89,drops.z)*smoothstep(.41,.79,runoff)*(1.-smoothstep(7.,23.,depth));
-    return window;
-}
+#include "rooms.hlsli"
 float mirrorPlane() {return item.animation.x>2.5?f.beacon.y:f.screen.w;}
 float footShade(float3 p,float4 foot,float2 axis) {
     if(foot.w==0)return 1.;
