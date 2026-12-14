@@ -50,6 +50,84 @@ void deckMetal(Surface i,float3 n,float3 oxide,float3 relief,float4 flake,
     mat.occlusion*=1.-.28*chips;
 }
 
+// Paint flakes, scores and fresh metal share one boundary. Use a rotated
+// metric basis to avoid grids of identical pits on long, straight sections.
+// A pixel larger than the relief sees its average rather than crawling grain.
+void marineCoating(Surface i,float3 n,float2 plane,float patch,float large,
+                   float4 fine,float4 flake,float soak,inout Finish mat) {
+    float3 p=i.rest;
+    float3 dx=ddx(p),dy=ddy(p);
+    // Allow grain along a rail to survive a grazing view of the top.
+    float pixel=max(.39*max(length(dx),length(dy)),sqrt(length(cross(dx,dy))));
+    float detail=1.-smoothstep(.00064,.0031,pixel);
+    float fineDetail=1.-smoothstep(.00036,.00131,pixel);
+    bool cast=i.kind==54;
+    if(!cast && detail<=0.)return;
+    float3 q=p-(2./14.)*float3(1.,2.,-3.)*dot(p,float3(1.,2.,-3.));
+    float4 sand=lerp(.5,grainAt(q*101.+.41*fine.bgr),1.-smoothstep(.004,.017,pixel));
+    float4 grit=.5,chip=.5;
+    float score=0.;
+    if(detail>0.) {
+        grit=lerp(.5,grainAt(q.yzx*416.+(sand.brg-.5)*1.92),detail);
+        chip=lerp(.5,grainAt(p*1151.+grit.rgb),fineDetail);
+        // Scratches from sliding one case over another. Skids leave broken,
+        // nearly parallel twin lines that cut across older, darker damage.
+        float2 axis=plane+float2(.22*plane.y,-.083*plane.x);
+        float2 loc=axis*float2(6.8,24.);
+        float4 seed=grain4(floor(loc)+53.);
+        float2 v=frac(loc)-.5;
+        float along=v.x*2.;
+        float t=v.y-(seed.y-.5)*.67+(seed.z-.5)*along*.183+.013*(grit.a-.5);
+        float width=.006+.02*seed.w;
+        float aa=clamp(pixel*10.,.003,.05);
+        float slash=min(abs(t),abs(t+.057+.022*along)+.008);
+        float edge=1.-smoothstep(width-aa,width+aa,slash);
+        score=detail*edge*(1.-smoothstep(.35,.94,abs(along)))*smoothstep(.33,.81,seed.r)
+              *saturate(.14+.76*sand.z+.66*(chip.a-.5));
+    }
+    if(cast) {
+        float along=grain4(float2(plane.x*85.,plane.y*1.84)+.16*sand.xy).b;
+        float wetLine=item.animation.y==0?1.-smoothstep(.57,.944,p.y+.11*(patch-.5)+.041*(fine.r-.5)):.33;
+        float shoulder=1.-smoothstep(.68,.976,max(max(abs(n.x),abs(n.y)),abs(n.z)));
+        float roughSpot=.44*flake.r+.32*large+.24*fine.r+.21*(.61-i.openness);
+        float worn=smoothstep(.456,.738,roughSpot+.074*(sand.g-.5)+.113*shoulder);
+        float wear=.47*sand.r+.26*fine.b+.21*flake.b+.186*worn+.107*shoulder-.049;
+        wear+=.411*(grit.r-.5)+.307*(chip.g-.5);
+        float lift=smoothstep(.547,.696,wear);
+        float split=smoothstep(.651,.696,wear);
+        float baseMetal=smoothstep(.694,.815,wear);
+        float3 enamel=i.color*(.81+.25*large+.17*along+.16*(fine.g-.5));
+        enamel*=1.-.31*wetLine;
+        float3 primer=lerp(float3(.187,.093,.051),float3(.494,.293,.131),sand.b);
+        float3 steel=lerp(float3(.287,.285,.274),float3(.697,.685,.623),grit.g);
+        float3 hull=lerp(enamel,primer,.32*worn);
+        hull*=1.-.31*lift;
+        hull=lerp(hull,primer,split);
+        mat.color=lerp(hull,steel,baseMetal);
+        mat.occlusion*=1.-.28*(lift-baseMetal);
+        mat.normal=normalize(n+(sand.gbr-.5)*(.043+.18*split)+.032*(fine.rgb-.5));
+        mat.metal=.089+.72*baseMetal;
+        mat.roughness=clamp(.293+.243*patch-.19*wetLine-.162*baseMetal+.132*lift,.115,.665);
+    } else {
+        // Break up the edges of the measured oxide on the buoy, collars
+        // and repaired paint strips instead of magnifying the original grain.
+        float flaking=detail*smoothstep(.516,.706,.31*grit.g+.29*sand.g+.18*chip.r+
+                        .202*saturate(2.*length(i.color-mat.color))+.14*flake.b);
+        float exposed=smoothstep(.39,.824,flaking);
+        float3 newSteel=float3(.616,.552,.414)*(.58+.57*chip.g);
+        float3 layer=lerp(float3(.273,.163,.094),newSteel,exposed);
+        mat.color=lerp(mat.color,layer,flaking);
+        mat.metal=lerp(mat.metal,.6,flaking);
+        mat.occlusion*=1.-.36*(flaking-flaking*flaking);
+    }
+    float3 burr=(grit.rgb-.5)+.92*(chip.gbr-.5);
+    mat.normal=normalize(mat.normal+(.09+.131*sand.a)*(burr-n*dot(burr,n)));
+    mat.color*=1.+.377*(grit.b-.5)+.367*(chip.r-.5);
+    mat.color=lerp(mat.color,float3(.72,.695,.618),score);
+    mat.metal=lerp(mat.metal,.8,score);
+    mat.roughness=clamp(mat.roughness+.161*burr.y-.073*soak-.21*score,.112,.754);
+}
+
 void saltConcrete(Surface i,float3 n,float2 plane,float4 fine,float4 flake,
                   float patch,float large,float depth,float soak,inout Finish mat) {
     float3 p=i.pos;

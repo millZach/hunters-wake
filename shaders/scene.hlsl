@@ -289,7 +289,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
         stone.metal=0.;
         return stone;
     }
-    if(k>=24 && k<=28) {
+    if((k>=24 && k<=28)||k==54) {
         Finish tissue;
         tissue.normal=n;tissue.color=i.color;tissue.metal=0;
         tissue.occlusion=1.;tissue.roughness=.4;
@@ -488,21 +488,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
     if(i.kind==0) {
         saltConcrete(i,n,plane,fine,flake,patch,large,depth,soaked,mat);
         c=mat.color;rough=mat.roughness;
-    } else if(i.kind==54) {
-        float4 sand=grainAt(i.rest*173.);
-        float worn=smoothstep(.516,.728,.28*sand.g+.34*flake.r+.27*large+.24*(1.-i.openness));
-        float chips=smoothstep(.614,.772,sand.x*.46+fine.r*.31+flake.b*.27+.14*worn);
-        float along=grain4(float2(plane.x*128.,plane.y*1.84)).b;
-        float wetLine=item.animation.y==0?1.-smoothstep(.57,.944,p.y+.11*(patch-.5)+.041*(fine.r-.5)):.33;
-        float3 enamel=i.color*(.81+.25*large+.17*along+.16*(fine.g-.5));
-        enamel*=1.-.31*wetLine;
-        c=lerp(enamel,float3(.277,.168,.098),.37*worn);
-        c=lerp(c,lerp(float3(.216,.171,.128),float3(.64,.642,.591),sand.b),chips);
-        mat.occlusion*=1.-.21*chips;
-        mat.normal=normalize(n+(sand.gbr-.5)*(.081+.33*chips)+.047*(fine.rgb-.5));
-        mat.metal=.114+.66*chips;
-        rough=.346+.193*patch-.24*wetLine-.125*chips;
-        rough=clamp(rough,.115,.656);
+    } else if(i.kind==54||i.kind==48||i.kind==49||i.kind==53) {
+        marineCoating(i,n,plane,patch,large,fine,flake,soaked,mat);
+        c=mat.color;rough=mat.roughness;
     } else if(i.kind==50) {
         // Calcite on the rim catches more sky than the eroded cone wall.
         float rim=step(.77,i.color.r);
@@ -1031,6 +1019,30 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         mat.normal=normalize(lerp(mat.normal,bead,.536*rain)+.255*smudge*tangent);
         c*=1.-rain*(.069+.164*edge)-.052*smudge;
         rough=lerp(rough,.076,saturate(rain+.42*smudge));
+    } else if(!hunter && depth<3.6 && (i.kind==54||i.kind==48||i.kind==49||i.kind==53)){
+        // Surface tension on the coating beads the film. Stretch the lower
+        // half of each drop on a vertical face; leave the polished lip bare.
+        float3 a=abs(normalize(i.restNormal));
+        float2 uv=a.y>max(a.x,a.z)?i.rest.xz:a.x>a.z?i.rest.zy:i.rest.xy;
+        float2 st=uv*float2(88.,78.);
+        float pixel=max(length(ddx(st)),length(ddy(st)));
+        float2 cell=st+.225*grain4(st*.81).bg;
+        float4 seed=grain4(floor(cell)+float2(7.,37.));
+        float2 v=frac(cell)-(.285+.43*seed.xy);
+        v.y*=lerp(.57+.14*step(0.,v.y),1.,up);
+        v/=max(.05,.053+.119*seed.w*seed.w);
+        float d=dot(v,v);
+        float amount=step(.493,seed.z)*smoothstep(.923,.994,max(a.y,max(a.x,a.z)));
+        amount*=(1.-smoothstep(.028,.183,pixel))*smoothstep(.03,.18,rain);
+        float drop=(1.-smoothstep(.724,1.42,d))*amount;
+        float3 right=a.y>max(a.x,a.z)||a.x<a.z?float3(1,0,0):float3(0,0,1);
+        float3 above=a.y>max(a.x,a.z)?float3(0,0,1):float3(0,1,0);
+        float3 bead=normalize(mat.normal+(right*v.x+above*v.y)*1.34);
+        float glint=pow(saturate(dot(bead,normalize(view+float3(.24,.96,-.125)))),34.);
+        rainSpec=drop*(.174*glint+.032*smoothstep(.34,1.,-v.y));
+        mat.normal=normalize(lerp(mat.normal,bead,drop*.72));
+        rough=lerp(rough,.106,drop);
+        c*=1.-drop*(.143+.263*saturate(d));
     } else if(hunter && depth<5. &&
        (i.kind==24||i.kind==29||i.kind==30||i.kind==31||i.kind==40||i.kind==41)) {
         float3 face=abs(normalize(i.restNormal));
@@ -1099,7 +1111,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float damp=saturate(.54+soaked-.76*rough);
         float exposed=smoothstep(.02,.42,R.y)*(.29+.71*gleam);
         float coat=i.kind==0?.067:i.kind==54?.087:.172;
-        linearLight+=damp*occluded*(exposed+fr*.6)*float3(.693,.818,.95)*coat;
+        linearLight+=occluded*(damp*(exposed+fr*.6)*coat+rainSpec)*float3(.693,.818,.95);
     }
     if(hunter) {
         // Broad, overcast backlight along wet silhouettes. Softer on fabric
