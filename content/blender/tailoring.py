@@ -188,14 +188,14 @@ def collar(shell):
         front,back=max(0,-z),max(0,z)
         # Drop the back between the shoulder blades so all three neck
         # plates can move above a curved central notch in the collar.
-        top=1.545+.009*x-.097*front**1.7+.009*sin(3*a-.61)
-        top-=.051*back**8-.0064*abs(x)
-        top+=.014*bell(t/.155)-.006*bell((t-1)/.121)
+        top=1.562+.0024*x-.047*front**1.64+.0085*sin(3*a-.61)
+        top-=.062*back**8-.0042*abs(x)
+        top+=.023*bell(t/.155)-.024*bell((t-1)/.106)
         low=1.411-.008*front+.006*sin(4*a)
         y=low+(top-low)*u
-        width=.123-.014*u+.026*u**3+.005*cos(2*a+.5)
+        width=.123-.022*u+.023*u**3+.004*cos(2*a+.5)
         width+=.0075*bell((u-.745)/.173)*back
-        depth=.119-.017*u+.014*u**3+.013*front+.011*bell(t/.13)
+        depth=.119-.017*u+.017*u**3+(.013+.025*u**2)*front+.011*bell(t/.13)
         # One seam folds away from the jaw. Pull the back corners out
         # into small dog-ears rather than stacking horizontal rings.
         slack=.49+.51*(1.-front)
@@ -204,7 +204,12 @@ def collar(shell):
         roll+=.0023*sin(7*a-4*u)+.0019*sin(13*a+u)
         roll+=.0068*pleat(u-.643+.211*cos(2*a-1.42),.078)*bell((t-.28)/.134)
         roll*=slack
-        lip=.0024*bell((u-.97)/.045)
+        roll+=.0073*pleat(u-.54-.24*sin(3*a+1.74*u),.089)*abs(x)
+        roll+=.0058*pleat(u-.297-.09*cos(5*a+2.84*u),.089)*back
+        roll+=.0047*pleat(u-.794-.142*cos(4*a+2.12*u),.109)*(.5+.5*cos(a-2.33))
+        roll+=.0021*pleat(u-.677-.096*sin(9*a+.41*u),.042)*abs(x)
+        roll+=.00134*sin(17.*a+8.*u)*sin(2.*a+6.4*u)*abs(x)
+        lip=.0021*bell((u-.97)/.048)
         tip=V((x*(width+roll+lip-inside),y,-.026+z*(depth+roll+lip-inside)))
         hit,axis=seam[round(t*(n-1))]
         stem=hit+axis*(.0034-inside)
@@ -439,7 +444,15 @@ def sleeve(s):
         delta+=cinch*(.0107*pleat(y-1.117+.038*sin(a+.41*s),.012)
                      +.0074*pleat(y-1.083-.042*sin(a-.127*s),.0093))
         delta+=.0091*pleat(y-1.03+.033*cos(a-.53*s),.0137)*(.57+.43*sin(a))
+        # Long diagonal pulls into the armhole gather at the seam and
+        # open towards the rear of the shoulder.
+        crown=bell((y-1.392)/.073)
+        delta+=crown*(.0094*pleat(y-1.405+.032*cos(2*a+.7*s),.011)
+                      +.0048*pleat(y-1.363-.042*cos(a+1.4*s),.008)
+                      +.0036*pleat(y-1.376+.031*sin(2*a+.46)+.007*cos(6*a),.009))
+        delta+=crown*(.0011*sin(17*a+45*y)+.00093*cos(23*a+88*y))
         delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.92+.063*elbow)
+        y+=.0092*crown*max(0.,sa)*(.57+.43*cos(2*a-2.42))
         d*=1-.094*bell((y-1.30)/.146)-.065*bell((y-1.011)/.106)
         w*=1-.057*bell((y-1.035)/.125)
         return V((s*(x+sa*(w+delta+lift)),y,z-ca*(d+delta+lift)))
@@ -563,7 +576,7 @@ def straps(tree):
             out=V((0,0,.00126*side))
             for col in (1,7):
                 stitches([r[col]for r in rows],.0059,out,.00047,EDGE)
-            for i in ((15,55) if side<0 else (17,)):
+            for i in ((15,55) if side<0 else (17,68)):
                 adjuster(rows,i,side)
 
 

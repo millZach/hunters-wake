@@ -202,10 +202,10 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             stance.feet[foot].sole={rigs[alien?1:0][foot?20:16].x,0,alien?-.098f:-.052f};
         const float azimuth=alien?3.461593f:.438f;
         const float c=std::cos(azimuth),s=std::sin(azimuth);
-        subject.yaw=azimuth+(alien?.324f:3.857f);
-        subject.pitch=alien?.046f:-.225f;
-        v.glance=alien?-.752f:1.378f;
-        const auto offset=alien?glm::vec3(1.52f,1.671f,-.054f):glm::vec3(1.302f,1.589f,.143f);
+        subject.yaw=azimuth+(alien?.324f:4.036f);
+        subject.pitch=alien?.046f:-.199f;
+        v.glance=alien?-.752f:1.486f;
+        const auto offset=alien?glm::vec3(1.52f,1.671f,-.054f):glm::vec3(1.361f,1.573f,.145f);
         v.eye=xyz(subject.feet)+glm::vec3(c*offset.x-s*offset.z,offset.y,s*offset.x+c*offset.z);
         v.fov=alien?27.92f:16.57f;
         v.yaw=azimuth-1.57079633f;v.pitch=alien?-.108f:-.021f;

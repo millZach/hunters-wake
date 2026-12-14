@@ -12,7 +12,8 @@ def edge(a):
     # Polar angle of the hairline at longitude a. Broken peaks at the
     # forehead, swept-back corners, a narrow sideburn in front of each ear.
     t=(1.586-.499*cos(a)+.018*cos(4*a)+.011*cos(11*a+.58)
-       -.156*abs(sin(a))**4-.078*exp(-((abs(a)-.77)/.23)**2)
+       -.156*abs(sin(a))**4-.067*exp(-((abs(a)-.77)/.245)**2)
+       -.132*exp(-(a/.73)**4)+.024*exp(-(a/.115)**2)
        +.164*exp(-((abs(a)-1.126)/.099)**2)
        +.0049*sin(54*a)+.0084*sin(23*a)+.0035*cos(35*a+.7))
     return t
@@ -41,9 +42,9 @@ def coverage():
             return f*f*(3.-2.*f)
         d=rim-(y+.5)/yscale
         side=smooth((a-.691)/.53)*(1.-smooth((a-1.44)/.61))
-        density=smooth((d+.016)/(.133+.238*side))
+        density=smooth((d+.016)/(.178+.228*side))
         density=(.518+.355*smooth((d-.04)/.38)+.042*rng.normal(size=(n,n)))*density
-        density*=1.-.23*side-1.34*part(d)
+        density*=1.-.22*side-1.57*part(d)
         # Integrate short curves into a coverage field before generating mipmaps.
         # Fibres taper and turn towards their nearest plait.
         def strokes(count,lo,hi,spread,reach,strength,steps):
@@ -138,12 +139,12 @@ def plait(row,path,basis):
         fiber=[];radii=[]
         for k,p in enumerate(centers):
             j=k/stride
-            phase=j*(1.086+.071*sin(row*3.62))+.371*sin(j*.32+row)+row*1.47+tau*lock/3
-            thick=min(1.,(j+.32)/6.83)*(.975+.078*sin(j*.76+row)+.064*sin(row*1.37))
+            phase=j*(1.317+.097*sin(row*3.62))+.612*sin(j*.311+row)+row*1.47+tau*lock/3
+            thick=min(1.,(j+.32)/6.83)*(.937+.061*sin(j*.76+row)+.081*sin(row*1.37))
             # A figure eight in section gives two crossings per cycle.
-            offset=.00389*sin(phase)*sides[k]+.00153*sin(phase*2)*axes[k]
+            offset=.00353*sin(phase)*sides[k]+.00128*sin(phase*2)*axes[k]
             fiber.append(p+thick*offset)
-            radii.append(.00026+.00226*thick+.00018*sin(phase*2.471)*thick)
+            radii.append(.00028+.00209*thick+.00023*sin(phase*2.471)*thick)
         pts=[];faces=[];uv=[]
         transverse=axes[0]
         for k,p in enumerate(fiber):
@@ -171,7 +172,7 @@ def plait(row,path,basis):
             count=rng.randrange(11,30)
             angle=rng.uniform(-1.73,1.73)
             rate=rng.uniform(-.74,.74)
-            loose=rng.uniform(.00029,.00108)
+            loose=rng.uniform(.00032,.00146)
             radius=rng.uniform(.000063,.000147)
             pathlet=[];width=[]
             for step in range(count):
