@@ -20,8 +20,37 @@ struct Surface {
     float openness:TEXCOORD6;
     nointerpolation uint kind:TEXCOORD2;
 };
+// Roll the digit chains around two knuckles, keeping the thumb and the
+// palm stable. The same motion casts shadows and follows recall echoes.
+void knuckle(inout float3 p,inout float3 n,float2 center,float angle) {
+    float s,c;
+    sincos(angle,s,c);
+    float2x2 rot=float2x2(c,s,-s,c);
+    p.xy=center+mul(rot,p.xy-center);
+    n.xy=mul(rot,n.xy);
+}
+void fingers(inout float3 p,inout float3 n,uint joint) {
+    if(joint!=8 && joint!=12)return;
+    bool alien=item.animation.y==2;
+    if(!alien && item.animation.y!=1)return;
+    float amount=item.animation.z>1.5?f.grip.z:(item.animation.z<0?f.grip.y:f.grip.x);
+    if(amount<.001)return;
+    float side=sign(p.x);
+    float2 palm=alien?float2(.396*side,.583):float2(.249*side,.788);
+    float d=palm.y-p.y;
+    if(d<=0)return;
+    float span=alien?.196:.07;
+    float chain=d/span;
+    float thumb=alien?(1.-smoothstep(-.174,-.141,p.z))*(1.-smoothstep(.331,.357,abs(p.x))):
+        (1.-smoothstep(-.142,-.111,p.z));
+    float curl=amount*side*(1.-.9*thumb)*(alien?.46:1.);
+    float2 hinge=palm-float2(side*(alien?.013:.011),span*.484);
+    knuckle(p,n,hinge,.791*curl*smoothstep(.39,.65,chain));
+    knuckle(p,n,palm,.753*curl*smoothstep(.01,.29,chain));
+}
 void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights) {
     if(item.animation.y!=1 && item.animation.y!=2)return;
+    fingers(p,n,joints.x);
     if(item.animation.z<0)joints+=21;
     else if(item.animation.z>1.5)joints+=42;
     weights/=max(1.e-6,dot(weights,1.));

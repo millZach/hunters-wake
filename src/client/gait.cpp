@@ -66,6 +66,12 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
     // Inverse heading transforms world velocity into body-local travel.
     const vec3 along=vec3(std::cos(p.yaw)*p.velocity.x+std::sin(p.yaw)*p.velocity.z,0,
                            -std::sin(p.yaw)*p.velocity.x+std::cos(p.yaw)*p.velocity.z)/std::max(.05f,speed);
+    // Keep a separate lane for each sole. Shorten lateral ground contact
+    // instead of clamping a planted foot while the body keeps travelling.
+    const float lateral=std::abs(along.x);
+    const float open=(alien?.059f:.102f)*lateral;
+    const float halfWidth=(alien?.094f:.047f)+open;
+    const float support=std::min(stairs?.386f:.724f,2*halfWidth/std::max(.01f,lateral));
     for(int s=0;s<2;++s) {
         const float side=s?1.f:-1.f;
         const int thigh=s?17:13;
@@ -73,7 +79,7 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
         // Use a shorter stance phase at a sprint so the leg can still reach.
         const float cycle=glm::fract(stride/6.2831853f+s*.5f+.19f);
         const float strideLength=strideMetres(speed);
-        const float stance=std::min(.57f,(stairs?.386f:.724f)/strideLength);
+        const float stance=std::min(.57f,support/strideLength);
         const float swingT=std::clamp((cycle-stance)/(1-stance),0.f,1.f);
         const auto walk=motion::sample(motion::walk,swingT);
         const auto sprint=motion::sample(motion::sprint,swingT);
@@ -81,11 +87,15 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
         const float plant=glm::smoothstep(.08f,1.14f,speed);
         const float phase=plant*(cycle<stance?1-2*cycle/stance:std::lerp(walk.c,sprint.c,flight));
         const float travel=phase*strideLength*stance*.5f;
-        const float airborne=std::lerp(walk.a,sprint.a,flight)*moving;
-        const float toePitch=std::lerp(walk.b,sprint.b,flight)*moving*(stairs?.099f:alien?.72f:.87f);
+        const float airborne=std::lerp(walk.a,sprint.a,flight)*moving*(1-.61f*lateral);
+        const float toePitch=std::lerp(walk.b,sprint.b,flight)*moving*(stairs?.099f:alien?.72f:.87f)*(-along.z);
         const vec3 soleRest{bind[thigh+3].x,0,alien?-.098f:-.052f};
-        const auto base=soleRest+vec3(side*(.057f*low+.036f*tuck),0,.017f*low);
+        const auto base=soleRest+vec3(side*(.057f*low+.036f*tuck+open*plant),0,
+                                        .017f*low-.074f*side*along.x*plant);
         vec3 sole=base+along*travel;
+        // Leave a half step between planted feet in a standing rest pose.
+        // The stair solver chooses its own treads and both legs stay planted.
+        if(!stairs && p.grounded)sole.z+=side*(1-plant)*(alien?.144f:.108f)*(1-low);
         const float width=alien?.166f:.15f;
         float liftFoot=std::max(airborne*(alien?.77f:1.f),width*std::abs(std::sin(toePitch)));
         if(stairs) {

@@ -116,6 +116,43 @@ void checkFace(const Scene& scene) {
     if(!brow||!eyes[0]||!eyes[1])throw std::runtime_error("Missing facial surfaces");
 }
 
+void checkSideStep(const World& w,const Scene& scene,Role role) {
+    const auto& bind=scene.bind[int(role)];
+    float separation=1.f,slide=0;
+    for(int leg:{0,1})for(float speed:{2.25f,4.02f,5.45f,8.72f})for(int dir:{-1,1}) {
+        View v{};
+        v.observer=true;
+        v.match.phase=Phase::Hunt;
+        v.match.players[0].role=role==Role::Cyborg?Role::Alien:Role::Cyborg;
+        auto& p=v.match.players[1];
+        p.role=role;
+        p.grounded=p.active=true;
+        p.crouched=speed==2.25f;
+        v.remoteLow=float(p.crouched);
+        p.velocity.x=dir*speed;
+        const auto length=strideMetres(speed);
+        vec3 planted{};
+        for(int i=-64;i<128;++i) {
+            const float phase=i/128.f;
+            v.stride=(phase-.19f-.5f*leg)*6.2831853f;
+            p.feet={1.8f+phase*length*dir,0,17};
+            advanceStride(v,scene.bind,w,length/(128*speed));
+            if(i<0)continue;
+            Matrices a{};
+            animate(a,scene.bind,v,w);
+            auto toe=[&](int j){return vec3(a[j]*glm::vec4(xyz(bind[j]),1));};
+            const auto left=toe(16),right=toe(20);
+            if(!std::isfinite(left.x+right.x))throw std::runtime_error("Invalid lateral stride");
+            separation=std::min(separation,right.x-left.x);
+            const vec3 tip=xyz(p.feet)+(leg?right:left);
+            if(!i)planted=tip;
+            if(phase*length<.21f)slide=std::max(slide,distance(planted,tip));
+        }
+    }
+    std::cout<<"Side step, minimum toe separation "<<separation<<", drift "<<slide<<'\n';
+    if(separation<.134f||slide>.01f) throw std::runtime_error("Side step crossed or slid");
+}
+
 void checkSensor(const Scene& scene,const World& w) {
     View v{};
     v.seat=1;
@@ -247,6 +284,7 @@ int main(int argc,char** argv) try {
         Stats s;
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
         checkRecall(w,scene,role);
+        checkSideStep(w,scene,role);
         std::cout<<(role==Role::Cyborg?"Kestrel":"Mantle")<<", "<<s.samples
             <<" samples. Metres of drift "<<s.drift<<", penetration "<<s.below
             <<", gap "<<s.gap<<", knee movement "<<s.knee<<'\n';

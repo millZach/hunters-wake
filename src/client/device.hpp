@@ -33,14 +33,14 @@ struct Image {
 struct alignas(16) FrameData {
     glm::mat4 viewProj,mirrorProj,sunProj,closeSun,invViewProj,previousViewProj;
     glm::vec4 temporal;
-    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,localPosition,interaction,beacon,echoA,echoB,kestrel,departure,lens;
+    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,localPosition,interaction,beacon,echoA,echoB,kestrel,departure,lens,grip;
     std::array<glm::mat4,3*jointCount> bones;
 };
 struct alignas(16) DrawData {
     glm::mat4 model{1};
     glm::vec4 animation{};
 };
-static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==672+192*jointCount);
+static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==688+192*jointCount);
 struct FrameSlot {
     VkCommandPool pool{};
     VkCommandBuffer cmd{};

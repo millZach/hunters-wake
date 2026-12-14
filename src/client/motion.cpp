@@ -183,8 +183,11 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const float low=gait.low;
     const float aim=own?v.localAim:v.remoteAim;
     const float speed=p.vault?0.f:std::hypot(p.velocity.x,p.velocity.z);
-    const float run=std::clamp(speed/6.6f,0.f,1.f);
+    const float run=std::clamp(speed/6.6f,0.f,1.f)*(1.f-.66f*low);
     const float moving=std::clamp(speed/2.19f,0.f,1.f);
+    const float lateral=(p.velocity.x*std::cos(p.yaw)+p.velocity.z*std::sin(p.yaw))/std::max(speed,1.23f);
+    const float lead=(p.velocity.x*std::sin(p.yaw)-p.velocity.z*std::cos(p.yaw))/std::max(speed,1.23f);
+    const float strafe=std::abs(lateral);
     const float jump=(!p.grounded&&p.active&&!p.vault)?1.f:0.f;
     const float climbTime=p.vault?1.f-float(p.vault)/vaultTicks:0.f;
     const auto brace=motion::sample(motion::vault,climbTime);
@@ -215,29 +218,35 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const auto carry=motion::sample(motion::weight,glm::fract(stride/6.2831853f+.19f));
     const float sway=std::cos(stride)*moving;
     const float pick=task.b*(1-low);
+    // Rest principally on one foot. The pelvis settles over it while the
+    // free shoulder and the head balance the weight in opposite directions.
+    const float quiet=(1-moving)*(1-low)*(1-aim)*(1-std::max({pursuit.b,protect.b,task.b,flinch}));
+    const float idle=quiet*(p.grounded&&!p.vault?1.f:0.f);
+    const float poise=idle*(alien?-.91f:1.f)*(.84f+.19f*std::sin(.93f*time+.72f));
+    const float settle=std::sin(time*(alien?1.27f:1.68f)+.8f);
     const float tuck=gait.tuck;
-    const float drop=(alien?.392f:.456f)*low-(alien?.074f:.119f)*tuck+(alien?.021f:.005f)+.018f*run+carry.a*moving
+    const float drop=(alien?.392f:.456f)*low-(alien?.074f:.119f)*tuck+(alien?.021f:.005f)+.026f*run+carry.a*moving+idle*(alien?.043f:.013f)
         +.013f*aim+(own?.046f*v.landing:0.f)+.193f*pick+.043f*flinch+.142f*brace.b+.084f*push+
         (.031f*pursuit.b+.027f*protect.b)*(1.f-low);
-    const float lean=.047f+.207f*run+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
+    const float lean=.047f+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.124f:.021f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
         .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+.726f*brace.b;
     const float lift=.0038f*breathe;
     const float recoil=tagged?follow.c:0.f;
-    const float turn=task.c+v.contactSide*(.236f*pursuit.b-.183f*protect.c+
+    const float turn=task.c+.208f*poise+v.contactSide*(.236f*pursuit.b-.183f*protect.c+
                      (alien?.142f:.238f)*flinch);
     auto pivot=[&](int n){return xyz(bind[n]);};
     // Transfer weight over the lead toes and raise the trailing hock.
     // Avoid a forward slide through a nearby opponent.
     const float press=pursuit.b*(1-.55f*low)*(p.grounded?1.f:0.f);
-    skin[0]=move({.021f*sway+.033f*press*v.contactSide,-drop+lift-.019f*press,
+    skin[0]=move({.021f*sway+.033f*press*v.contactSide+.048f*poise,-drop+lift-.019f*press,
                   .084f*low+.063f*recoil-.075f*press})*
-        spin(pivot(0),{-.08f*low,carry.b*moving,.032f*sway});
-    skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn,0});
-    skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch});
+        spin(pivot(0),{-.08f*low,carry.b*moving-.1f*poise,.032f*sway+.049f*poise});
+    skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn+.1f*poise,-.045f*poise-.091f*lateral});
+    skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch-.041f*poise});
     const float glance=own?0.f:v.glance;
     skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch,-.54f*turn-.53f*carry.c*moving+.37f*glance,0});
     skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch+.239f*flinch-(alien?0.f:.069f)*(1.f-aim),
-        -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance,.017f*breathe+.108f*flinch-.069f*glance});
+        -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance,.017f*breathe+.108f*flinch-.069f*glance+.036f*poise+.067f*lateral});
     FootPlacement feet[2];
     float hipAdjust=0;
     for(int s=0;s<2;++s) {
@@ -292,23 +301,36 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const float side=s?1.f:-1.f,phase=gait.feet[s].phase;
         const int arm=s?9:5,thigh=s?17:13;
         leg(skin,bind,thigh,feet[s],side,std::max(low,brace.c));
-        const float swing=-(.18f+.435f*run)*phase;
+        // Arms move past the hips in counterphase. At a sprint, anticipate
+        // the opposite heel strike without copying the foot's abrupt landing.
+        const float wave=side*std::cos(stride+1.016f)*moving;
+        const float drive=std::lerp(-phase,wave,.86f*run);
+        const float swing=(.221f+(alien?.57f:.632f)*run)*drive*lead;
+        const float hang=idle*(-.082f+side*.071f+.02f*breathe+.017f*side*settle);
         const float reach=pulse.a*(s?.59f:.83f);
         const float extend=std::max(tag*(side==v.contactSide?.23f:.33f),task.a*(s?.45f:.20f));
-        const float raised=(own?.21f:.08f)*run+.12f*low+.08f*jump+.41f*flinch;
-        const float elbow=alien?(.034f+.168f*moving):(-.094f+.298f*moving);
+        const float retreat=std::max(0.f,-lead);
+        const float balance=(alien?.267f:.053f)*strafe+(alien?.098f:.048f)*retreat;
+        const float windup=side*lateral*(.143f+.072f*drive);
+        const float raised=balance+windup+(own&&!v.observer?.134f:.017f)*run+(alien?.229f:.654f+.096f*side)*low+.08f*jump+.41f*flinch;
+        const float elbow=(alien?.067f:-.055f)+(.16f+.11f*drive*lead)*moving+balance+
+                          idle*(s?(alien?.318f:.362f):.084f)+(.02f*settle)*idle;
+        // Mantle's knuckles pass beside the knee even on a shallow diagonal.
+        const float room=alien?.178f*glm::smoothstep(.0f,.492f,strafe):.042f*strafe;
+        const float abduction=(alien?.044f:.113f)+(alien?.096f:.072f)*run+(alien?.277f:.272f)*low+
+                              .283f*pulse.c+idle*(alien?.024f:-.047f)+room+(alien?.163f:.082f)*retreat*low;
         const bool leading=side==(alien?v.contactSide:-v.contactSide);
         const float protract=leading?(alien?pursuit.b:protect.b):0.f;
         skin[arm]=skin[2]*spin(pivot(arm),{.03f,.052f*phase+side*.164f*protract,
                                           side*(.036f+.159f*protract)});
         skin[arm+1]=skin[arm]*spin(pivot(arm+1),{
-            (swing+raised+lean*.58f+reach*.64f-(alien?.057f:.106f)*(1.f-moving))*(1.f-extend)+(1.52f+.37f*lean)*extend,
-            -side*.09f*low+side*.19f*extend,side*((alien?.013f:.048f)+.15f*run+.2f*low+.283f*pulse.c)*(1.f-extend)});
+            (swing+raised+hang+lean*.58f+reach*.64f-(alien?.057f:.106f)*(1.f-moving))*(1.f-extend)+(1.52f+.37f*lean)*extend,
+            side*(.19f*extend-(alien?.09f:.264f)*low),side*abduction*(1.f-extend)});
         skin[arm+2]=skin[arm+1]*spin(pivot(arm+2),{
-            (elbow+.38f*run+.25f*low+reach*.24f)*(1.f-extend)+.18f*extend,
-            side*(.12f+.42f*pulse.b),-side*(alien?.044f:.061f)});
+            (elbow+(alien?.448f:.795f)*run+(alien?.545f:1.102f-.193f*run)*low+reach*.24f)*(1.f-extend)+.18f*extend,
+            side*(.087f+.42f*pulse.b+.106f*idle),-side*((alien?.044f:.061f)+.074f*run-.011f*idle)});
         skin[arm+3]=skin[arm+2]*spin(pivot(arm+3),{
-            -.11f-.17f*run+.032f*breathe+.12f*extend,side*(.13f+.91f*extend),0});
+            -.11f+.113f*run+.032f*breathe+.12f*extend,side*(.13f+.91f*extend+.183f*idle),side*.09f*run});
         if(!alien && aim>.0001f)scanPose(skin,bind,arm+1,side,glm::smoothstep(.0f,1.f,aim)*(1-task.a));
         if(brace.a>.001f) {
             // Both hands reach for the actual cargo lip. As the trunk moves

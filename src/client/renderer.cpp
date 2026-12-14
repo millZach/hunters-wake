@@ -22,6 +22,19 @@ constexpr auto colorAspect=VK_IMAGE_ASPECT_COLOR_BIT;
 constexpr auto depthAspect=VK_IMAGE_ASPECT_DEPTH_BIT;
 constexpr auto discard=VK_IMAGE_LAYOUT_UNDEFINED;
 mat4 moveTo(vec3 p) {return glm::translate(mat4(1),p);}
+// Positive grip is a fraction of a loose fist. Anchor precise interactions
+// to the neutral authored digits before the fingers arrive on a surface.
+float fingerFlex(const PoseFrame& v,int i) {
+    const auto& p=v.match.players[i];
+    const bool alien=p.role==Role::Alien;
+    const float speed=std::hypot(p.velocity.x,p.velocity.z);
+    const float run=glm::smoothstep(1.38f,6.42f,speed);
+    const float relax=.203f+.042f*std::sin(v.seconds*(alien?1.84f:2.17f));
+    const float intent=std::max({alien?0.f:(i==v.seat?v.localAim:v.remoteAim),
+        glm::smoothstep(.04f,.69f,v.contactReach),
+        p.vault?1.f:0.f,glm::smoothstep(0.f,.31f,std::abs(v.reach[i]))});
+    return std::lerp(relax,.95f,run)*(1.f-intent);
+}
 FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     FrameData f{};
     const auto& m=view.match;
@@ -66,10 +79,13 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     f.localPosition=vec4(xyz(self.feet),view.body?1.f:0.f);
     f.interaction=vec4(view.focusLight,veiled(self)?1.f:0.f,
                        float(self.escape)/escapeWindow,float(other.escape)/escapeWindow);
+    f.grip.x=fingerFlex(view,1-view.seat);
+    f.grip.y=fingerFlex(view,view.seat);
     f.echoA=vec4(view.recall[0].origin,view.recall[0].age);
     f.echoB=vec4(view.recall[1].origin,view.recall[1].age);
     if(const auto& trace=view.recall[1-view.seat].posture) {
         const auto& v=trace->match.players[1-view.seat].velocity;
+        f.grip.z=fingerFlex(*trace,1-view.seat);
         f.departure=vec4(v.x,v.z,trace->seconds,0);
     } else f.departure=vec4(0);
     f.contact=vec4(xyz(other.feet),other.active && view.showRemote?1.f:0.f);
