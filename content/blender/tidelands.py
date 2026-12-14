@@ -7,6 +7,43 @@ from random import Random
 from geometry import blender, material
 
 
+def bank_anchors(collection):
+    """Place roots on the final exposed rock, including the overlapping scans."""
+    from mathutils.bvhtree import BVHTree
+    from geometry import groups
+
+    points=[]
+    faces=[]
+    def add(verts,polys):
+        start=len(points)
+        points.extend(verts)
+        faces.extend(tuple(start+i for i in face) for face in polys)
+    for (group,material),(verts,polys,_) in groups.items():
+        if group=="SHORE" and material[0]==4:
+            add(verts,polys)
+    for ob in collection.objects:
+        if ob.name.startswith('SHORE_coast_rocks'):
+            add((ob.matrix_world@v.co for v in ob.data.vertices),(p.vertices for p in ob.data.polygons))
+    bank=BVHTree.FromPolygons(points,faces)
+    rand=Random(540199)
+    r=rand.uniform
+    # Keep wind-bent shrubs on the high shelves and ferns in clumps below.
+    sectors=((21.65,-22.68,0,1,43),(18.43,20.75,-1,0,33),(-14.33,-24.77,1,0,33))
+    for x,z,dx,dz,length in sectors:
+        for j in range(int(length*.84)):
+            t=(j+r(.12,.96))/.84
+            distance=r(.08,3.52)
+            for k in range(rand.randint(3,7)):
+                a=x+dx*t+dz*distance+r(-.64,.64)
+                b=z+dz*t-dx*distance+r(-.58,.58)
+                clearance=max(a-21,abs(b+2.)-22)
+                if clearance<.75:continue
+                hit,n,_,_=bank.ray_cast((a,-b,15.),(0,0,-1.),16.)
+                if hit is None or n.z<.52 or hit.z<.716:continue
+                scale=min(clearance*.86,r(.676,1.9) if k else r(1.45,2.38))
+                yield (a,hit.z-.049*scale,b),scale,k==0 or (k==3 and hit.z>2.7)
+
+
 def tidelands():
     sources = Path(__file__).resolve().parent / "parts" / "tidelands.glb"
     bpy.ops.import_scene.gltf(filepath=str(sources), merge_vertices=True)
@@ -94,3 +131,7 @@ def tidelands():
                 plant(root,r(.35,.83),j==1)
         for j in range(11):
             plant((r(-14.91,-14.71),-.015,-2+side*r(.1,21.5)),r(.27,.64),j%2==0)
+
+    # Resolve all anchors before adding leaves to the collection.
+    for p,scale,shrub in list(bank_anchors(collection)):
+        plant(p,scale,shrub)

@@ -425,6 +425,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
     float scale=floor?.337:wall?.384:rock?.193:plate?1.23:k==1?1.17:cloth?3.3:leather?2.55:k==5?.61:.405;
     if(dockSteel)scale=1.878;
     if(k==40)scale=1.92;
+    if(k==4)scale=.421;
     if(k==29)scale=2.36;
     if(k==35||k==36||k==37)scale=.469;
     if(k==60)scale=1.118;
@@ -707,7 +708,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         float moss=smoothstep(.42,.91,up*.39+.36*cut+.25*patch+.16*tm)
                    *smoothstep(-.07,.76,p.y-f.screen.z+.23*cut);
         if(depth<98. && (i.kind==4 || i.kind>=42)) {
-            float3 coord=float3(p.x,-p.y,p.z)*float3(.305,.172,.305);
+            float3 coord=float3(p.x,-p.y,p.z)*float3(.349,.228,.353);
             coord.x+=coord.y*.213;
             float3 weights=n*n;weights*=weights;
             weights/=max(1.e-4,dot(weights,1.));
@@ -718,17 +719,43 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             projectedLayer(coord.xy,dx.xy,dy.xy,px,py,11.,weights.z,surface,grain,ridge);
             float3 hue=toDisplay(surface.rgb);
             float valley=smoothstep(.28,.57,dot(hue,float3(.29,.59,.12)));
-            float ridgeMix=(1.-smoothstep(71.,98.,depth))*(i.kind==4?.78:.21+.37*moss);
-            c*=lerp(1.,.43+1.17*valley,ridgeMix);
+            float ridgeMix=(1.-smoothstep(71.,98.,depth))*(i.kind==4?.62:.27+.29*moss);
+            c*=lerp(1.,.629+.982*valley,ridgeMix);
             mat.normal=unitOr(mat.normal+1.03*ridgeMix*ridge,mat.normal);
             mat.occlusion*=1.-ridgeMix*(1.-surface.a);
             moss*=.25+.75*smoothstep(.3,.49,hue.g);
             rough=lerp(rough,grain.z*.78,ridgeMix*.68);
         }
         c=lerp(c,c*float3(.93,1.105,.72),moss);
-        float waterMark=smoothstep(-.16,1.28,p.y-f.screen.z+cut*.64);
-        c*=.49+.51*waterMark;
-        rough=lerp(.19,rough,waterMark);
+        // The mineral tide line stays fixed on the stone. Only the fresh
+        // wetting front travels up the exposed rock as the water rises.
+        float waterMark=smoothstep(-.09,1.11,p.y-f.screen.z+cut*.36);
+        c*=.664+.336*waterMark;
+        rough=lerp(.177,rough,waterMark);
+        [branch] if(depth<28. && i.kind!=15) {
+            float detail=1.-smoothstep(13.,28.,depth);
+            float4 mineral=grainAt(p*float3(24.,43.,24.)+1.21*flake.rbg);
+            float4 chips=grainAt(p*float3(112.,142.,109.)+.63*mineral.xzy);
+            float vein=abs(mineral.g+.39*mineral.x+.19*chips.b-.738);
+            float salt=smoothstep(.43,.77,.52*mineral.g+.31*flake.z+.17*chips.y);
+            float tideHeight=p.y-.724+.226*(cut-.5)+.159*(mineral.x-.5);
+            float patina=1.-smoothstep(-.166,.073,tideHeight);
+            float edge=(1.-smoothstep(.016,.096,abs(tideHeight)))*salt;
+            float chip=1.-smoothstep(.01,.077,vein);
+            float cover=saturate(.48*moss+.51*up+.43*patch+.274*mineral.z);
+            float growth=smoothstep(.726,.987,cover)*(1.-patina);
+            float3 basalt=lerp(float3(.119,.122,.121),float3(.279,.283,.268),.66*mineral.z+.34*chips.x);
+            float3 stone=lerp(c,basalt,.27+.12*up);
+            stone*=1.012+.57*(mineral.r-.5)+.37*(chips.w-.5);
+            stone=lerp(stone,float3(.243,.297,.161)*(.56+.68*mineral.y),growth*.46);
+            stone*=lerp(1.,float3(.764,.909,.856),patina*.89);
+            stone+=float3(.138,.106,.079)*edge+float3(.074,.066,.051)*chip*salt*(1.-growth);
+            c=lerp(c,stone,detail);
+            float pores=dot(chips.gba-.5,float3(.39,.28,.33));
+            rough=lerp(rough,clamp(.184+.253*growth+.29*salt+.19*pores-.077*patina,.134,.62),detail);
+            float3 facets=(mineral.xyz-.5)*.32+(chips.yzw-.5)*.19;
+            mat.normal=unitOr(mat.normal+detail*facets,n);
+        }
         float snow=smoothstep(50,71,p.y+21*(tm-.5))*smoothstep(.49,.89,n.y+tm*.22);
         c=lerp(c,float3(.695,.754,.78),snow);
     } else if(!hunter && (i.kind==5 || i.kind==9)) {
@@ -1608,6 +1635,15 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
     float3 linearLight=base*(1.-metal*.64)*(environment*occluded+bounce+sunLight)
                      +indirectSpec*occluded+ggx*sunLight+bounce*F0*(1.-.64*rough);
+    if(!hunter && (i.kind==4||i.kind==42||i.kind==43) && depth<39.) {
+        // Water breaks the reflected cloud into islands between wet facets.
+        float ledge=saturate(.29+.72*N.y);
+        float lit=smoothstep(.05,.531,R.y)*(1.-smoothstep(.75,.987,R.y));
+        float glisten=saturate((.57-rough)*2.44);
+        float fade=occluded*(1.-smoothstep(22.,39.,depth));
+        linearLight+=fade*(base*float3(.142,.192,.208)+
+                skyColor*(.069+.164*fr)*lit*glisten*(.46+.68*ledge));
+    }
     if(!hunter && i.kind==60) {
         float fresnel=pow(saturate(1.-nv),2.24);
         float glint=pow(saturate(dot(R,normalize(float3(.22,.73,.38)))),13.);

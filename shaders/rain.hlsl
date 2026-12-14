@@ -4,6 +4,8 @@ struct Rain {
     float4 h:SV_Position;
     float a:TEXCOORD0;
     float2 strip:TEXCOORD1;
+    nointerpolation float3 source:TEXCOORD2;
+    nointerpolation float bead:TEXCOORD3;
 };
 float rand1(float n) {
     float x=frac(n*.1031);
@@ -19,6 +21,8 @@ Rain rainVS(uint n:SV_VertexID) {
     float t=f.eyeTime.w;
     float3 p,trail;
     float opacity;
+    float bead=rand1(id+27867.);
+    float width=(id<23100?.85:id<24200?.97:1.38)+.52*seed.y;
     if(id<5400 && f.eyeTime.x<-38.31) {
         // Drops detach along the actual elliptical lip of the roof.
         // The profile is shared with rain_hall() in vaults.py.
@@ -40,9 +44,14 @@ Rain rainVS(uint n:SV_VertexID) {
         // the focus point and the world geometry clips the far side.
         bool fine=id>=10800;
         float3 volume=fine?float3(42,23,42):float3(34,18,34);
-        float3 speed=float3(3.31+seed.x*.92,-13.86,1.22)*(.878+seed.z*.29);
-        float gust=.49*t+seed.y*.317;
-        float3 world=seed*volume+speed*t+float3(1.126,.0,-.308)*sin(gust);
+        // Small drops follow the wind more closely. Integrating the same
+        // gusts for position and shutter travel avoids a sliding curtain.
+        bead=bead*(.43+.57*bead)*(fine?.77:1.);
+        float3 speed=float3(2.47+seed.x*.89,-5.31-4.38*bead,.72+.61*seed.y);
+        float2 gust=t*float2(.64,1.14)+float2(seed.y*.76,seed.x*.68);
+        float3 drift=float3(1.86,0,-.761)*(1.-.33*bead);
+        float3 crosswind=float3(.37,0,.572);
+        float3 world=seed*volume+speed*t+drift*sin(gust.x)+crosswind*sin(gust.y);
         float3 rel=(frac((world-f.eyeTime.xyz)/volume+.5)-.5)*volume;
         p=f.eyeTime.xyz+rel;
         float d=length(rel);
@@ -51,8 +60,11 @@ Rain rainVS(uint n:SV_VertexID) {
         float chamber=smoothstep(38.94,41.68,-p.x)*(1.-smoothstep(2.86,4.62,abs(p.z-6.6)));
         float wet=(1.-indoor(p))*range*(1.-.936*chamber);
         float lens=smoothstep(2.1,7.5,d);
-        opacity=wet*(.181+.342*seed.z)*(.51+.79*lens)*(fine?.684:1.);
-        trail=(speed+float3(.552,.0,-.151)*cos(gust))*(.009+.015*seed.x);
+        float flare=.64+.56*seed.z;
+        width=lerp(.94,1.87,bead)*lerp(1.53,.78,lens)*(fine?.84:1.);
+        opacity=wet*(.251+.612*bead)*flare*(.397+.856*lens)*(fine?.79:1.);
+        float3 fall=speed+.64*drift*cos(gust.x)+1.14*crosswind*cos(gust.y);
+        trail=fall*(.013+.023*seed.z);
     } else if(id<24200) {
         // Water gathers at fixed seams on the deck and shelter roofs.
         // Gravity stretches each drop on its way to the rising water.
@@ -94,20 +106,33 @@ Rain rainVS(uint n:SV_VertexID) {
                 (1.-smoothstep(.68,.94,cycle))*step(.001,foot.w)*body.w*flow.w;
     }
     Rain o;
-    float3 tail=p-trail*vertex.y;
-    o.h=mul(f.viewProj,float4(tail,1));
-    // Rain stays thin in close views. The distant layer reads as a
-    // curtain of finer drops blowing past the background.
-    float width=(id<10800?.68:id<23100?.47:id<24200?.95:1.46)+.57*seed.y;
+    // Expand across the trail in the image plane, including when the
+    // player looks up along the direction of fall.
+    float4 head=mul(f.viewProj,float4(p,1));
+    float4 tail=mul(f.viewProj,float4(p-trail,1));
+    o.h=lerp(head,tail,vertex.y);
+    float2 axis=(tail.xy*head.w-head.xy*tail.w)*f.screen.xy;
+    float2 across=float2(axis.y,-axis.x)*rsqrt(max(1.e-8,dot(axis,axis)));
     width*=clamp(f.screen.y/782.,1.,2.1);
-    o.h.x+=vertex.x*width*o.h.w/f.screen.x;
-    o.a=opacity*step(max(.006,f.screen.z),p.y)*f.sun.w;
+    o.h.xy+=across*vertex.x*width*o.h.w/f.screen.xy;
+    o.a=opacity*smoothstep(-.026,.044,p.y-max(.006,f.screen.z))*f.sun.w;
     o.strip=vertex;
+    o.source=p;
+    o.bead=bead;
+    if(o.a<.005)o.h=float4(0,0,-1,1);
     return o;
 }
 float4 rainPS(Rain i):SV_Target {
-    float crossSection=saturate(1.-i.strip.x*i.strip.x);
-    float head=smoothstep(0.,.113,i.strip.y);
-    float lobe=crossSection*head*(1.-smoothstep(.043,1.,i.strip.y));
-    return float4(.629,.746,.85,i.a*lobe);
+    float d=i.strip.y;
+    float x=i.strip.x;
+    float core=exp(-2.67*x*x);
+    float taper=smoothstep(0.,.113,d)*(1.-smoothstep(.32,1.,d));
+    float glint=exp(-pow((d-.146)*13.,2.))*i.bead;
+    float3 view=normalize(f.eyeTime.xyz-i.source);
+    float back=saturate(-dot(view,f.sun.xyz));
+    float3 sky=lerp(float3(.398,.472,.564),float3(.937,.951,.989),.14+.42*back+.31*i.bead);
+    // The falling drops pick up the same light sources as the wet deck.
+    float3 bounce=lamps(i.source,float3(0,1,0),view,1.,.79);
+    float3 color=sky*(.87+.77*glint)+min(1.3,bounce*1.67);
+    return float4(color,saturate(i.a)*core*taper);
 }

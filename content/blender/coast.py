@@ -155,7 +155,92 @@ def fir(x, h, z, height, near=False):
             tube(bark,p,p+stub*V((cos(a),roll(-.88,.124),sin(a))),.028,4,.006,caps=False)
 
 
+def broken_shelf(center,scale,seed,small):
+    """Weathered blocks along the quay. All distances are engine metres."""
+    from intertidal import shell
+
+    rand=Random(seed)
+    roll=rand.uniform
+    x,y,z=center
+    sx,sy,sz=scale
+    # A set of inclined joint planes cut through the bank. Rounding is local
+    # to their intersections, so the beds have distinct long and short axes.
+    course=roll(-.64,.21)
+    tilt=roll(-.28,.15)
+    step=roll(.09,.35)
+    plane=roll(-.27,.19)
+    joints=[]
+    count=rand.randint(6,10)
+    for j in range(count):
+        a=course+tau*(j+roll(-.31,.31))/count
+        joints.append((cos(a),sin(a),roll(-.23,.31),roll(.77,1.18)))
+    stone=rand.choice(("555855","505654","515450","4d524f","565851","5a605c"))
+    large=not small and sx>1.13
+    n=28 if large else 13
+    # Pair each toe break with a weathered shoulder at the top of the bed.
+    levels=((-1.12,.81),(-.34,1.),(.08,1.021),(.26,.955),(.335,.982),
+            (.49,.944),(.59,.976),(.687,.892),(.741,.824),(.79,.64),
+            (.808,.42),(.829,.198))
+    if not large:levels=levels[::2]
+    pts=[]
+    faces=[]
+    for j,(height,extent) in enumerate(levels):
+        for i in range(n):
+            a=tau*i/n+course
+            u,v=cos(a),sin(a)
+            bounds=[(b-d*height)/max(.01,px*u+pz*v) for px,pz,d,b in joints]
+            bounds.sort()
+            # Short bevels catch skylight on the fracture boundaries.
+            r=extent*(bounds[0]-.031*max(0.,1.-8.*(bounds[1]-bounds[0]))**2)
+            r*=1.+.03*sin(8.*a+6.*height)+roll(-.022,.022)
+            u*=r
+            v*=r
+            h=height+tilt*u+.158*v
+            # Offset the two sides of a sloping crack, including on the cap.
+            fault=u*1.32+.47*v+.126*sin(7.*v+course)+plane
+            h+=step*(max(-1.,min(1.,fault*7.))-.25)
+            h+=.047*sin(4.4*v-5.2*u+course)+.039*sin(7.*v+3.*height)+roll(-.023,.023)
+            pts.append(V((x+(u+.14*h)*sx,y+h*sy,z+(v+.07*h)*sz)))
+            if j:
+                k=(j-1)*n+i
+                l=(j-1)*n+(i+1)%n
+                faces.append((k,k+n,l+n,l))
+    # Move the whole stone if any edge would stick into the playing area.
+    if x>21:
+        shift=V((max(0.,21.055-min(p.x for p in pts)),0,0))
+    elif z>20:
+        shift=V((0,0,max(0.,20.055-min(p.z for p in pts))))
+    else:
+        shift=V((0,0,min(0.,-24.055-max(p.z for p in pts))))
+    pts=[p+shift for p in pts]
+    # Close the crown inside the last ring, avoiding a flat n-gon.
+    last=len(pts)-n
+    top=sum(pts[-n:],V())/n
+    top.y+=.033*sy
+    pts.append(top)
+    faces.extend((last+i,last+n,last+(i+1)%n)for i in range(n))
+    geom((4,stone),pts,faces,True)
+
+    if not large:return
+    # Stranded barnacles gather on the faces below the last high tide.
+    rand.shuffle(faces)
+    for face in faces:
+        a,b,c=(pts[j] for j in face[:3])
+        p=(a+b+c)/3
+        if not (.021<p.y<.65) or (p.x<21.16 and -24.16<p.z<20.16):continue
+        normal=(b-a).cross(c-a).normalized()
+        if -.22<normal.y<.71:
+            for _ in range(rand.randint(3,7)):
+                root=p+(a-p)*roll(-.15,.38)+(c-p)*roll(-.2,.4)
+                shell(root,normal,roll(.012,.033),[rand.random()for _ in range(18)])
+            break
+
+
 def basalt(center, scale, seed, small=False):
+    x,_,z=center
+    if -20.<x<28. and (x>21. or abs(z+2.)>22.) and scale[0]>.61:
+        broken_shelf(center,scale,seed,small)
+        return
     # Fracture planes follow a common bedding direction. Sharp cut faces meet
     # narrower weathered bevels along the cap and tidal undercut.
     r=Random(seed)
