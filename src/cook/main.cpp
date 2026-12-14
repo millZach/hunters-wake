@@ -149,6 +149,13 @@ Asset group(std::string_view s) {
     if (s.starts_with("CELL_")) return Supply;
     if (s.starts_with("COVER_")) return Cover;
     if (s.starts_with("BARRIER_")) return Barrier;
+    if (s.starts_with("POD_")) return EchoPod;
+    if (s.starts_with("VANE_")) return SteelVane;
+    if (s.starts_with("LAMELLA_")) return ShellVane;
+    if (s.starts_with("EXCHANGE_")) return PowerCell;
+    if (s.starts_with("LOCK_")) return AnchorLock;
+    if (s.starts_with("WELL_")) return SupplyWell;
+    if (s.starts_with("SHUTTER_")) return WellDoor;
     return Station;
 }
 auto readGlb(const fs::path& input) {

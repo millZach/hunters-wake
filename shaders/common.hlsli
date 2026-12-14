@@ -22,10 +22,11 @@ struct Frame {
     float4 kestrel; // gaze direction in head space, close approach, reaction (+contact, -focus)
     float4 departure; // Motion and time at the last pose before recall.
     float4 lens; // Focus and radius (studies only), projected focal length in pixels.
-    float4 grip; // Finger curl for the other hunter, local hunter and recall echo.
-    float4 control; // Fraction of the beacon earned by Kestrel and Mantle.
+    float4 grip; // Other, local and echo finger curl, then echo wrist charge.
+    float4 control; // Beacon scores, then local and remote wrist charge.
     float4 soles[4]; // World position and half width of each boot or foot.
     float4 footAxis; // Lateral directions for remote and local feet.
+    float4 wells[2]; // Flooded hatch positions and age of the outgoing ripple.
     column_major float4x4 bones[63]; // other, local, last departure
 };
 struct Instance {

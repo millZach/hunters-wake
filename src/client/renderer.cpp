@@ -1,5 +1,6 @@
 #include "device.hpp"
 #include "motion.hpp"
+#include "gear.hpp"
 #include "telemetry.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -32,7 +33,8 @@ float fingerFlex(const PoseFrame& v,int i) {
     const float relax=.203f+.042f*std::sin(v.seconds*(alien?1.84f:2.17f));
     const float intent=std::max({alien?0.f:(i==v.seat?v.localAim:v.remoteAim),
         glm::smoothstep(.04f,.69f,v.contactReach),
-        p.vault?1.f:0.f,glm::smoothstep(0.f,.31f,std::abs(v.reach[i]))});
+        p.vault?1.f:0.f,glm::smoothstep(0.f,.31f,
+            std::max({v.hands[i].collect,v.hands[i].place,v.hands[i].drop}))});
     return std::lerp(relax,.95f,run)*(1.f-intent);
 }
 FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
@@ -93,6 +95,7 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     if(const auto& trace=view.recall[1-view.seat].posture) {
         const auto& v=trace->match.players[1-view.seat].velocity;
         f.grip.z=fingerFlex(*trace,1-view.seat);
+        f.grip.w=gear::transfer(*trace,1-view.seat);
         f.departure=vec4(v.x,v.z,trace->seconds,0);
     } else f.departure=vec4(0);
     f.contact=vec4(xyz(other.feet),other.active && view.showRemote?1.f:0.f);
@@ -191,6 +194,15 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     const auto k=v.still?std::min(frameNumber,3u):frameNumber%4;
     const auto jitter=v.temporal?pattern[k]:glm::vec2(0);
     auto frame=uniforms(v,size,jitter);
+    // At most one fresh lift per hunter. Empty slots are inactive even
+    // when a hunter walks away or a snapshot is first joined mid-round.
+    for(std::size_t i=0;i<pickups.size();++i) {
+        const int seat=v.match.pickupOwner[i];
+        if(seat<0 || !v.returning[i] || v.match.water<pickups[i].y+.087f)continue;
+        auto& wave=frame.wells[seat];
+        const float age=View::liftCycle-v.returning[i]-View::liftStart;
+        if(age>0.f && (wave.w==0 || age<wave.w))wave=vec4(xyz(pickups[i]),age);
+    }
     float signal=0.f;
     if(beaconActive(v.match)||v.match.outcome==Outcome::Beacon) {
         signal=1.f;
@@ -200,7 +212,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     frame.beacon=vec4(xyz(footing.beacon),signal);
     const int kestrel=v.match.players[0].role==Role::Cyborg?0:1;
     frame.control=vec4(float(v.match.control[kestrel])/beaconGoal,
-                       float(v.match.control[1-kestrel])/beaconGoal,0,0);
+                       float(v.match.control[1-kestrel])/beaconGoal,
+                       gear::transfer(v,v.seat),gear::transfer(v,1-v.seat));
     const float stillWeight=frameNumber<4?float(frameNumber)/float(frameNumber+1):1.f;
     const float weight=cut||!v.temporal?0.f:(v.still?stillWeight:.8f);
     frame.previousViewProj=lastViewProj;
@@ -311,19 +324,18 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         }
         if(pass==Terrain)stamp(6);
         if(pass!=Sun)pipeline(pass==Reflected?MirrorScenery:Scenery);
-        for(std::size_t i=0;i<v.match.pickupOwner.size();i++){
-            if(v.match.pickupOwner[i]>=0) continue;
-            auto p=xyz(pickups[i]);
-            p.y=std::max(p.y,v.match.water-.075f+.025f*std::sin(v.seconds*2.9f+float(i)));
-            if(frustum.sees(p,vec3(.72f)))draw(Supply,glm::rotate(moveTo(p),float(i)*.9f+.26f,vec3(0,1,0)),0.f,i>=3?1.f:0.f);
+        for(std::size_t i=0;i<v.match.pickupOwner.size();++i) {
+            const auto p=xyz(pickups[i]);
+            if(frustum.sees(p+vec3(0,.57f,0),vec3(.68f,.84f,.68f)))gear::supply(v,i,p,draw);
         }
-        for(const auto& p:v.match.players) {
-            if(p.deployed)draw(Cover,moveTo(xyz(p.shelter)));
+        for(int i=0;i<2;++i) {
+            const auto& p=v.match.players[i];
+            if(p.deployed&&frustum.sees(xyz(p.shelter)+vec3(0,.825f,0),vec3(1.21f,.83f,.39f)))
+                gear::shelter(p,1.f-v.hands[i].place,draw);
             if(p.lure) {
                 auto point=xyz(p.lureOrigin);
-                point.y=std::max(point.y,v.match.water-.01f+.018f*std::sin(v.seconds*3.31f));
-                if(frustum.sees(point,vec3(.37f)))
-                    draw(Supply,glm::scale(moveTo(point),vec3(.39f)),0.f,lureBeat(p)>=0?3.f:2.f);
+                point.y=std::max(point.y,v.match.water-.035f+.018f*std::sin(v.seconds*3.31f));
+                if(frustum.sees(point,vec3(.37f)))gear::decoy(p,point,draw);
             }
         }
         if(v.match.phase==Phase::Prepare || v.match.phase==Phase::Waiting) {

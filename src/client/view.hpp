@@ -26,8 +26,11 @@ struct PoseFrame {
     int seat{};
     float yaw{},seconds{},stride{};
     float localStride{},localLow{},remoteLow{},localAim{},remoteAim{},landing{};
-    std::array<float,2> reach{};  // signed progress remaining, collect (+) or deploy (-)
-    std::array<glm::vec3,2> handTarget{};
+    struct Handling {
+        float collect{},place{},drop{}; // independent fractions remaining
+        glm::vec3 source{};
+    };
+    std::array<Handling,2> hands{};
     glm::vec3 contactTarget{};
     float contactReach{},contactSide{1},finishAge{2};
     float glance{}; // Head turn relative to the shoulders in a posed study.
@@ -45,6 +48,8 @@ struct View : PoseFrame {
         std::shared_ptr<const PoseFrame> posture;
     };
     std::array<Recall,2> recall{};
+    static constexpr float liftStart=.205f,liftEnd=.614f,lidClosed=.857f,liftCycle=1.21f;
+    std::array<float,supplyCount> returning{}; // seconds left on each case lift
     std::array<std::uint8_t,2> observed{};
     float focusLight{},focusDistance{};
     bool contactLatched{};

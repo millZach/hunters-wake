@@ -6,6 +6,8 @@ A first-person survival duel at Tide Station, built on **Undertow**, a custom C+
 
 Two hunters start on opposite sides of the station. There are 24 seconds to salvage a yellow cell, choose a route and put up cover. Your shelter blocks sight and brings you back once. If you both build one, you can both ready up to start early.
 
+Look for a yellow case with lit bars. Collecting its cell lights Kestrel’s cuff or Mantle’s forearm. The case drops below the deck and the shutters slide closed. A closed hatch means the supply is gone for this round.
+
 After you build, you can spend time on a second cell or take up a position. Two spare cells lie near the sides of the lower yard. The cell under the bridge becomes available when the divider opens. A second cell powers a single lure. Set it on the ground during the hunt, slip away and listen for the false footsteps.
 
 When the barriers drop, the hunt lasts up to two minutes. The lower yard floods over the first 23 seconds. Mantle moves through deep water more easily. Kestrel can stay dry and keep a long sightline on the exposed upper walk.
@@ -107,6 +109,8 @@ python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1451 
 .\uw.cmd build --offline
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
 .\uw.cmd gallery pumps operations receiver beacon bridge quayside --output out/deck
+.\uw.cmd gallery cell spent shelter-top latch latch-alien decoy decoy-alien --output out/equipment
+.\uw.cmd gallery switchgear salvage weather inlet roofline grove apron --output out/station
 .\uw.cmd gallery front face blink nape front-alien crest gills --width 960 --height 900 --output out/hunters
 .\uw.cmd gallery gate hall gate-sharp hall-sharp --width 1200 --height 800 --output out/portraits
 .\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 1440 --seat 1 --output out/match

@@ -51,11 +51,16 @@ inline constexpr Key weight[]={
 // Reach, crouch and turn. The shoulder leads the wrist when collecting.
 // Deployment starts against the body and unfurls away from it.
 inline constexpr Key pickup[]={
-    {0,0,0,0},{.14f,.114f,.21f,-.067f},{.38f,.941f,.97f,.149f},
-    {.5f,1,1,.18f},{.74f,.533f,.29f,.047f},{.91f,.165f,.043f,-.021f},{1,0,0,0}};
+    {0,0,0,0},{.123f,.233f,.205f,-.014f},{.266f,.724f,.553f,.094f},
+    {.397f,.983f,.293f,.064f},{.576f,1,.068f,-.027f},{.692f,.891f,0,-.035f},
+    {.878f,.303f,0,-.019f},{1,0,0,0}};
 inline constexpr Key unfold[]={
-    {0,0,0,0},{.123f,.057f,.129f,-.163f},{.298f,.276f,.173f,-.204f},
-    {.486f,1,.13f,.093f},{.695f,.837f,.051f,.123f},{.85f,.32f,0,.046f},{1,0,0,0}};
+    {0,0,0,0},{.132f,.237f,.06f,-.064f},{.316f,.876f,.129f,-.083f},
+    {.464f,1,.129f,.055f},{.606f,.941f,.091f,.103f},{.748f,.67f,.048f,.066f},
+    {.899f,.182f,.0f,.013f},{1,0,0,0}};
+inline constexpr Key setDown[]={
+    {0,0,0,0},{.135f,.231f,.064f,-.068f},{.307f,.831f,.051f,-.091f},
+    {.432f,1,.138f,.031f},{.626f,.861f,.43f,.11f},{.843f,.321f,.174f,.05f},{1,0,0,0}};
 // Reach phase drives the leading hand, shoulder and counter-arm. The
 // shoulder starts first. The hand opens out of a short loaded stance.
 inline constexpr Key intercept[]={

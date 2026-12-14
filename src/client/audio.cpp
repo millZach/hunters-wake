@@ -74,6 +74,7 @@ class Mixer {
     std::array<float,2> surfLow{};
     unsigned pant{},shoreIndex{},lastStrain{};
     std::uint32_t head{},index{},effect{},foot[2]{},sampleIndex{};
+    std::array<std::uint32_t,supplyCount> liftAt{};
     Match last{};
     bool started{};
     Place local{0,1};
@@ -160,6 +161,33 @@ class Mixer {
             play(Boot+under,source,.153f*level,pitch*.672f);
         }
     }
+    // The case moves after contact. Keep the ram and hatch noise at the
+    // well even if the player has already run past it or turned around.
+    void lifts(const View& v) {
+        const auto& m=v.match;
+        for(std::size_t i=0;i<liftAt.size();++i) {
+            auto& tick=liftAt[i];
+            if(m.pickupOwner[i]<0) {tick=0;continue;}
+            if(last.pickupOwner[i]<0)tick=m.tick;
+            if(!tick)continue;
+            auto crosses=[&](float seconds) {
+                auto at=tick+std::uint32_t(std::lround(seconds*tickRate));
+                return last.tick<at && m.tick>=at;
+            };
+            const auto& pos=world.pickups[i];
+            const bool wet=m.water>pos.y+.083f;
+            if(crosses(View::liftStart))
+                play(Servo+1,spatial(v,pos),wet?.14f:.252f,.83f+.032f*float(i%4));
+            if(wet && crosses(View::liftStart+.131f))
+                play(Splash+int(i%2),spatial(v,pos),.262f,.846f);
+            if(crosses(View::lidClosed)) {
+                const auto place=spatial(v,pos);
+                play(Grate+3,place,wet?.087f:.217f,wet?.603f:.871f);
+                play(Servo+4,place,wet?.062f:.166f,wet?.78f:1.127f);
+                tick=0;
+            }
+        }
+    }
     void events(const View& v) {
         const auto& m=v.match;
         const auto& me=m.players[v.seat];
@@ -168,10 +196,12 @@ class Mixer {
             cue={};
             walked.fill(.38f);foot[0]=foot[1]=0;
             lastStrain=0;exertion=interval=0;pant=0;
+            liftAt.fill(0);
             last=m;started=v.connected;
             return;
         }
         if(m.tick>last.tick && m.phase!=Phase::Result) {
+            lifts(v);
             // Only the owner hears breath between strides. Remaining still
             // while recovering does not disclose a concealed player.
             const float seconds=dt*float(std::min(10u,m.tick-last.tick));

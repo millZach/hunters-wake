@@ -153,6 +153,19 @@ def tide_beacon(center):
 
 def energy_cell():
     set_group("CELL")
+    # Guide rams travel with the case. Their lower sections pass through
+    # the two dark collars in the fixed deck plate at high water.
+    steel=(49,"89887d")
+    for s in (-1,1):
+        x=s*.239
+        tube(steel,(x,-.729,0),(x,.035,0),.039,12)
+        tube(TRIM,(x,-.191,0),(x,.024,0),.057,12)
+        tube(GASKET,(x,-.174,0),(x,-.148,0),.061,12)
+        for k in range(3):
+            tube(steel,(x,-.122+.022*k,0),(x,-.115+.022*k,0),.061,12)
+        beam(MOUNT,(x,-.116,0),(x-s*.102,.022,0),.034,.04)
+        tube(FLOOR,(x,-.022,0),(x,.023,0),.094,14)
+    casing(TRIM,(0,.012,0),(.634,.025,.241),.036)
     casing(GASKET,(0,.061,0),(.719,.089,.458),.041)
     casing((54,"58605a"),(0,.205,0),(.681,.294,.427),.035)
     casing(METAL,(0,.322,0),(.737,.052,.473),.049)
@@ -217,6 +230,56 @@ def inspection_plate(x,y,z,s,width,number):
             bolt((x+sign*.443*width,y+dy*width,z+s*.018*width),s,.019*width)
 
 
+def cap_anchor(paint,worn):
+    """Pump grilles and service hatch fitted inside the upper lip."""
+    casing(MOUNT,(0,1.58,0),(2.363,.067,.713),.034)
+    casing(GASKET,(0,1.616,0),(2.289,.014,.671),.022)
+    casing(paint,(0,1.629,0),(.711,.024,.591),.019)
+    casing(GASKET,(0,1.64,0),(.289,.006,.157),.013)
+    for z in (-.056,.056):
+        tube(worn,(-.116,1.643,z),(.116,1.643,z),.006,8)
+    for j in (-1,1):
+        box(MOUNT,(j*.126,1.644,0),(.024,.009,.141))
+        for k in (-1,1):
+            p=V((j*.292,1.638,k*.252))
+            tube(DARK,p,p+V((0,.006,0)),.023,12)
+            tube(worn,p+V((0,.006,0)),p+V((0,.011,0)),.015,6,smooth=False)
+            box((48,'c28335'),(j*.212,1.642,k*.156),(.198,.003,.036))
+    for s in (-1,1):
+        x=s*.777
+        casing(paint,(x,1.623,0),(.592,.026,.593),.022)
+        casing(GASKET,(x,1.636,0),(.504,.008,.493),.023)
+        for i in range(13):
+            z=(i-6)*.036
+            box(MOUNT,(x,1.641,z),(.446,.009,.016))
+            box(worn,(x,1.645,z+.005),(.448,.005,.005))
+        for j in (-1,1):
+            box(METAL,(x+j*.126,1.644,0),(.022,.011,.478))
+        for u in (s*.421,s*1.106):
+            casing((49,'666456'),(u,1.621,0),(.084,.028,.694),.018)
+            for z in (-.286,.286):
+                tube(INK,(u,1.634,z),(u,1.64,z),.027,10)
+                tube(worn,(u,1.639,z),(u,1.649,z),.019,6,smooth=False)
+        # Keep the end plates and their recessed grips inside the same
+        # width as the cast feet. The plate on each side faces outward.
+        for y in (.514,.961,1.389):
+            height=.38 if y<1.3 else .197
+            casing(paint,(s*1.17,y,0),(.029,height,.574),.011)
+            for j in (-1,1):
+                for k in (-1,1):
+                    p=V((s*1.184,y+j*(height*.5-.038),k*.236))
+                    tube(worn,p,p+V((s*.009,0,0)),.013,6,smooth=False)
+        box(GASKET,(s*1.185,.961,0),(.011,.169,.375))
+        tube(MOUNT,(s*1.185,.979,-.174),(s*1.185,.979,.174),.014,12)
+        for z in (-.163,.163):
+            box(worn,(s*1.188,.947,z),(.02,.101,.03))
+        for j in range(7):
+            box(INK,(s*1.185,.398+j*.035,0),(.003,.016,.389))
+        for j in range(5):
+            z=(j-2)*.069
+            box((48,'b07633'),(s*1.185,1.39,z),(.002,.047,.053))
+
+
 def anchor():
     set_group("COVER")
     paint=(54,'596d68')
@@ -227,8 +290,7 @@ def anchor():
         casing((48,'8c4827'),(x,.074,0),(.174,.148,.749),.029)
         for y in (.25,1.238,1.54):
             casing(TRIM,(x,y,0),(.126,.091,.726),.022)
-    casing(MOUNT,(0,1.599,0),(2.363,.081,.713),.034)
-    casing(GASKET,(0,1.64,0),(2.28,.018,.67),.028)
+    cap_anchor(paint,worn)
     # One continuous set of panel covers spans the front and back.
     for x in (-.779,.779):
         for y in (.214,.762,1.308):
@@ -250,30 +312,31 @@ def anchor():
                 for v in (.413,1.166):
                     tube(worn,(u,v,s*.34),(u,v+.096,s*.34),.012,7)
             box((18,'b09253'),(x,1.502,s*.346),(.443,.084,.026))
-        box(RUBBER,(0,.89,s*.31),(.7,.88,.04))
-        box(paint,(0,.89,s*.338),(.63,.83,.023))
-        registration(FILM,(0,.94,s*.351),s,.228,7)
+        # Recess the centre escutcheon so the rotary lock and sliding
+        # retaining vanes remain inside the collision envelope.
+        box(RUBBER,(0,.89,s*.309),(.7,.88,.025))
+        box(paint,(0,.89,s*.325),(.63,.83,.012))
         for side in (-1,1):
             for y in (.521,1.24):
-                bolt((side*.249,y,s*.352),s,.016)
+                bolt((side*.249,y,s*.331),s,.016)
         for u in (-.425,.425,-1.109,1.109):
             for v in (.25,1.238,1.54):
                 bolt((u,v,s*.364),s,.013,worn)
         for j in (-1,1):
             for v in (.318,1.434):
                 u=j*.33
-                casing(worn,(u,v,s*.347),(.06,.109,.051),.015,2)
-                bolt((u,v,s*.374),s,.014)
+                casing(worn,(u,v,s*.337),(.06,.109,.051),.015,2)
+                bolt((u,v,s*.362),s,.014)
         box(METAL,(0,1.451,s*.341),(.696,.105,.036))
         for k in (-1,0,1):
-            box(MINT,(k*.178,1.451,s*.361),(.142,.038,.008))
+            box((58,'88c7b2'),(k*.178,1.451,s*.361),(.142,.038,.008))
         for side in (-1,1):
             p=V((side*.276,1.34,s*.326))
             box(METAL,p,(.061,.108,.055))
             bolt(p+V((0,.017,s*.028)),s,.015)
             tube(STEEL,p+V((0,-.023,.039*s)),p+V((0,-.31,.039*s)),.009,8)
         for i in range(3):
-            box(INK,(0,.662+.034*i,s*.35),(.257,.013,.003))
+            box(INK,(0,.542+.031*i,s*.332),(.257,.013,.003))
 
 
 def cargo(x,z,y,w,h,d):

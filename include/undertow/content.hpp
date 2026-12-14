@@ -14,7 +14,11 @@ struct Vertex {
 static_assert(sizeof(Vertex) == 44);
 inline constexpr unsigned jointCount=21;
 using BindPose=std::array<Vec3,jointCount>;
-enum Asset : std::uint32_t { Station, CyborgBody, AlienBody, Supply, Cover, Barrier, AssetCount };
+enum Asset : std::uint32_t {
+    Station, CyborgBody, AlienBody, Supply, Cover, Barrier,
+    EchoPod, SteelVane, ShellVane, PowerCell, AnchorLock, SupplyWell, WellDoor, AssetCount
+};
+static_assert(WellDoor==12); // Shutter travel in scene.hlsl
 struct Draw { std::uint32_t first{}, count{}; };
 struct Scene {
     std::vector<Vertex> vertices;

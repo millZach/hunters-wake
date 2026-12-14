@@ -106,8 +106,11 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
 
 // Bring a wrist to a world-anchored task. Preserve the authored arm roll on
 // both sides of the blend and solve the elbow at the true segment lengths.
+enum class Palm { Free, Planted, Gear };
 void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float amount,
-              vec3 desired,vec3 direction,bool plant=false) {
+              vec3 desired,vec3 direction,Palm mode=Palm::Free) {
+    const bool plant=mode!=Palm::Free;
+    const bool gear=mode==Palm::Gear;
     if(amount<.0001f)return;
     const vec3 shoulder=xyz(bind[i]),elbow=xyz(bind[i+1]),wrist=xyz(bind[i+2]);
     const vec3 root=point(skin[i-1],shoulder);
@@ -127,7 +130,7 @@ void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float a
         const float cosine=dot(rest,along);
         const auto swing=cosine<-.99999f?angleAxis(3.14159265f,tangent):
             normalize(quat(1.f+cosine,cross(rest,along)));
-        const float guide=glm::smoothstep(0.f,.245f,amount);
+        const float guide=glm::smoothstep(0.f,gear?.551f:.245f,amount);
         const auto hinge=angleAxis(side*1.70f*guide*amount,along)*swing*tangent;
         pole=mix(oldHinge-root,hinge,guide);
     }
@@ -144,12 +147,12 @@ void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float a
     if(plant) {
         // Hold the palm against the surface while the elbow moves behind it.
         const auto press=handBasis(direction,{0,1,0})*transpose(handBasis(finger-wrist,{side,0,0}));
-        const auto q=slerp(quat_cast(mat3(skin[i+2])),quat_cast(press),glm::smoothstep(.02f,.693f,amount));
+        const auto q=slerp(quat_cast(mat3(skin[i+2])),quat_cast(press),glm::smoothstep(.02f,gear?.936f:.693f,amount));
         skin[i+2]=move(end)*mat4_cast(q)*move(-wrist);
         // Start from the palm and carry its roll back to the elbow.
         // This keeps the blended wrist from collapsing as the hand turns.
         const auto back=alignBone(end,point(skin[i+2],elbow),end,joint)*skin[i+2];
-        const auto forearm=slerp(quat_cast(skin[i+1]),quat_cast(back),glm::smoothstep(.0f,.217f,amount));
+        const auto forearm=slerp(quat_cast(skin[i+1]),quat_cast(back),glm::smoothstep(.0f,gear?.597f:.217f,amount));
         skin[i+1]=move(joint)*mat4_cast(forearm)*move(-elbow);
         constexpr float flexion=1.71f;
         const float bend=2*std::acos(std::min(1.f,std::abs(dot(q,forearm))));
@@ -270,9 +273,12 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const float push=sidestepping(p)?std::sin(3.14159f*float(sidestepCycle-p.burst)/sidestepTicks):0.f;
     const float surge=veiled(p)?1.f:0.f;
     const float breathe=std::sin(time*(alien?2.01f:2.91f));
-    const float action=v.reach[own?v.seat:1-v.seat];
-    const float t=1.f-std::abs(action);
-    const auto task=action<0?motion::sample(motion::unfold,t):motion::sample(motion::pickup,t);
+    const auto& gear=v.hands[index];
+    const auto take=motion::sample(motion::pickup,1-gear.collect);
+    const auto place=motion::sample(motion::unfold,1-gear.place);
+    const auto deposit=motion::sample(motion::setDown,1-gear.drop);
+    const motion::Channels task{std::max({take.a,place.a,deposit.a}),
+                                std::max({take.b,place.b,deposit.b}),take.c+place.c+deposit.c};
     const auto follow=motion::sample(motion::finish,v.finishAge);
     const float flinch=tagged?follow.b:0.f;
     const auto pulse=motion::sample(motion::veil,alien?(veilCycle-p.pulse)*dt:.0f);
@@ -398,7 +404,8 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         const float swing=(.221f+(alien?.57f:.632f)*run)*drive*lead;
         const float hang=idle*(-.082f+side*.071f+.02f*breathe+.017f*side*settle);
         const float reach=pulse.a*(s?.59f:.83f);
-        const float extend=std::max(tag*(side==v.contactSide?.23f:.33f),task.a*(s?.45f:.20f));
+        const float operate=s?task.a:place.a;
+        const float extend=std::max(tag*(side==v.contactSide?.23f:.33f),operate*(s?.45f:.20f));
         const float retreat=std::max(0.f,-lead);
         const float balance=(alien?.267f:.053f)*strafe+(alien?.098f:.048f)*retreat;
         const float windup=side*lateral*(.143f+.072f*drive);
@@ -462,15 +469,43 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             }
             const float liftFingers=glm::smoothstep(0.f,.115f,climbTime)*(1.f-glm::smoothstep(.184f,.31f,climbTime));
             const vec3 fingers{.014f*side,-.039f+.283f*liftFingers,-.183f+.121f*liftFingers};
-            taskPose(skin,bind,arm+1,side,alien,amount,goal,fingers,true);
-        } else if(task.a>.001f && (s||action<0)) {
-            auto goal=bodyPoint(p,v.handTarget[index],own&&!v.observer?v.yaw:p.yaw,shift);
-            goal.z=std::min(-.26f,goal.z);
-            goal.x=std::clamp(goal.x,-.22f,.26f)+side*.11f;
-            goal.y=action<0?1.09f-.36f*low:.58f-.15f*low;
-            goal.z=std::max(-.72f,goal.z);
-            const vec3 direction{side*.041f,action<0?.051f:-.12f,-.143f};
-            taskPose(skin,bind,arm+1,side,alien,task.a,goal,direction);
+            taskPose(skin,bind,arm+1,side,alien,amount,goal,fingers,Palm::Planted);
+        } else if(operate>.001f) {
+            // A second input can arrive mid-reach. Keep each confirmed
+            // action on its own clock and combine the wrist goals before
+            // solving one continuous elbow and hand orientation.
+            vec3 wrist{},fingers{};
+            float total=0;
+            const float yaw=own&&!v.observer?v.yaw:p.yaw;
+            const float dip=std::clamp(p.pitch,-.684f,.347f);
+            auto guide=[&](float weight,vec3 point,float show,float span,float pushOut,float spread) {
+                if(weight<=0)return;
+                const auto target=bodyPoint(p,point,yaw,shift);
+                const float away=(alien?.583f:.466f)+.107f*pushOut;
+                const float height=(alien?1.456f:1.444f)-.508f*low+.31f*dip;
+                const float x=std::clamp(target.x,-.24f,.24f);
+                const vec3 lowReach{.172f*side+.44f*x,.749f-.124f*low,-.604f};
+                const vec3 display{side*(span+(alien?.032f:0.f)+.086f*pushOut)+.154f*x,
+                                   height-.102f*pushOut,-away-.43f*shift};
+                wrist+=weight*mix(lowReach,display,show);
+                fingers+=weight*mix(vec3(.03f*side,-.091f,-.14f),
+                    vec3(-side*spread,.024f+.082f*dip,-.192f),show);
+                total+=weight;
+            };
+            if(s) {
+                const float collect=1-gear.collect;
+                guide(take.a,gear.source,glm::smoothstep(.218f,.564f,collect),.133f,
+                      1-glm::smoothstep(.25f,.68f,collect),.109f);
+                const float leave=1-gear.drop;
+                guide(deposit.a,xyz(p.lureOrigin)+vec3(.14f,.31f,.17f),
+                      1-glm::smoothstep(.476f,.741f,leave),.179f,glm::smoothstep(.243f,.616f,leave),.109f);
+            }
+            const float lock=1-gear.place;
+            guide(place.a,xyz(p.shelter),glm::smoothstep(.082f,.337f,lock),.221f,
+                  glm::smoothstep(.25f,.68f,lock),.041f);
+            const auto rest=point(skin[arm+2],pivot(arm+3));
+            taskPose(skin,bind,arm+1,side,alien,operate,mix(rest,wrist/total,operate),
+                     fingers/total,Palm::Gear);
         } else if(!alien && guard>.001f) {
             if(leading) {
                 const vec3 wrist{side*(.249f+.067f*flinch),1.377f-.501f*low+.029f*flinch,
@@ -551,7 +586,8 @@ float resultPitch(const Match& match,int seat,float pitch,float age) {
 void updateGestures(View& v,const Match& m,float delta,const World& w) {
     const bool fresh=m.round!=v.match.round || m.phase==Phase::Waiting||m.tick<v.match.tick;
     if(fresh) {
-        v.reach={};v.contactReach=0;v.observed={};v.recall={};v.gait={};
+        v.hands={};v.contactReach=0;v.observed={};v.recall={};v.gait={};
+        v.returning={};
         v.focusLight=0;v.contactLatched=false;v.finishAge=2;
     }
     const int remote=1-v.seat;
@@ -564,27 +600,27 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     else v.finishAge=2.f;
     const int alien=m.players[0].role==Role::Alien?0:1;
     int recalled=-1;
+    for(std::size_t i=0;i<v.returning.size();++i) {
+        if(m.pickupOwner[i]<0)v.returning[i]=0;
+        else if(!fresh && v.match.pickupOwner[i]<0)v.returning[i]=View::liftCycle;
+        else v.returning[i]=std::max(0.f,v.returning[i]-delta);
+    }
     for(int i=0;i<2;++i) {
         const auto& before=v.match.players[i];
         const auto& after=m.players[i];
-        auto& phase=v.reach[i];
-        phase=std::copysign(std::max(0.f,std::abs(phase)-delta/.68f),phase);
+        auto& hand=v.hands[i];
+        auto decay=[&](float& clock){clock=std::max(0.f,clock-delta/.68f);};
+        decay(hand.collect);decay(hand.place);decay(hand.drop);
         const unsigned flags=unsigned(after.carrying)+2u*after.deployed+4u*after.recalled+8u*after.lureUsed;
         const unsigned events=flags&~v.observed[i];
         v.observed[i]=std::uint8_t(flags);
-        if(events&1) {
-            phase=1.f;
+        if(!fresh && (events&1)) {
+            hand.collect=1.f;
             for(std::size_t j=0;j<m.pickupOwner.size();++j)
-                if(m.pickupOwner[j]==i&&v.match.pickupOwner[j]!=i)v.handTarget[i]=xyz(w.pickups[j])+glm::vec3(0,.29f,0);
+                if(m.pickupOwner[j]==i&&v.match.pickupOwner[j]!=i)hand.source=xyz(w.pickups[j]);
         }
-        if(events&2) {
-            phase=-1.f;
-            v.handTarget[i]=xyz(after.shelter)+glm::vec3(0,1.03f,0);
-        }
-        if(events&8) {
-            phase=1.f;
-            v.handTarget[i]=xyz(after.lureOrigin)+glm::vec3(.14f,.31f,.17f);
-        }
+        if(!fresh && (events&2))hand.place=1.f;
+        if(!fresh && (events&8))hand.drop=1.f;
         auto& trace=v.recall[i];
         trace.age=std::min(1.f,trace.age+delta);
         if(trace.age>=.51f)trace.posture.reset();

@@ -60,6 +60,9 @@ void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights) {
     n=mul((float3x3)blend,n);
 }
 void bend(inout float3 p,InVertex v) {
+    // Slide the rigid shutter out of the runner. Keep the concealed
+    // section underneath the guide, including in the shadow pass.
+    if(item.animation.y==12)p.z=min(p.z+item.animation.z,-.007);
     if((v.kind==30 || v.kind==56) && v.p.y>1.19 && item.animation.y==2) {
         // Soft cartilage at the free edge, rigid where it meets the skull.
         // Pressure follows actual world motion. Apply to both the membrane
@@ -599,6 +602,40 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     } else if(!hunter && (i.kind==5 || i.kind==9)) {
         c*=(.69+.61*flake.r)*(.74+.41*patch);
         rough=.75;
+    } else if(!hunter && i.kind==57) {
+        // Leaf ribs grow from the hinge along the curved shell.
+        float2 grainUV=i.rest.xy*float2(376.,47.);
+        float4 edge=grain4(grainUV+.391*flake.rg);
+        float4 pore=grainAt(i.rest*531.);
+        float rib=.5+.5*sin(i.rest.x*1457.+i.rest.y*135.+3.58*edge.g);
+        float t=saturate(i.rest.y/.136);
+        float3 ribColor=lerp(float3(.102,.204,.201),float3(.188,.372,.352),
+                             saturate(.59*t+.34*edge.r+.29*rib));
+        float coral=smoothstep(.634,.95,t+.04*sin(233.*i.rest.x)+.083*(pore.r-.5));
+        float3 pigment=lerp(ribColor,float3(.66,.282,.193),coral);
+        float ridge=saturate(5.*(i.color.r-.42));
+        c=lerp(pigment*.621,pigment,ridge);
+        c*=.704+.327*edge.y+.27*rib+.382*(pore.z-.5);
+        c+=float3(.226,.203,.146)*(.49+.51*t)*smoothstep(.917,.994,rib)*ridge;
+        mat.normal=normalize(n+.185*(pore.xyz-.5)+.106*(edge.rgb-.5));
+        rough=.267+.104*edge.b-.127*soaked;
+    } else if(!hunter && i.kind==58) {
+        float owner=item.animation.z;
+        float power=saturate(item.animation.w);
+        if(item.animation.y==4) {
+            float channel=round(i.rest.x/.178)+1.;
+            power=smoothstep(.207*channel,.42+.201*channel,power);
+        }
+        float3 dye=lerp(float3(.167,.819,.776),float3(.974,.449,.121),owner);
+        float face=saturate(abs(dot(view,n)));
+        float2 chart=i.rest.xz+float2(.69,-.78)*i.rest.y;
+        float prism=sin(chart.x*1746.)*sin(chart.y*1887.);
+        float ridge=.668+.21*face+.132*prism+.29*(fine.g-.5);
+        float light=saturate(power*(.747+.18*face)+.049);
+        c=dye*(.368+.856*light)*ridge;
+        c+=float3(.203,.24,.246)*(.061+.913*pow(1.-face,3.));
+        emissive=.03+.927*light;
+        rough=.19;
     } else if(!hunter && i.kind==46) {
         float pulse=.5+.5*cos(f.eyeTime.w*(f.beacon.w==4.?9.1:3.6));
         float3 signal=f.beacon.w==2.?float3(.23,1.,.96):f.beacon.w==3.?float3(1.,.41,.097):
@@ -628,10 +665,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         c=i.color;
         if(i.kind==8)c=lerp(c,float3(.33,.91,.86),f.state.x);
         emissive=i.kind==23?1.0+.18*sin(f.eyeTime.w*4):1.;
-        if(item.animation.y==3 && item.animation.w>=1.) {
-            c=float3(.21,1.,.79);
-            if(item.animation.w==2.)emissive=.045;
-            if(item.animation.w==3.)emissive=.66+.34*cos(f.eyeTime.w*20.944);
+        if(item.animation.y==3) {
+            if(item.animation.w>=1.)c=float3(.21,1.,.79);
+            if(item.animation.z>.5){emissive=.035;c=float3(.121,.172,.157);}
         }
     } else if(hunter && i.kind==29) {
         float3 q=i.rest;
@@ -1702,7 +1738,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         float3 glow=lamps(p,N,view,base+.012,rough);
         surf=toDisplay(toLinear(surf)+glow*mat.occlusion*contact*surfaceAO);
     }
-    if(item.animation.y==3) {
+    if(item.animation.y==3 && item.animation.z<.5) {
         float3 spill=item.animation.w>=1.?float3(.001,.031,.026):float3(.044,.018,.002);
         surf+=spill*(.8+.2*sin(f.eyeTime.w*4));
     }
@@ -1715,6 +1751,34 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         surf+=spill*glow*(.171+.067*cos(f.eyeTime.w*(f.beacon.w==4.?9.1:3.6)))*(.61+wet*.39);
     }
     surf=lerp(surf,c*(1.2+.13*emissive),saturate(emissive));
+    if(hunter && i.rest.x>.228 && i.rest.y<.974) {
+        float charge=item.animation.z>1.5?f.grip.w:(item.animation.z<0?f.control.z:f.control.w);
+        if(item.animation.y==1 && i.rest.y>.882 && i.rest.x>.293) {
+            // Use the existing wrist transducer, including the dark bezel.
+            float2 uv=i.rest.yz-float2(.91,-.051);
+            float2 lens=abs(uv)/float2(.0057,.016);
+            float face=1.-smoothstep(.92,1.06,max(lens.x,lens.y));
+            float bars=1.-smoothstep(.31,.51,abs(frac(uv.y*87.+.5)-.5));
+            float3 lamp=float3(.047,.934,.813);
+            surf=lerp(surf,lamp*(.42+.74*bars),face*charge);
+            surf+=lamp*.136*exp(-.84*dot(lens,lens))*charge;
+        } else if(item.animation.y==2 && i.rest.x>.431 && charge>.0) {
+            // Irregular, narrow windows between the growth lines in the
+            // outer forearm plate. They remain part of the moving shell.
+            float2 local=i.rest.yz-float2(.783,-.039);
+            float2 uv=float2(local.x-.287*local.y,local.y+.31*local.x);
+            uv.x+=.005*sin(uv.y*74.)+.0026*(fine.r-.5);
+            float row=floor(.5+uv.x/.018);
+            float y=uv.y-.0065*sin(row*3.47);
+            float2 q=float2((uv.x-.018*row)/.0041,y/(.039-.004*min(3.,abs(row))));
+            float amount=saturate((3.-abs(row))*.89)*charge*smoothstep(.445,.472,i.rest.x);
+            float glow=exp(-dot(q,q));
+            float halo=exp(-.073*dot(q,q));
+            float3 gold=lerp(float3(.956,.302,.057),float3(1.17,.767,.231),glow);
+            surf=lerp(surf,gold,amount*saturate(1.57*glow));
+            surf+=float3(.232,.082,.019)*halo*amount;
+        }
+    }
     bool local=item.animation.z<0;
     if(hunter) {
         // A real light sweeps the visible material. Depth testing keeps it

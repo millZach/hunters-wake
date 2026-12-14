@@ -57,6 +57,20 @@ float3 departure(float2 q,float4 trace) {
     float envelope=exp(-abs(d)*8.4)*(1.-age)*(1.-age);
     return float3(.15*delta/max(.001,radius)*cos(32*d),.36)*envelope;
 }
+// The case drops through the water in two stages. The wake outlives
+// the visible handle. Skip both the trigonometry and foam on dry decks.
+float3 drawdown(float2 q,float4 lift,float jitter) {
+    float age=lift.w;
+    if(age<=0. || age>=1.)return 0;
+    float2 delta=q-lift.xz;
+    if(dot(delta,delta)>4.8)return 0;
+    float r=length(delta);
+    float d=r-.329-age*1.54+.053*jitter;
+    float lead=exp(-9.4*abs(d))*cos(31.*d);
+    float boil=exp(-5.1*abs(d+.245))*smoothstep(.065,.19,age);
+    float wet=smoothstep(.056,.395,f.screen.z-lift.y)*smoothstep(.0,.109,age)*(1.-smoothstep(.19,.98,age));
+    return float3((.196*lead-.082*boil)*delta/max(.015,r),.64*boil+.35*max(0.,lead))*wet;
+}
 // The refracted footprint contracts along the direction of each wave.
 // A nearly singular area transform forms a bright caustic. Two crossed
 // bands of moving waves produce curved folds, without a repeating cell.
@@ -116,6 +130,7 @@ float4 waterPS(Water i):SV_Target {
     offset*=1-.62*sheltered;
     float3 disturbance=wake(q,f.localPosition.xz,f.localFlow)*f.localPosition.w+wake(q,f.contact.xz,f.flow)*f.contact.w;
     disturbance+=departure(q,f.echoA)+departure(q,f.echoB);
+    disturbance+=drawdown(q,f.wells[0],waves.g)+drawdown(q,f.wells[1],waves.g);
     offset+=disturbance.xy;
     // A broken cross sea beyond the dock becomes short capillary waves
     // under the span. Include the slope of the displaced water mesh.

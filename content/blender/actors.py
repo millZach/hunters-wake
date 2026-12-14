@@ -79,8 +79,10 @@ def mantle():
 
 def equipment():
     from outfitting import energy_cell, anchor
+    from resonator import fittings
     energy_cell()
     anchor()
+    fittings()
     # A sight-permeable divider is raised while the countdown is running.
     set_group("BARRIER")
     for x in (-2.75,-1.4,1.4,2.75):

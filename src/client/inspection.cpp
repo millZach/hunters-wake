@@ -242,15 +242,28 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         subject.pitch=full?0.f:-.08f;
         v.eye=xyz(subject.feet)+glm::vec3(full?3.01f:alien?1.46f:1.14f,full?.962f:alien?1.648f:1.606f,full?0.f:alien?-.19f:-.092f);
         v.fov=full?39.f:alien?29.f:25.f;v.yaw=-1.57079633f;v.pitch=full?-.021f:-.057f;
-    } else if(name==L"shelter") {
-        m.players[0].deployed=true;m.players[0].shelter={-3.34f,0,8.37f};
+    } else if(name==L"decoy" || name==L"decoy-alien") {
+        auto& actor=m.players[name.ends_with(L"-alien")?1:0];
+        actor.lureUsed=true;actor.lure=lureTicks-lureDelay;actor.lureOrigin={-3.34f,0,8.37f};
+        v.eye={-3.752f,.38f,8.969f};v.yaw=.607f;v.pitch=-.384f;v.fov=32.f;
+    } else if(name==L"shelter" || name==L"shelter-alien") {
+        auto& actor=m.players[name.ends_with(L"-alien")?1:0];
+        actor.deployed=true;actor.shelter={-3.34f,0,8.37f};
         v.eye={-4.73f,1.238f,10.82f};v.yaw=.51f;v.pitch=-.12f;
     } else if(name==L"stairs") {
         v.eye={2.92f,2.36f,8.418f};v.yaw=-.38f;v.pitch=.041f;
     } else if(name==L"bay") {
         v.eye={-5.51f,1.44f,7.55f};v.yaw=-.806f;v.pitch=-.226f;
-    } else if(name==L"cell") {
+    } else if(name==L"cell"||name==L"spent") {
+        if(name==L"spent")m.pickupOwner[0]=0;
         v.eye={-2.68f,.78f,11.94f};v.yaw=.57f;v.pitch=-.46f;
+    } else if(name==L"latch"||name==L"latch-alien") {
+        auto& actor=m.players[name.ends_with(L"-alien")?1:0];
+        actor.deployed=true;actor.shelter={-3.34f,0,8.37f};
+        v.eye={-3.783f,1.172f,9.471f};v.yaw=.558f;v.pitch=-.164f;v.fov=43.f;
+    } else if(name==L"shelter-top") {
+        m.players[0].deployed=true;m.players[0].shelter={-3.34f,0,8.37f};
+        v.eye={-5.394f,2.508f,9.72f};v.yaw=.974f;v.pitch=-.53f;v.fov=49.f;
     } else if(name==L"crouch" || name==L"crouch-alien" || name==L"run" || name==L"run-alien" || name==L"focus") {
         v.seat=name.ends_with(L"-alien")?0:1;
         v.showRemote=true;v.eye={-2.93f,1.02f,9.61f};v.yaw=0;v.pitch=-.09f;
@@ -343,7 +356,7 @@ std::vector<View> replayViews(const World& w,const Options& opt,const std::array
     session.onTick=[&](const Match& m) {
         if(v.match.round!=m.round || v.match.tick>=m.tick) {
             v.localStride=v.stride=v.localLow=v.remoteLow=v.localAim=v.remoteAim=0;
-            v.reach={};
+            v.hands={};
         }
         const auto& me=m.players[v.seat];
         const auto& other=m.players[1-v.seat];
@@ -412,8 +425,13 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
             }
         }
         v.recall[i].age=std::lerp(a.recall[i].age,b.recall[i].age,t);
-        if(std::abs(a.reach[i]-b.reach[i])<.1f)v.reach[i]=std::lerp(a.reach[i],b.reach[i],t);
+        for(auto member:{&PoseFrame::Handling::collect,&PoseFrame::Handling::place,&PoseFrame::Handling::drop}) {
+            const float f=a.hands[i].*member,g=b.hands[i].*member;
+            if(f>=g)v.hands[i].*member=std::lerp(f,g,t);
+        }
     }
+    for(std::size_t i=0;i<v.returning.size();++i)
+        if(a.returning[i]>=b.returning[i])v.returning[i]=std::lerp(a.returning[i],b.returning[i],t);
     v.seconds=std::lerp(a.seconds,b.seconds,t);
     v.eye=glm::mix(a.eye,b.eye,t);
     v.yaw=angle(a.yaw,b.yaw);v.pitch=std::lerp(a.pitch,b.pitch,t);

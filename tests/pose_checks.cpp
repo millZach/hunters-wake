@@ -1,4 +1,5 @@
 #include "motion.hpp"
+#include "gear.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -464,6 +465,69 @@ void checkKneel(const World& w,const Scene& scene) {
     }
 }
 
+// A second action during pickup used to zero the first gesture instantly,
+// moving the leading wrist nearly a metre in a single fixed step.
+void checkTransfer(const World& w,const Scene& scene,Role role) {
+    for(bool decoy:{false,true}) {
+        View v{};
+        v.body=v.connected=true;
+        v.match=newMatch(w);
+        v.match.phase=Phase::Hunt;
+        auto& p=v.match.players[0];
+        p.active=p.grounded=true;
+        p.feet={-2,0,12.4f};
+        p.role=role;
+        p.deployed=decoy;
+        v.observed[0]=decoy?2:0;
+        v.match.players[1].role=role==Role::Alien?Role::Cyborg:Role::Alien;
+        Matrices pose{};
+        vec3 previous{};
+        for(int tick=-1;tick<=25;++tick) {
+            auto next=v.match;
+            ++next.tick;
+            auto& self=next.players[0];
+            if(tick==0) {self.carrying=true;next.pickupOwner[0]=0;}
+            if(tick==25) {
+                self.carrying=false;
+                if(decoy) {self.lureUsed=true;self.lure=lureTicks;self.lureOrigin=self.feet;}
+                else {self.deployed=true;self.shelter={-2,0,10.35f};}
+            }
+            updateGestures(v,next,dt,w);
+            v.match=next;
+            v.seconds=next.tick*dt;
+            advanceStride(v,scene.bind,w,dt);
+            animate(pose,scene.bind,v,w);
+            const auto wrist=vec3(pose[jointCount+12]*glm::vec4(xyz(scene.bind[int(role)][12]),1));
+            if(tick==25 && (glm::distance(wrist,previous)>.04f || gear::transfer(v,0)<.99f))
+                throw std::runtime_error("Placement interrupted a pickup in flight");
+            previous=wrist;
+        }
+    }
+}
+
+void checkEquipment(const Scene& scene,Role role) {
+    Hunter h{};
+    h.role=role;
+    for(int tick:{0,9,17,28,39,60}) {
+        h.lure=lureTicks-tick;
+        auto check=[&](bool decoy,Asset asset,const glm::mat4& matrix) {
+            const auto range=scene.draws[asset];
+            if(!range.count)throw std::runtime_error("Empty equipment mesh");
+            for(auto i=range.first;i<range.first+range.count;++i) {
+                const auto& vertex=scene.vertices[scene.indices[i]];
+                const auto p=vec3(matrix*glm::vec4(xyz(vertex.position),1));
+                if(decoy) {
+                    if(p.y<-.001f || p.y>.25f || std::hypot(p.x,p.z)>.28f)
+                        throw std::runtime_error("Decoy hit ground or exceeded its footprint");
+                } else if(std::abs(p.x)>1.201f || std::abs(p.z)>.376f || p.y<-.001f || p.y>1.651f)
+                    throw std::runtime_error("Shelter hardware outside the collision shape");
+            }
+        };
+        gear::shelter(h,float(tick)/60.f,[&](Asset a,const glm::mat4& m,float,float){check(false,a,m);});
+        gear::decoy(h,{},[&](Asset a,const glm::mat4& m,float,float){check(true,a,m);});
+    }
+}
+
 void checkRecall(const World& w,const Scene& scene,Role role) {
     View v{};
     v.match.phase=Phase::Hunt;
@@ -507,6 +571,8 @@ int main(int argc,char** argv) try {
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
         checkVault(scene,w,role);
         checkRecall(w,scene,role);
+        checkTransfer(w,scene,role);
+        checkEquipment(scene,role);
         checkSideStep(w,scene,role);
         std::cout<<(role==Role::Cyborg?"Kestrel":"Mantle")<<", "<<s.samples
             <<" samples. Metres of drift "<<s.drift<<", penetration "<<s.below
