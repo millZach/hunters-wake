@@ -16,6 +16,6 @@ inline float strideMetres(float speed) {
 }
 inline float strideRate(float speed) { return 6.2831853f*speed/strideMetres(speed); }
 void updateGestures(View& previous,const Match& current,float delta,const World&);
-void animate(std::array<glm::mat4,jointCount*2>& palettes,
+void animate(std::array<glm::mat4,jointCount*3>& palettes,
              const std::array<BindPose,2>& rigs,const View& view,const World& world);
 }

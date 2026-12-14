@@ -187,7 +187,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             if(frustum.sees(xyz(other.feet)+vec3(0,.95f,0),vec3(1.52f,1.42f,1.52f)))
                 draw(asset,model,v.remoteSpeed,v.stride);
             const auto& echo=v.recall[1-v.seat];
-            if(echo.age<.51f && pass==Terrain) {
+            if(echo.posture && echo.age<.51f && pass==Terrain) {
                 const auto origin=glm::rotate(moveTo(echo.origin),-echo.yaw,vec3(0,1,0));
                 draw(asset,origin,2.f,echo.age/.51f);
             }

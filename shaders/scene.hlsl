@@ -23,6 +23,7 @@ struct Surface {
 void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights) {
     if(item.animation.y!=1 && item.animation.y!=2)return;
     if(item.animation.z<0)joints+=21;
+    else if(item.animation.z>1.5)joints+=42;
     weights/=max(1.e-6,dot(weights,1.));
     float4x4 blend=f.bones[joints.x]*weights.x+f.bones[joints.y]*weights.y
                   +f.bones[joints.z]*weights.z+f.bones[joints.w]*weights.w;

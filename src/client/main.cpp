@@ -332,13 +332,14 @@ std::vector<View> replayViews(const World& w,const Options& opt) {
         const auto advance=[](float phase,const Hunter& p) {
             return std::fmod(phase+dt*strideRate(std::hypot(p.velocity.x,p.velocity.z)),6.2831853f);
         };
+        updateGestures(v,m,dt,w);
+        v.seconds=m.tick*dt;
         v.stride=advance(v.stride,other);
         v.localStride=advance(v.localStride,me);
         v.localLow=std::lerp(v.localLow,float(me.crouched),1-std::exp(-19.f*dt));
         v.remoteLow=std::lerp(v.remoteLow,float(other.crouched),1-std::exp(-17.f*dt));
         v.localAim=std::lerp(v.localAim,float(me.aiming),1-std::exp(-15.f*dt));
         v.remoteAim=std::lerp(v.remoteAim,float(other.aiming),1-std::exp(-15.f*dt));
-        updateGestures(v,m,dt,w);
         v.match=m;
         if(views.size()<opt.ticks.size()&&m.tick==opt.ticks[views.size()])capture(m);
     };

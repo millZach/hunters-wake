@@ -132,7 +132,7 @@ float lipDistance(const World& world,const Hunter& p) {
     return .492f;
 }
 
-void pose(Pose skin,const BindPose& bind,const View& v,bool own,const World& world) {
+void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World& world) {
     const int index=own?v.seat:1-v.seat;
     const auto& p=v.match.players[index];
     const bool alien=p.role==Role::Alien;
@@ -280,6 +280,11 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         v.reach={};v.contactReach=0;v.observed={};v.recall={};
         v.focusLight=0;v.contactLatched=false;v.finishAge=2;
     }
+    const int remote=1-v.seat;
+    const auto& last=v.match.players[remote];
+    std::shared_ptr<const PoseFrame> departure;
+    if(!fresh && last.active && m.players[remote].recalled && !(v.observed[remote]&4))
+        departure=std::make_shared<const PoseFrame>(v);
     const bool result=m.phase==Phase::Result;
     if(result)v.finishAge=v.match.phase==Phase::Result?std::min(2.f,v.finishAge+delta):0.f;
     else v.finishAge=2.f;
@@ -308,8 +313,9 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         }
         auto& trace=v.recall[i];
         trace.age=std::min(1.f,trace.age+delta);
+        if(trace.age>=.51f)trace.posture.reset();
         if((events&4) && !fresh && before.active) {
-            trace={0,before.yaw,xyz(before.feet)};
+            trace={0,bodyYaw(before),xyz(bodyOrigin(before)),i==remote?departure:nullptr};
             recalled=i;
         }
     }
@@ -350,9 +356,16 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     v.focusLight=std::lerp(v.focusLight,track,1-std::exp(-delta*(track>0?36.f:13.f)));
 }
 
-void animate(std::array<glm::mat4,jointCount*2>& palettes,const std::array<BindPose,2>& rigs,const View& view,const World& world) {
+void animate(std::array<glm::mat4,jointCount*3>& palettes,const std::array<BindPose,2>& rigs,const View& view,const World& world) {
     const auto& p=view.match.players;
     pose(Pose(palettes.data(),jointCount),rigs[int(p[1-view.seat].role)],view,false,world);
     pose(Pose(palettes.data()+jointCount,jointCount),rigs[int(p[view.seat].role)],view,true,world);
+    // The departure remains in the last visible stride, independent of
+    // motion at the new position or how many rendered frames were skipped.
+    const auto& echo=view.recall[1-view.seat];
+    if(echo.posture) {
+        const auto role=echo.posture->match.players[1-view.seat].role;
+        pose(Pose(palettes.data()+jointCount*2,jointCount),rigs[int(role)],*echo.posture,false,world);
+    }
 }
 } // namespace undertow
