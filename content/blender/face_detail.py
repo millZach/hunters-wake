@@ -43,9 +43,15 @@ def eyelid(side,upper,coords,faces,columns,skin,head):
             uv.append(middle.lerp(end,t*t))
             color=dye.lerp(light,t)
             tint.data[a+k].color=tuple(color)+(1.,)
+            # Keep the continuous orbital rim on one hemisphere through
+            # the turn under the brow. The final column meets the head.
+            x=abs(coords[a+k].x)
+            ny=(-.21-.23*sin(pi*t)) if upper else (.275-.32*t)
+            socket=V(blender((side*(.227+16*(x-.031)),ny,-1))).normalized()
             n=me.vertices[a+k].normal
-            if n.dot(edge)<0:n=-n
-            normals.append(n.lerp(edge,.12+.88*t**1.35).normalized())
+            if n.dot(socket)<0:n=-n
+            n=socket.lerp(n,.254*(1-t))
+            normals.append(n.lerp(edge,t**2.6).normalized())
     for loop in me.loops:tex.data[loop.index].uv=uv[loop.vertex_index]
     me.normals_split_custom_set_from_vertices(normals)
     me.update()
@@ -56,10 +62,10 @@ def eyes(side, skin_point, strand, skin, head):
     def lid(t,upper):
         curve=sin(pi*t)**.82
         px=.01746+.02894*t
-        py=1.63257+.00156*t+(.00356 if upper else -.00323)*curve
-        py+=(.00042 if upper else -.00032)*sin(t*tau)
+        py=1.63257+.00156*t+(.00531 if upper else -.00417)*curve
+        py+=(.00036 if upper else -.00026)*sin(t*tau)
         py+=.00037*side*t
-        pz=-.14164+.00913*t-.00511*curve
+        pz=-.14164+.00913*t-.00566*curve
         return V((side*px,py,pz))
     # Join the lens to the two lids, including both corners. This stops the
     # sclera escaping through the outside of the eye during a blink.
@@ -71,12 +77,13 @@ def eyes(side, skin_point, strand, skin, head):
         for k in range(15):
             u=k/14
             q=a.lerp(b,u)
-            q.z-=.00081*sin(pi*u)*sin(pi*t)**.742
+            q.z-=.00093*sin(pi*u)*sin(pi*t)**.742
             cornea.append(q)
             if j and k:
                 h=15*j+k
                 fs.append((h-16,h-15,h,h-1))
-    geom((26,'d5bdaa'),cornea,fs,True)
+    geom((26,'d5bdaa'),cornea,fs if side>0 else [f[::-1] for f in fs],True)
+    hairs=Random(48+side)
     for upper in (True,False):
         rim=[lid(k/40,upper)for k in range(41)]
         # Construct the full wedge of skin from the orbital edge to the
@@ -85,11 +92,13 @@ def eyes(side, skin_point, strand, skin, head):
         for j,p in enumerate(rim):
             t=j/40
             width=sin(pi*t)**.43
-            border=skin_point(p.x,p.y+(.00582 if upper else -.00624)*width,-.00034)
+            border=skin_point(p.x,p.y+(.00518 if upper else -.00648)*width,-.00024)
             for k in range(m):
                 u=k/(m-1)
                 q=p.lerp(border,u)
-                q.z-=(.00071 if upper else .00059)*sin(pi*u)*width
+                # Roll the lid into a recessed crease under the brow bone.
+                fold=.00051*math.exp(-((u-.745)/.224)**2) if upper else 0
+                q.z-=(.00122 if upper else .00084)*sin(pi*u)*width-fold*width
                 grid.append(q)
                 if j and k:
                     a=j*m+k
@@ -98,15 +107,22 @@ def eyes(side, skin_point, strand, skin, head):
         def taper(width):
             return [.00008+width*sin(pi*i/40)**.59 for i in range(41)]
         if upper:
-            strand(brown,rim,taper(.00043),6)
-            for j in range(52):
-                t=.09+.881*j/52
+            strand(brown,rim,taper(.00032),6)
+            for j in range(71):
+                t=.093+.868*(j+hairs.uniform(-.4,.4))/71
                 a=lid(t,True)
-                flick=V((side*(.00062+.00116*t),.00043,-.00149-.0015*t))
-                strand(brown,[a,a+flick*.5,a+flick+V((side*.00022,.00054,-.00013))],
-                       [.000105,.000061,.000013],4)
+                length=hairs.uniform(.66,1.14)*sin(pi*t)**.36
+                flick=V((side*(.00072+.00157*t),.00051,-.00286-.00256*t))*length
+                strand(brown,[a,a+flick*.5,a+flick+V((side*.00033,.00139*length,-.00016))],
+                       [.000093,.000063,.000013],4)
         else:
-            strand((24,'955749'),[p+V((0,.000097,-.00015)) for p in rim],taper(.000085),5)
+            strand((24,'b77560'),[p+V((0,.00012,-.00016)) for p in rim],taper(.000129),5)
+            for j in range(37):
+                t=.177+.764*(j+hairs.uniform(-.39,.39))/37
+                a=lid(t,False)
+                d=V((side*.00117*t,-.00116,-.00154))*hairs.uniform(.5,1.12)
+                strand((25,'482e24'),[a,a+d*.49,a+d+V((0,-.00024,0))],
+                       [.000063,.000041,.000009],3)
     ellipsoid((24,'9a5143'),(side*.0186,1.63272,-.1422),(.00134,.00055,.00042),14,9)
 
 

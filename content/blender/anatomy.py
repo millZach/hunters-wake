@@ -57,7 +57,14 @@ def contour(v):
     y+=math.tanh(x/.012)*(.00051*mouth+.00046*arch)
     # Round the lip line instead of dragging the mouth corners down.
     y+=.0022*falloff(.022,1.569,.008,.007)
-    z-=.00087*falloff(.009,1.564,.015,.004)
+    z-=.00116*falloff(.009,1.564,.015,.004)
+    z-=.00147*falloff(.0076,1.573,.0082,.0042)
+    z+=.00049*falloff(.024,1.568,.0055,.0039)
+    y+=.00084*falloff(.0079,1.575,.0089,.0037)
+    y-=.00078*falloff(.021,1.575,.0061,.0038)
+    # Flatten the infraorbital shelf and soften the edge of the cheek.
+    z-=.00124*falloff(.029,1.623,.023,.0056)
+    z+=.00089*falloff(.05,1.611,.016,.009)
     x*=1.-.133*jaw+.059*mouth-.102*wing-.036*hollow+.039*malar
     x+=.00049*tip-.00066*bridge+.00061*mouth
     return (x,y,z)
@@ -104,11 +111,14 @@ def face():
     # Derived CC0 facial topology. Mouth and eye rims retain full resolution.
     head=parts['face']
     points,faces=neck_rings(head)
-    ob=mesh("CYB_head_24_Pigment",[blender(v)for v in points],faces,SKIN,[True]*len(faces))
+    # The source's conversion to forward -Z reversed the winding. Reverse
+    # both the polygons and their UV corners once, before subdivision.
+    ob=mesh("CYB_head_24_Pigment",[blender(v)for v in points],
+            [f[::-1] for f in faces],SKIN,[True]*len(faces))
     layer=ob.data.uv_layers.new(name='Head')
     for poly,coords in zip(ob.data.polygons,head['uv']):
         if coords:
-            for i,uv in zip(poly.loop_indices,coords):
+            for i,uv in zip(poly.loop_indices,reversed(coords)):
                 layer.data[i].uv=uv
     color=ob.data.color_attributes.new(name='Pigment',type='BYTE_COLOR',domain='POINT')
     for i,rgb in enumerate(head['rgb']):
@@ -138,15 +148,15 @@ def face():
         rand=Random(791+side)
         def brow(t,offset=0,lift=.00031):
             x=.0106+.046*t
-            y=1.6437+.00481*sin(t*2.27)-.00308*t**4+.00043*side*t+offset
+            y=1.64472+.00538*sin(t*2.33)-.00418*t**4+.00046*side*t+offset
             return skin_point(side*x,y,lift)
         for i in range(364):
-            t=rand.uniform(.0,.96)
+            t=rand.uniform(.0,1.)
             q=t**1.5
             slope=.013+.064*t+rand.uniform(.006,.026)
-            root=rand.gauss(-.00134,.00087)*(1.-q)
-            span=rand.uniform(.00246,.00418)*(1.-q)
-            radius=rand.uniform(.000105,.000218)*(1.-.36*q)
+            root=rand.gauss(-.00134,.00112)*(1.-.79*q)
+            span=rand.uniform(.00241,.00445)*(1.-.83*q)
+            radius=rand.uniform(.000082,.000164)*(1.-.48*q)
             strand((25,rand.choice(('443024','35241a','251914','3c2c20'))),
                    [brow(t,root,.000079),brow(t+slope*.43,root+span*.66,.00054),
                     brow(t+slope,root+span,.00027)],
@@ -213,13 +223,31 @@ def hair(skin):
     # Strays lie along the wet temples. Broader, flatter plaits leave
     # a fine track of scalp between the rows at the front of the head.
     for side in (-1,1):
-        for j in range(70):
-            a=side*rand.uniform(.74,1.53)
+        for j in range(83):
+            a=side*rand.uniform(.65,1.49)
             t=edge(a)-rand.uniform(.004,.082)
-            length=rand.uniform(.055,.30)
+            length=rand.uniform(.06,.373)
             path=[at(a+side*(.042*i/10+.029*sin(i*.76+.23*j)),t+length*i/10,
                      .0003+.00041*sin(pi*i/10))for i in range(11)]
             strand(HAIR,path,[.00009*(1-.86*i/10)for i in range(11)],3)
+    # Sparse wisps cling to wet skin beyond the main hairline. Vary the
+    # length and curvature by clump instead of cutting a continuous edge.
+    for _ in range(154):
+        a=rand.uniform(-1.1,1.1)
+        t=edge(a)-.042
+        wave=rand.uniform(.034,.113)
+        length=rand.uniform(.05,.138)+.073*abs(a)
+        sense=1 if a>0 else -1
+        for j in range(rand.randint(1,4)):
+            az=a+rand.gauss(0,.008)
+            reach=length*rand.uniform(.78,1.16)
+            path=[]
+            for i in range(11):
+                u=i/10
+                offset=sense*wave*(.88*sin(3.68*u)+.91*u)+j*.0021*u
+                path.append(at(az+offset,t+u*reach,.00032+.00046*sin(pi*u)))
+            strand((25,rand.choice(('2a1915','35261e','523323'))),path,
+                   [.000029+.000051*sin(pi*j/10)**.64 for j in range(11)],3)
     for i in range(-5,6):
         a=i*.254+.017*sin(i*3.74)
         t=edge(a)
@@ -228,11 +256,11 @@ def hair(skin):
         theta=math.atan2(sin(t)*cos(a),cos(t))
         for j in range(72):
             u=j/71
-            side=sin(a)*sin(t)*(.983-.877*u**3)+.005*sin(u*14+i*3.82)*sin(u*pi)
+            side=sin(a)*sin(t)*(.983-.877*u**3)+.011*sin(u*14+i*3.82)*sin(u*pi)
             radius=sqrt(max(.015,1.-side*side))
             phi=-theta+(2.098+theta)*u
             d=V((side,radius*cos(phi),radius*sin(phi)))
-            p=surface(d,-.00159+.00496*min(1.,u*8.1))
+            p=surface(d,-.0013+(.00437+.00049*sin(14*u+i))*min(1.,u*8.1))
             path.append(p)
             basis.append(d)
         strand(HAIR,path,[.000161+.00316*min(1,j/8)for j in range(len(path))],7)
@@ -241,8 +269,8 @@ def hair(skin):
             for j,(p,d) in enumerate(zip(path,basis)):
                 axis=(path[min(j+1,71)]-path[max(j-1,0)]).normalized()
                 across=d.cross(axis).normalized()
-                b=j*1.56+pi*i*.721+tau*k/3
-                r=min(1.,(j+1)/8)*(.96+.098*sin(j*1.03+i))
+                b=j*(1.51+.125*sin(3.62*i))+.46*sin(j*.41+i)+pi*i*.721+tau*k/3
+                r=min(1.,(j+1)/8)*(.94+.116*sin(j*1.03+i)+.073*sin(i*1.37))
                 braided.append(p+(.00424*across*sin(b)+.00216*d*cos(b))*r)
             strand((25,['3b281d','211815','473324'][k]),braided,
                    [.000126+.00256*min(1,j/8)for j in range(len(path))],5)
@@ -263,7 +291,7 @@ def hair(skin):
                     d=V((dx,r*cos(angle),r*sin(angle)))
                     root.append(surface(d,.00042+.00122*f+.00071*sin(pi*f)))
                 strand((25,rand.choice(('1b1210','34241b','1d1612','453023'))),root,
-                       [.000051,.00023,.00032,.00043,.00034],4)
+                       [.000031,.000143,.000166,.000235,.000224],4)
         for j in range(31):
             l=rand.randint(1,54)
             length=rand.randint(4,12)

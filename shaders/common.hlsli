@@ -19,6 +19,7 @@ struct Frame {
     float4 interaction; // tracking progress, local veil, local and remote recall grace
     float4 beacon; // receiver centre, 0 off, 1 open, 2 Kestrel, 3 Mantle, 4 contested
     float4 echoA,echoB; // recall origin and seconds since departure
+    float4 kestrel; // gaze direction in head space, close approach, reaction (+contact, -focus)
     column_major float4x4 bones[63]; // other, local, last departure
 };
 struct Instance {

@@ -65,6 +65,38 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     f.coverB=vec4(xyz(other.shelter),other.deployed?1.f:0.f);
     return f;
 }
+// Resolve gaze in the animated head's local space. Nothing here changes
+// targeting, visibility, input or either player's view direction.
+vec4 kestrelExpression(const View& v,const World& world,const FrameData& f) {
+    const auto& m=v.match;
+    const int i=m.players[0].role==Role::Cyborg?0:1;
+    const float aim=i==v.seat?v.localAim:v.remoteAim;
+    if(!v.body||!v.showRemote)return {0,0,0,-aim};
+    const auto& k=m.players[i];
+    const auto& a=m.players[1-i];
+    if(!k.active||!a.active)return {};
+    const float impact=m.outcome==Outcome::Contact && m.winner==1-i?
+        (1-glm::smoothstep(.056f,.46f,v.finishAge)):0.f;
+    auto eyes=[](const Hunter& p) {
+        auto point=bodyOrigin(p);
+        point.y+=p.crouched?eyeLow:eyeStanding;
+        return point;
+    };
+    const auto from=eyes(k),to=eyes(a);
+    auto d=xyz(to)-xyz(from);
+    const float dist=length(d);
+    vec4 face{0,0,0,impact>0?impact:-aim};
+    if(dist>16.f||dist<.12f||(veiled(a)&&v.contactReach<.05f))return face;
+    const float c=std::cos(k.yaw),s=std::sin(k.yaw);
+    const auto& head=f.bones[(i==v.seat?jointCount:0)+4];
+    auto local=glm::transpose(glm::mat3(head))*vec3(c*d.x+s*d.z,d.y,-s*d.x+c*d.z)/dist;
+    if(local.z>-.59f||!lineOfSight(world,m,from,to))return face;
+    const float attention=glm::smoothstep(.59f,.88f,-local.z)*(1-glm::smoothstep(8.f,16.f,dist));
+    face.x=attention*std::clamp(local.x,-.46f,.46f);
+    face.y=attention*std::clamp(local.y,-.28f,.28f);
+    face.z=attention*std::max(.25f*(1-glm::smoothstep(1.5f,5.f,dist)),v.contactReach);
+    return face;
+}
 void beginPass(VkCommandBuffer cmd,VkExtent2D extent,const Image* depth,VkImageView color={},bool resume=false) {
     if(depth && !resume) changeImage(cmd,depth->image,depthAspect,discard,depthTarget);
     VkRenderingAttachmentInfo c{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -125,6 +157,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     lastViewProj=frame.viewProj;
     lastEye=v.eye;historyRound=v.match.round;++frameNumber;
     animate(frame.bones,bind,v,footing);
+    frame.kestrel=kestrelExpression(v,footing,frame);
     std::memcpy(slot.constants.host,&frame,sizeof frame);
     const auto& overlay=ui.draw(v,size.width,size.height);
     if(overlay.size()>maxUiVertices) throw std::runtime_error("Overlay vertex budget exceeded");

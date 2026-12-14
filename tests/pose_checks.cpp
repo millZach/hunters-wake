@@ -96,6 +96,26 @@ void checkGait(const World& world,const Scene& scene,Role role,int leg,Stats& st
     }
 }
 
+void checkFace(const Scene& scene) {
+    // Double-sided lighting can hide reversed surfaces. Check the actual
+    // render data, after conversion from Blender coordinates and binding.
+    const auto draw=scene.draws[CyborgBody];
+    int brow=0,eyes[2]{};
+    for(auto i=draw.first;i<draw.first+draw.count;++i) {
+        const auto& v=scene.vertices[scene.indices[i]];
+        const auto& p=v.position;
+        if(v.material==24 && std::abs(p.x)<.043f && p.y>1.65f && p.y<1.68f && p.z<-.11f) {
+            if(!(v.normal.z<0))throw std::runtime_error("Forehead faces inward");
+            ++brow;
+        }
+        if(v.material==26) {
+            if(!(v.normal.z<0))throw std::runtime_error("Cornea faces inward");
+            ++eyes[p.x>0];
+        }
+    }
+    if(!brow||!eyes[0]||!eyes[1])throw std::runtime_error("Missing facial surfaces");
+}
+
 void checkRecall(const World& w,const Scene& scene,Role role) {
     View v{};
     v.match.phase=Phase::Hunt;
@@ -129,6 +149,7 @@ int main(int argc,char** argv) try {
     auto path=argc>1?argv[1]:"out/bin/data/station.utw";
     const auto w=readWorld(path);
     const auto scene=readScene(path,w.fingerprint);
+    checkFace(scene);
     for(auto role:{Role::Cyborg,Role::Alien}) {
         Stats s;
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
