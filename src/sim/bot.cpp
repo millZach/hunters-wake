@@ -172,9 +172,12 @@ void look(Input& cmd, const Hunter& p, Vec3 target, float ticks, float error=0.f
 }
 // A threatened pilot samples reachable points around its current stance.
 // Work from a remembered bearing. A hidden rival cannot steer this decision.
-bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide) {
-    auto start=m.players[seat].feet;
+enum class MoveTo { Shelter, LureExit };
+bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide,
+                MoveTo purpose=MoveTo::Shelter) {
+    const auto start=m.players[seat].feet;
     const auto base=bounds(w);
+    const bool exit=purpose==MoveTo::LureExit;
     float best=1.e6f;
     for(int i=0;i<16;++i) {
         const float angle=i*std::numbers::pi_v<float>*.125f;
@@ -182,18 +185,72 @@ bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide) {
         Vec3 p=start;
         for(int j=1;j<=12;++j) {
             p.x+=dx;p.z+=dz;
-            if(!overlaps(base,p,-radius,-radius) || !fits(w,m,p,standing))break;
-            p.y+=supportOffset(w,m,p);
-            if(std::abs(p.y-start.y)>.64f)break;
-            if(j<2 || lineOfSight(w,m,above(threat,eyeStanding),above(p,eyeLow)))continue;
-            const bool tall=!lineOfSight(w,m,above(threat,eyeStanding),above(p,eyeStanding));
+            const float step=supportOffset(w,m,p);
+            // An unsupported point returns the maximum foot drop. Skip
+            // those edges instead of steering over the side of the deck.
+            if(step<=-.16f || step>.19f)break;
+            p.y+=step;
+            if(!overlaps(base,p,-radius,-radius) || std::abs(p.y-start.y)>.64f ||
+               !fits(w,m,p,standing))break;
+            if(j<(exit?8:2))continue;
+            const bool exposed=lineOfSight(w,m,above(threat,eyeStanding),above(p,eyeLow));
             const float progress=flatDistance(p,threat)-flatDistance(start,threat);
+            if(exit) {
+                // Leave the false footsteps off one shoulder. Prefer cover
+                // and a view back at the bait, even in an empty courtyard.
+                const bool watches=lineOfSight(w,m,above(p,eyeLow),above(start,1.3f));
+                const float cost=(exposed?3.f:0.f)+(watches?0.f:1.f)+
+                    .38f*std::abs(progress)+.13f*std::abs(j-11);
+                if(cost<best){hide=p;best=cost;}
+                continue;
+            }
+            if(exposed)continue;
+            const bool tall=!lineOfSight(w,m,above(threat,eyeStanding),above(p,eyeStanding));
             const float cost=(tall?0.f:2.4f)+j*.54f+(m.players[seat].role==Role::Alien?.25f:-.61f)*progress;
             if(cost<best){hide=p;best=cost;}
             break;
         }
     }
     return best<1.e5f;
+}
+
+// Plan the return point once per approach. Choose legal ground in the lane
+// of interest, with a route out after recall and room to reach a spare cell.
+bool planShelter(const World& w,const Match& m,int seat,unsigned seed,Tactic tactic,
+                 float lane,Vec3& approach) {
+    const auto floor=bounds(w);
+    const float sign=north(w,seat)?-1.f:1.f;
+    const float depth=tactic==Tactic::Ambush?13.9f:tactic==Tactic::Rush?7.4f:
+                      tactic==Tactic::Flank?12.3f:10.4f;
+    const auto start=m.players[seat].feet;
+    auto prospect=m;
+    auto& builder=prospect.players[seat];
+    builder.yaw=sign<0?std::numbers::pi_v<float>:0.f;
+    builder.grounded=true;
+    const Vec3 gate{lane,floor.hi.y+eyeStanding,w.divideZ-sign*4.f};
+    float best=-1.e6f;
+    for(unsigned i=0;i<40;++i) {
+        const auto r=mix(seed^mix(i+1));
+        const float x=lane+.01f*float(int(r%1001)-500);
+        const float d=depth+.01f*float(int((r>>10)%661)-330);
+        builder.feet={x,floor.hi.y,w.divideZ+sign*(d+2.05f)};
+        const auto at=builder.feet;
+        Vec3 returnPoint;
+        if(d<5.4f || !overlaps(floor,at,-.88f,-.88f) || !fits(w,m,at,standing) ||
+           !canPlace(w,prospect,seat,returnPoint))continue;
+        bool blocks=false;
+        for(unsigned n=0;n<supplyCount;++n)
+            if(m.pickupOwner[n]<0 && flatDistance(returnPoint,w.pickups[n])<1.86f)blocks=true;
+        if(blocks)continue;
+        // Ambushers and stalkers want a break in the sightline. Aggressive
+        // pilots trade that for a direct crossing after the first exchange.
+        const bool hidden=!lineOfSight(w,m,gate,above(returnPoint,eyeLow));
+        const float score=(hidden?(tactic==Tactic::Rush?-.7f:1.5f):0.f)+
+            float(r>>20)*.001f-.25f*std::abs(x-lane)-.32f*std::abs(d-depth)-
+            .09f*flatDistance(at,start);
+        if(score>best){best=score;approach=at;}
+    }
+    return best>-1.e5f;
 }
 
 // Select a sheltered approach from actual obstacles, away from the previous
@@ -350,16 +407,23 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             if(best<1e6f){steer(w,m,seat,cmd,target);return done("salvage");}
         }
         if(p.carrying && !hasLure(p)) {
-            constexpr float buildX[]{-4.35f,6.12f,13.9f,-2.16f};
-            const Vec3 build=yard(buildX[routeId],routeId==2?9.f:11.9f);
-            if(!closeTo(p.feet,build,.50f)) steer(w,m,seat,cmd,build);
+            const float face=sign<0?std::numbers::pi_v<float>:0.f;
+            if(!buildUntil || m.tick>=buildUntil) {
+                const float lane=flanking?(routeId%2?15.f:-11.3f):lanes[routeId];
+                if(!planShelter(w,m,seat,mix(key^mix(++buildAttempt)),tactic,lane,buildSite))
+                    buildSite=yard(p.feet.x<1.f?-3.1f:6.25f,12.6f);
+                buildUntil=m.tick+tickRate*6;
+                nextPlan=0;
+            }
+            if(!closeTo(p.feet,buildSite,.44f))steer(w,m,seat,cmd,buildSite);
             else {
-                const float face=sign<0?std::numbers::pi_v<float>:0.f;
                 cmd.yaw=turn(p.yaw,face,ticks);
-                Vec3 plant;
                 if(std::abs(angleDelta(cmd.yaw-face))<.045f) {
-                    if(canPlace(w,m,seat,plant)) cmd.buttons|=Shelter;
-                    else {routeId=(routeId+1)%4; nextPlan=0;}
+                    auto trial=m;
+                    trial.players[seat].yaw=cmd.yaw;
+                    Vec3 plant;
+                    if(canPlace(w,trial,seat,plant))cmd.buttons|=Shelter;
+                    else buildUntil=0;
                 }
             }
             return done("build");
@@ -427,7 +491,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         returned=p.recalled;lostRival=other.recalled;
         stimulus=0;saw=false;seenTicks=0;heard=false;concealUntil=0;warningSince=0;
         routeId=(routeId+1+(key>>19)%3)%4;
-        nextPlan=0;leg=failures=0;hasSearch=false;listenUntil=0;
+        nextPlan=0;leg=failures=0;hasSearch=false;listenUntil=lureUntil=0;lureHandled=p.lureUsed;
         if(!coverPoint(w,m,p.feet,threat,waypoint,mix(key+m.tick/57),p.escape?13.3f:11.7f,waypoint))
             waypoint=yard(p.feet.x<4.f?12.6f:-9.62f,14.7f);
         regroupUntil=m.tick+tickRate*(rushing?10u:stalking?16u:ambush?19u:13u)+key%137;
@@ -500,12 +564,45 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         return done("sidestep");
     }
     dodgeSide=0;
+    // A tracking tone can arrive from behind. It gives no bearing. Break
+    // away on a late, sustained warning unless a clear reach is imminent.
+    const bool identified=sees && seenTicks>=reaction;
+    if(alien && !rookie && !p.pulse && warned>(veteran?30u:39u)+key%9 &&
+       (!identified || flatDistance(p.feet,lastSample)>5.2f)) {
+        cmd.buttons=Focus|Sprint;
+        cmd.forward=1;
+        if(identified)look(cmd,p,above(lastSample,1.31f),float(ticks));
+        else cmd.strafe=(key&1024u)?.74f:-.74f;
+        concealUntil=lureUntil=0;
+        return done("break track");
+    }
     if(!sees && p.grounded && hasLure(p) && !p.escape && !beaconActive(m)) {
         const auto wait=(stalking?7:ambush?5:3)*tickRate+int(key%121);
         if(elapsed>=unsigned(wait) && (!stimulus || m.tick-stimulus>41)) {
             cmd.buttons=Shelter;
             return done("lure");
         }
+    }
+    // Only depart once the server confirms the lure. A delayed command
+    // cannot make the pilot retreat to an imaginary decoy.
+    if(p.lure && !lureHandled) {
+        lureHandled=true;
+        const auto threat=stimulus?memory:yard(1.8f,-9.f);
+        if(!nearbyHide(w,m,seat,threat,refuge,MoveTo::LureExit) &&
+           !coverPoint(w,m,p.feet,threat,p.feet,key,6.f,refuge))refuge=w.beacon;
+        lureUntil=m.tick+tickRate*(ambush?5u:3u)+key%44;
+        concealUntil=0;nextPlan=0;
+    }
+    if((sees && seenTicks>=reaction) || warned || beaconActive(m))lureUntil=0;
+    if(m.tick<lureUntil) {
+        if(!closeTo(p.feet,refuge,.53f)) {
+            steer(w,m,seat,cmd,refuge,false);
+            // Crouching hides true footsteps while the lure makes noise.
+            if(!(cmd.buttons&Jump))cmd.buttons|=Crouch;
+        } else cmd.buttons=Crouch;
+        Vec3 watch=heard && m.tick-stimulus<90 ? memory : p.lureOrigin;
+        if(flatDistance(p.feet,p.lureOrigin)>1.8f)look(cmd,p,above(watch,1.36f),float(ticks));
+        return done("leave lure");
     }
     if(beaconActive(m) && !sees && m.control[seat]<=m.control[1-seat]+m.remaining) {
         if(onBeacon(w,p)) {
@@ -526,9 +623,12 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             return done("cover");
         }
     }
-    if(alien && !rookie && sees && seenTicks>=reaction && m.tick>=coverCheck && !rushing) {
-        const bool danger= range>(veteran?13.7f:11.9f) && (warned>8 || (p.pulse && !veiled(p)));
-        if(danger) {
+    if(alien && !rookie && identified && m.tick>=coverCheck) {
+        const bool recoveringInOpen=p.pulse && !veiled(p) &&
+            range>(veteran?5.35f:6.35f) && warned>9;
+        const bool danger=!rushing && range>(veteran?13.7f:11.9f) &&
+            (warned>8 || (p.pulse && !veiled(p)));
+        if(recoveringInOpen || danger) {
             coverCheck=m.tick+38;
             if(nearbyHide(w,m,seat,lastSample,refuge)) {
                 concealUntil=m.tick+152u+(key%66);
@@ -543,8 +643,8 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         const float error=std::sin((m.tick+key%201)*.091f)*(rookie?.036f:veteran?.024f:.031f+.003f*routeId);
         if(!alien) {
             // Preserve separation, particularly from a fast-moving shimmer.
-            const float retreat=veiled(other)?(rookie?7.6f:veteran?13.2f:9.5f):
-                                (rushing?5.2f:flanking?7.9f:6.9f);
+            const float retreat=veiled(other)?(rookie?7.6f:veteran?14.2f:12.4f):
+                                (rushing?6.8f:flanking?8.7f:8.1f);
             if(range<retreat && p.grounded) {
                 cmd.forward=rookie?-.81f:-.882f;
                 cmd.strafe=std::sin(.045f*m.tick+routeId)*(flanking?.78f:.52f);
@@ -619,8 +719,8 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         }
         return done("reposition");
     }
-    // Sweep from cover before committing to a crossing. Approach the
-    // opposite flank from the outside so a rush and a flank take distinct paths.
+    // Sweep from cover before committing to a crossing. Follow the edge on
+    // this side of the yard and look inwards at its blind corner.
     if(!stimulus && !rushing && elapsed<tickRate*33) {
         const auto hold=stalking?4u+(key>>17)%7:ambush?9u+(key>>13)%12:0u;
         if(elapsed<hold*tickRate) {
@@ -632,14 +732,17 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             if((elapsed/tickRate)%6<4)cmd.buttons|=Crouch;
             return done(ambush?"ambush":"listen");
         }
-        if(flanking && !crossing && leg==0 && elapsed<tickRate*11) {
-            auto route=yard(routeId%2?-12.43f:16.23f,14.55f);
-            if(!closeTo(p.feet,route,1.2f)) {
+        if(flanking && !crossing && leg==0) {
+            const bool east=p.feet.x>w.beacon.x;
+            const auto route=yard(east?15.74f:-12.43f,6.55f);
+            // A lure can change where we emerge. Commit from the current
+            // flank instead of retracing a path across the exposed stairs.
+            if(!lureHandled && elapsed<tickRate*6 && !closeTo(p.feet,route,1.2f)) {
                 steer(w,m,seat,cmd,route,false);
                 look(cmd,p,above(yard(2,-7),1.38f),float(ticks));
                 return done("flank");
             }
-            routeId=routeId%2?0:2;crossing=true;
+            routeId=east?2:0;crossing=true;
             nextPlan=0;
         }
     }

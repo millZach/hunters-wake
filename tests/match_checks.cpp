@@ -470,7 +470,47 @@ void botRound(const World& w, int bot, Vec3 opponent, Role role) {
     step(w,m,in);
     check(m.round == 2 && m.phase == Phase::Prepare,"practice retry");
 }
+void practiceSignals() {
+    auto w=fixture();
+    {
+        auto m=live(w);
+        auto& p=m.players[1];
+        p.feet={-6.f,0,-16.f};p.yaw=pi;p.carrying=p.deployed=true;
+        p.shelter={-2,0,-19};
+        m.remaining-=8*tickRate;
+        PracticePilot pilot;
+        pilot.reset(13,{Tactic::Ambush,Difficulty::Standard});
+        for(int i=0;i<=192;++i) {
+            auto in=pilot.sample(w,m,1);
+            step(w,m,{Input{},in});
+            if(i==0)check(p.lure==lureTicks,"ambush did not lay its lure");
+            if(i==90)check(p.crouched&&!p.splashing,"pilot announced its exit");
+        }
+        check(std::hypot(p.lureOrigin.x-p.feet.x,p.lureOrigin.z-p.feet.z)>4.f,
+              "pilot waited on its own lure");
+    }
+    // Either of two silent rivals can track from behind. The warning
+    // conveys that someone is tracking, never their bearing or progress.
+    auto a=live(w);
+    a.players[1].feet={-8,0,12};a.players[1].yaw=pi;
+    a.players[0].feet={-6,0,3};a.players[0].focus=.4f;
+    auto b=a;b.players[0].feet={-10,0,3};b.players[0].focus=.7f;
+    auto quiet=a;quiet.players[0].focus=0;
+    PracticePilot left,right,silent;
+    for(auto* pilot:{&left,&right,&silent})pilot->reset(9,{Tactic::Ambush,Difficulty::Standard});
+    bool reacted=false;
+    for(unsigned t=1;t<60;++t) {
+        a.tick=b.tick=quiet.tick=t;
+        const auto x=left.sample(w,a,1),y=right.sample(w,b,1),z=silent.sample(w,quiet,1);
+        check(x.yaw==y.yaw && x.pitch==y.pitch && x.forward==y.forward &&
+              x.strafe==y.strafe && x.buttons==y.buttons,"warning disclosed a hidden rival");
+        check(!(z.buttons&Focus),"pilot pulsed with no cue");
+        if(x.buttons&Focus){check(t>30,"instant pulse from behind");reacted=true;break;}
+    }
+    check(reacted,"pilot ignored a sustained tracking tone");
+}
 void practice(const World& map) {
+    practiceSignals();
     boundedRetreat(fixture());
     botRound(map,1,map.spawns[0].feet,Role::Alien);
     botRound(map,1,map.spawns[0].feet,Role::Cyborg);

@@ -107,16 +107,18 @@ struct PracticePilot {
     const char* activity() const {return intent;}
 private:
     PracticePlan plan{};
+    Vec3 buildSite{};
+    std::uint32_t buildUntil{},buildAttempt{};
     Tactic tactic{};
     std::uint32_t round{}, key{}, last{}, perceived{}, stimulus{}, nextPlan{}, nextScan{}, began{}, nextDecision{};
-    std::uint32_t concealUntil{},coverCheck{},warningSince{},regroupUntil{},listenUntil{};
+    std::uint32_t concealUntil{},coverCheck{},warningSince{},regroupUntil{},listenUntil{},lureUntil{};
     Vec3 memory{}, waypoint{}, goal{}, lastProgress{}, lastSample{},refuge{},searchPoint{};
     std::vector<Vec3> path,walkable;
     std::uint64_t walkMap{};
     std::size_t next{};
     unsigned leg{}, routeId{}, seenTicks{}, failures{},turnTicks{1};
     float faceLedge{},dodgeSide{};
-    bool saw{}, heard{}, crossing{},returned{},lostRival{},approachingLedge{},hasSearch{};
+    bool saw{}, heard{}, crossing{},returned{},lostRival{},approachingLedge{},hasSearch{},lureHandled{};
     const char* intent{"waiting"};
     Input previous{};
     void steer(const World&,const Match&,int,Input&,Vec3,bool sprint=true);
