@@ -134,7 +134,14 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
         } else if(p.grounded) {
             const float c=std::cos(p.yaw),z=std::sin(p.yaw);
             const auto ground=Vec3{p.feet.x+c*sole.x-z*sole.z,p.feet.y,p.feet.z+z*sole.x+c*sole.z};
-            sole.y+=supportOffset(world,v.match,ground);
+            float offset=supportOffset(world,v.match,ground);
+            if(offset<=-.159f) {
+                // The toe may project beyond the ledge when the heel still
+                // has support. Probe the foot pad before dropping that foot.
+                const auto centre=Vec3{(ground.x+p.feet.x)*.5f,p.feet.y,(ground.z+p.feet.z)*.5f};
+                offset=std::max(offset,supportOffset(world,v.match,centre));
+            }
+            sole.y+=offset;
         }
         sole.y+=liftFoot;
         // Mantle's high hock folds independently of the toes. Kestrel's

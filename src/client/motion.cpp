@@ -318,6 +318,22 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const float climbLean=(.41f+.316f*glm::smoothstep(.146f,.323f,climbTime))*brace.b;
     const float load=glm::smoothstep(.0f,.122f,climbTime)*(1-glm::smoothstep(.176f,.332f,climbTime));
     const auto backStep=hold.outward*((alien?.205f:.10f)*load);
+    // Push up through the palms before committing the pelvis to the top.
+    // The collision body, first-person camera and duration stay on their
+    // original paths. Resolve clearance normal to the actual entry face.
+    const vec3 lipPoint{0,p.vaultTo.y-root.y,advanced-shift-lip};
+    auto vaultCarry=vec3(0);
+    if(p.vault) {
+        const float climb=glm::smoothstep(.266f,.579f,climbTime)*(1.f-glm::smoothstep(.63f,.91f,climbTime));
+        const float high=glm::smoothstep(1.f,1.73f,p.vaultTo.y-p.vaultFrom.y);
+        const float clear=glm::smoothstep(.118f,.38f,climbTime)*(1.f-glm::smoothstep(.475f,.75f,climbTime));
+        const float space=dot(backStep-lipPoint,hold.outward);
+        // Kestrel needs extra boot clearance against a low corner. Wait
+        // for the push so both gloves stay within reach of the edge.
+        const float pushOff=alien?0.f:glm::smoothstep(.421f,.508f,climbTime);
+        vaultCarry=hold.outward*(clear*std::max(0.f,.43f+.047f*pushOff-space));
+        vaultCarry.y=climb*(.111f+.232f*high+.044f*(1-high)*pushOff);
+    }
     const float lean=.047f+.301f*fold+(alien?0.f:.099f)*braceWeight+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.124f:.021f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
         .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+climbLean+stagger.b*(alien?.352f:.073f)-.449f*kneel;
     const float recoil=tagged?follow.c:0.f;
@@ -330,18 +346,29 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     // Avoid a forward slide through a nearby opponent.
     const float press=pursuit.b*(1-.55f*low)*(p.grounded?1.f:0.f);
     const float plant=alien?gait.load:0.f;
-    skin[0]=move(backStep+vec3{.021f*sway+.033f*press*v.contactSide+.042f*plant*gait.lead+.048f*poise-(.081f-.073f*kneel)*collapse*v.contactSide,
+    skin[0]=move(backStep+vaultCarry+vec3{.021f*sway+.033f*press*v.contactSide+.042f*plant*gait.lead+.048f*poise-(.081f-.073f*kneel)*collapse*v.contactSide,
                   -drop+lift-.019f*press-.036f*plant,
                   .084f*low+.063f*recoil-.075f*press-.065f*plant+(alien?.053f:.19f-.115f*kneel)*collapse})*
         spin(pivot(0),{-.08f*low,carry.b*moving-.1f*poise,.032f*sway+.049f*poise});
     skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn+.1f*poise,-.045f*poise-.091f*lateral});
     skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch-.041f*poise-.15f*stagger.b*v.contactSide});
+    float gazeLift=0;
+    if(p.vault) {
+        // Follow the planted hands with the chest without stretching the spine.
+        const auto waist=point(skin[0],pivot(1));
+        const auto neck=point(skin[2],pivot(3));
+        const auto leanOver=alignBone(waist,neck,waist,neck-vaultCarry*brace.a);
+        skin[1]=leanOver*skin[1];
+        skin[2]=leanOver*skin[2];
+        const auto forward=mat3(leanOver)*vec3(0,0,-1);
+        gazeLift=.67f*std::asin(std::clamp(-forward.y,-1.f,1.f));
+    }
     // Keep the hands clear of the coat and let a resting hunter balance
     // the head against the loaded hip. The eyes track in head space.
     const float listen=alien?(.043f*settle-.031f*breathe)*idle:0.f;
     const float glance=own?0.f:v.glance*(1-stagger.b);
-    skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch*(1-stagger.b)-(alien?.49f:.54f)*stagger.b,-.54f*turn-.53f*carry.c*moving+.37f*glance,0});
-    skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch*(1-stagger.b)+.239f*flinch-.474f*stagger.b-(alien?0.f:.069f)*(1.f-aim),
+    skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.52f*gazeLift+.31f*p.pitch*(1-stagger.b)-(alien?.49f:.54f)*stagger.b,-.54f*turn-.53f*carry.c*moving+.37f*glance,0});
+    skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.48f*gazeLift+.42f*p.pitch*(1-stagger.b)+.239f*flinch-.474f*stagger.b-(alien?0.f:.069f)*(1.f-aim),
         -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance,.017f*breathe+.108f*flinch-.069f*glance+.036f*poise+.067f*lateral+listen});
     FootPlacement feet[2];
     float hipAdjust=0;
@@ -362,22 +389,40 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             roll=std::lerp(roll,-1.16f,kneel);
         }
         if(p.vault) {
-            // Drive the lead leg up the near face. Keep the trail leg behind
-            // the lip until the hips can carry it onto the crate.
-            const float step=s?glm::smoothstep(.43f,.67f,climbTime):glm::smoothstep(.59f,.838f,climbTime);
-            const float up=s?glm::smoothstep(.302f,.609f,climbTime):glm::smoothstep(.46f,.74f,climbTime);
-            const float finish=1-glm::smoothstep(s?.694f:.838f,1.f,climbTime);
-            const float height=std::max(.0f,p.vaultTo.y-root.y);
-            const float foot=std::max(0.f,lip-.286f);
-            const float alongFace=std::lerp(foot-advanced,lip+(s?.312f:.233f)-advanced,step);
-            sole.x+=side*.094f*brace.c;
-            sole.y+=finish*(up*height+.139f*brace.c);
-            sole.z-=finish*(alongFace+shift);
+            // Sweep both feet behind the hips. Lead with one knee, then
+            // lower the whole foot onto the landing before loading it.
+            const auto hip=point(skin[0],pivot(thigh));
+            const float gather=glm::smoothstep(.072f,.28f,climbTime);
+            const float tuck=glm::smoothstep(s?.231f:.374f,s?.531f:.661f,climbTime);
+            const float cross=glm::smoothstep(s?.496f:.578f,s?.766f:.934f,climbTime);
+            const float release=glm::smoothstep(s?.671f:.759f,s?.842f:.98f,climbTime);
+            const float lead=glm::smoothstep(.413f,s?.658f:.793f,climbTime);
+            const float distance=std::hypot(p.vaultTo.x-p.vaultFrom.x,p.vaultTo.z-p.vaultFrom.z);
+            const vec3 landing{sole.x,lipPoint.y+.006f,advanced-shift-distance+sole.z+side*(alien?.144f:.108f)};
+            const float pitch=(alien?-.83f:-.94f)*gather*(1-cross);
+            toePitch=std::lerp(toePitch,pitch,gather);
+            roll=alien?(.279f+.431f*tuck)*gather*(1-cross):toePitch;
+            const float offset=alien?.187f:.14f;
+            auto sweep=hip+vec3(side*(.098f+.114f*tuck),-.735f+.315f*tuck,alien?.02f+.026f*tuck:.136f+.146f*tuck);
+            const float space=dot(sweep-lipPoint,hold.outward);
+            sweep+=hold.outward*std::max(0.f,offset+.13f-space);
+            const float rise=std::max(0.f,landing.y+.156f-sweep.y);
+            sweep.y+=std::min(rise*lead,std::max(.0f,hip.y-.33f-sweep.y));
+            auto across=landing;
+            across.y+=.132f*(1.f-release);
+            const float pass=glm::smoothstep(s?.556f:.601f,s?.822f:.834f,climbTime);
+            across.z=std::lerp(std::max(lipPoint.z-(s?.37f:.311f),landing.z),landing.z,pass);
+            sole=mix(sole,mix(sweep,across,cross),gather);
+            const float ground=p.vaultFrom.y-root.y;
+            sole.y=std::max(ground+offset*std::abs(std::sin(toePitch)),sole.y+offset*std::abs(std::sin(pitch))*.41f);
+            // A long toe on the near side can touch a corner at takeoff.
+            const float minimum=(alien?.194f:.073f)*(1-glm::smoothstep(.23f,.441f,climbTime));
+            sole+=hold.outward*std::max(0.f,minimum-dot(sole-lipPoint,hold.outward))*(1-glm::smoothstep(.321f,.445f,climbTime));
         }
         auto& goal=feet[s];
         goal.toe=sole+rollFoot(toeRest-soleRest,toePitch);
         const auto metatarsal=ankleRest-toeRest;
-        if(alien && p.grounded) {
+        if(alien && (p.grounded||p.vault)) {
             // Keep the hock below the pelvis while clearing a high tread.
             // Otherwise the knee can travel through a near-folded singularity.
             const float height=point(skin[0],pivot(thigh)).y-goal.toe.y-(.279f-.294f*low);
@@ -461,7 +506,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             // The longer hand needs more clearance, especially on a high lip.
             const float take=std::min(1.f,climbTime/.325f);
             const float lowLip=1.f-glm::smoothstep(1.04f,1.31f,p.vaultTo.y-p.vaultFrom.y);
-            const float release=glm::smoothstep(s?.542f-.073f*lowLip:.454f,s?.874f:.793f,climbTime);
+            const float release=glm::smoothstep(s?.583f-.052f*lowLip:.482f,s?.894f:.821f,climbTime);
             const float amount=take*(1.f-release);
             const vec3 from=point(skin[arm+2],pivot(arm+3))-backStep;
             auto goal=hold.hand[s]+vec3(0,p.vaultTo.y-root.y,advanced-shift);
@@ -480,7 +525,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 // Keep the advancing fingertips outside the landing face
                 // until the wrist crests the lip. Only the hand on the
                 // near side of a diagonal entry has to sweep out.
-                const float separation=dot(goal-vec3(0,0,advanced-shift-lip),hold.outward);
+                const float separation=dot(goal-lipPoint,hold.outward);
                 const float extent=alien?.372f:.249f;
                 const float pullIn=glm::smoothstep(.0f,.118f,climbTime);
                 const float height=glm::smoothstep(1.04f,1.63f,p.vaultTo.y-p.vaultFrom.y);

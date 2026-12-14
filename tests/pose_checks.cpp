@@ -207,15 +207,18 @@ void checkVault(const Scene& scene,const World& w,Role role) {
     const bool alien=role==Role::Alien;
     const auto draw=scene.draws[alien?AlienBody:CyborgBody];
     std::array<std::vector<vec3>,2> hands;
+    std::vector<Vertex> legs;
     for(auto i=draw.first;i<draw.first+draw.count;i+=7) {
         const auto& v=scene.vertices[scene.indices[i]];
         for(int k=0;k<32;k+=8)if(((v.weights>>k)&255)>248) {
             auto joint=(v.joints>>k)&255;
             if(joint==8||joint==12)hands[(joint-8)/4].push_back(xyz(v.position));
+            if(joint>=13 && joint<=20 && (i-draw.first)%11==0)legs.push_back(v);
         }
     }
     float penetration=0,gap=0,drift=0,bend=0,plantBend=0;
-    float wristStep=0,elbowStep=0,tipStep=0;
+    if(legs.empty())throw std::runtime_error("Missing leg samples");
+    float wristStep=0,elbowStep=0,tipStep=0,legCut=0;
     struct Attempt { Vec3 from;float yaw; };
     const Attempt reel{{11.546512f,0,-16.858658f},4.73672f};
     const Attempt crate{{11.005f,0,9.334954f},1.63529f};
@@ -254,6 +257,14 @@ void checkVault(const Scene& scene,const World& w,Role role) {
             Matrices pose{};
             animate(pose,scene.bind,v,w);
             const auto root=xyz(bodyOrigin(p));
+            // In first person the lower body is hidden. Inspect the actual
+            // visible thigh, boot and hock from the other player's palette.
+            if(remote)for(const auto& sample:legs) {
+                const auto q=skin(pose,sample);
+                const auto foot=root+vec3(c*q.x-s*q.z,q.y,s*q.x+c*q.z);
+                legCut=std::max(legCut,std::min({foot.x-box.lo.x,box.hi.x-foot.x,
+                    foot.z-box.lo.z,box.hi.z-foot.z,box.hi.y-foot.y}));
+            }
             for(int h=0;h<2;++h) {
                 const auto index=(remote?0:jointCount)+8+4*h;
                 const auto& m=pose[index];
@@ -301,7 +312,8 @@ void checkVault(const Scene& scene,const World& w,Role role) {
     }
     std::cout<<"Vault hands, penetration "<<penetration<<", gap "<<gap<<", drift "<<drift
              <<", wrist radians "<<bend<<", planted "<<plantBend
-             <<", step at wrist "<<wristStep<<", elbow "<<elbowStep<<", fingertip "<<tipStep<<'\n';
+             <<", step at wrist "<<wristStep<<", elbow "<<elbowStep<<", fingertip "<<tipStep<<", leg penetration "<<legCut<<'\n';
+    if(legCut>.01f)throw std::runtime_error("Leg crossed the vault edge");
     if(tipStep>(alien?.26f:.21f)||elbowStep>(alien?.23f:.16f)||wristStep>(alien?.25f:.19f))
         throw std::runtime_error("Vault arm snapped");
     if(bend>2.25f||plantBend>1.49f)throw std::runtime_error("Wrist folded on the climb");
