@@ -46,6 +46,7 @@ struct Instance {
 [[vk::binding(13,0)]] Texture2D<float4> bedColor;
 [[vk::binding(14,0)]] Texture2D<float> bedDepth;
 [[vk::binding(17,0)]] Texture2D<float4> shoreline;
+[[vk::binding(18,0)]] Texture2D<float4> lampData;
 
 // Clamp each reflection inside its own texels so ripples never pull
 // pixels from the other floor, including on odd-size displays.
@@ -133,15 +134,55 @@ float indoor(float3 p) {
     float roof=(1-smoothstep(7,8.5,abs(p.x-.5)))*smoothstep(13.75,17.3,abs(p.z+2));
     return max(inside,roof*(1-smoothstep(4.1,4.7,p.y)));
 }
-float3 lamps(float3 p) {
-    float3 a=abs(p-float3(2.66,2.19,-2));
-    float2 arm=a.xz-float2(7.83,4.18);
-    float sodium=1/(1+dot(arm,arm)*1.3+a.y*a.y*.6);
-    float u=abs(p.x-7.5);
-    float strip=1/(1+.46*u*u+.39*(p.y-2.47)*(p.y-2.47));
-    float under=strip*(1-smoothstep(3.8,6.5,a.z))*(1-smoothstep(2.7,3.1,p.y));
-    float hunt=f.state.x;
-    return sodium*float3(1.14,.59,.20)+under*lerp(float3(.038,.50,.40),float3(.042,.73,.60),hunt);
+// Indexed by LampField on load. Each pair is a world-space centre and
+// influence radius followed by the luminous half extents and material.
+float4 lampEntry(uint index) {
+    return lampData.Load(int3(index&511,index>>9,0));
+}
+float3 lamps(float3 p,float3 n,float3 view,float3 reflectance,float rough) {
+    int3 cell=int3(floor((p+float3(64,4,32))*.5));
+    if(any(cell<0)||any(cell>=int3(48,16,32)))return 0;
+    uint2 run=uint2(lampEntry((cell.y*32+cell.z)*48+cell.x).xy);
+    float3 result=0;
+    [loop]for(uint k=0;k<run.y;k++) {
+        uint at=run.x+2*k;
+        float4 light=lampEntry(at),shape=lampEntry(at+1);
+        float3 delta=light.xyz-p;
+        // A strip illuminates over its length. Round lamps stay soft at
+        // close range and the falloff reaches zero with a flat derivative.
+        float3 edge=delta-clamp(delta,-shape.xyz,shape.xyz)*.65;
+        float d2=dot(edge,edge);
+        if(d2>=light.w*light.w)continue;
+        float reach=saturate(1.-d2/(light.w*light.w));
+        float3 dir=edge*rsqrt(max(.0001,d2));
+        float incidence=saturate(.154+.846*dot(n,dir));
+        float3 halfRay=view+dir;
+        float glint=saturate(dot(n,halfRay)*rsqrt(max(.0001,dot(halfRay,halfRay))));
+        float radiance=reach*reach;
+        float3 tint;
+        if(shape.w==38.) {
+            float size=max(.091,shape.y);
+            float power=clamp(size*3.62,.39,3.08);
+            radiance*=power/(.224+1.39*size*size+d2);
+            tint=float3(1.0,.392,.103);
+        } else if(shape.w==47.) {
+            radiance*=.36/(.192+d2);
+            tint=float3(1.,.583,.221);
+        } else {
+            float length=max(shape.x,shape.z);
+            float hood=1.-smoothstep(-.023,.26,-delta.y);
+            if(shape.w==8.) {
+                radiance*=1.21*hood/(.567+d2);
+                tint=lerp(float3(.077,.581,.53),float3(.089,.839,.746),f.state.x);
+            } else {
+                radiance*=(.104+.349*length)*lerp(1.,hood,smoothstep(.19,.51,length))/(.371+d2);
+                tint=float3(1.,.837,.59);
+            }
+        }
+        float highlight=pow(glint,lerp(123.,17.,rough))*(1.-rough)*.273;
+        result+=tint*radiance*(reflectance*(.081+.919*incidence)+highlight*incidence);
+    }
+    return result;
 }
 float3 sceneTint(float3 col,float2 uv) {
     float2 q=uv-.5;

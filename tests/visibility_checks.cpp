@@ -1,5 +1,6 @@
 #include "visibility.hpp"
 #include "waterline.hpp"
+#include "lamp_field.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -112,7 +113,31 @@ int main() try {
             distance(-32,0,k)!=(k<2?255:0)||distance(192,0,k)!=255||distance(507,0,k)!=255)
             throw std::runtime_error("Unexpected high or low tide contact");
     }
-    std::cout<<"Body visibility, draw order, sun casters and water contacts passed\n";
+    // A split UV seam is one lamp. Separate lamps on either side of
+    // the cell boundary must be visible to both cells, in both directions.
+    Scene dock;
+    for(float offset : {-.35f,.35f}) {
+        for(auto p:{Vec3{0,0,0},Vec3{.1f,0,0},Vec3{0,.4f,0},
+                    Vec3{0,.4f,0},Vec3{.1f,0,0},Vec3{.1f,.4f,0}}) {
+            p.x+=offset;
+            dock.indices.push_back(std::uint32_t(dock.vertices.size()));
+            dock.vertices.push_back({p,{},0xffd991,38});
+        }
+    }
+    dock.draws[Station]={0,12};
+    LampField field(dock);
+    if(field.lamps.size()!=2||field.data.size()%LampField::width)
+        throw std::runtime_error("Lamp mesh split at a UV seam");
+    for(int x : {31,32}) {
+        auto cell=field.data.at(LampField::address(x,2,16));
+        const auto at=std::size_t(cell.x);
+        if(cell.y!=2||field.data.at(at).x*field.data.at(at+2).x>=0||
+           field.data.at(at+1).w!=38||field.data.at(at+3).w!=38)
+            throw std::runtime_error("Light disappeared between grid cells");
+    }
+    if(field.data.at(LampField::address(3,2,16)).y!=0)
+        throw std::runtime_error("Lamp spilled into a distant cell");
+    std::cout<<"Body visibility, draw order, sun casters, water contacts and local lights passed\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<'\n';

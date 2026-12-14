@@ -1,5 +1,6 @@
 #include "device.hpp"
 #include "waterline.hpp"
+#include "lamp_field.hpp"
 #include <algorithm>
 #include <cstring>
 #include <iostream>
@@ -337,6 +338,11 @@ void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,cons
     {
         const Waterline mask(scene);
         shore=texture(std::as_bytes(std::span(mask.pixels)),{Waterline::side,Waterline::side},VK_FORMAT_R8G8B8A8_UNORM);
+    }
+    {
+        const LampField grid(scene);
+        const auto height=static_cast<unsigned>(grid.data.size()/grid.width);
+        lampData=texture(std::as_bytes(std::span(grid.data)),{grid.width,height},VK_FORMAT_R32G32B32A32_SFLOAT);
     }
     atlas=texture(std::as_bytes(std::span(ui.pixels())),{Overlay::side,Overlay::side},VK_FORMAT_R8_UNORM);
     loadSurfaces();

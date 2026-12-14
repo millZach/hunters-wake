@@ -144,7 +144,7 @@ float4 waterPS(Water i):SV_Target {
     float nearQuay=smoothstep(-22,-12,p.x)*(1-smoothstep(21,32,abs(p.z)));
     float3 water=lerp(deep,shallows,saturate(.261*waves.w+nearQuay*.53+.156*crest));
     water*=.635+.51*shade-.27*sheltered;
-    water+=.45*lamps(p);
+    water=toDisplay(toLinear(water)+lamps(p,N,V,float3(.049,.148,.135),.214));
     // Use the *unwarped* water/bed separation for contacts. A screen-space
     // refraction crossing a leg or rail must not create a bright foam patch.
     float unwarpedZ=bedDepth.Load(int3(i.h.xy,0));

@@ -1329,31 +1329,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
             surfaceAO*=footShade(p,f.soles[2],f.footAxis.zw)*footShade(p,f.soles[3],f.footAxis.zw);
     }
     surf*=surfaceAO;
-    float3 lampColor=i.kind==0||i.kind>=47?(.041+c)*(1.18+.57*saturate(N.z*n.z)): .46+c;
-    surf+=lamps(p)*(.18+.26*wet)*lampColor;
-    if(p.x < -32 && i.kind!=38) {
-        float corridor=abs(p.z-6.6);
-        float z=abs(corridor-3.03);
-        float inner=exp(-.35*z*z-.12*abs(p.x+42.7)-.37*abs(p.y-5.24));
-        float side=abs(frac((corridor-6.62)/4.82)-.5)*4.82;
-        float tier=abs(frac((p.y-3.36)*.244)-.5)*4.1;
-        float halo=exp(-.82*side*side-.77*tier*tier-.5*abs(p.x+38.51))*smoothstep(5.,8.,corridor);
-        // Light from the two galleries arrives from the nearest bank of
-        // lanterns. Block it on the far side of a hunter's face or coat.
-        float3 source=float3(-42.7,5.24,p.z<6.6?3.57:9.63);
-        float3 toLight=unitOr(source-p,float3(0,1,0));
-        float incidence=saturate(.11+.89*dot(N,toLight));
-        float facing=pow(saturate(dot(N,unitOr(toLight+view,N))),42.);
-        float3 lamp=float3(1.,.435,.162);
-        if(hunter)
-            surf=toDisplay(toLinear(surf)+lamp*(inner+.78*halo)*incidence*
-                (base*.64+facing*(.14+.42*(1.-rough)))*contact);
-        else {
-            float arch=abs(frac((p.x+40.18)*.371+.5)-.5)*2.69;
-            float scallop=.19+.81*exp(-2.52*arch*arch);
-            float beam=inner*scallop+.67*halo;
-            surf+=float3(.721,.291,.071)*beam*(.22+c)*(.43+.75*incidence);
-        }
+    if(emissive<.1) {
+        float3 glow=lamps(p,N,view,base+.012,rough);
+        surf=toDisplay(toLinear(surf)+glow*mat.occlusion*contact*surfaceAO);
     }
     if(item.animation.y==3) {
         float3 spill=item.animation.w>=1.?float3(.001,.031,.026):float3(.044,.018,.002);
