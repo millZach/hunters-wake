@@ -102,6 +102,7 @@ python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1451 
 .\uw.cmd build --offline
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
 .\uw.cmd gallery front face blink nape front-alien crest gills --width 960 --height 900 --output out/hunters
+.\uw.cmd gallery gate hall gate-sharp hall-sharp --width 1200 --height 800 --output out/portraits
 .\uw.cmd gallery --replay scenarios/first-hunt.jsonl --ticks 35 80 1440 --seat 1 --output out/match
 .\uw.cmd pace --replay scenarios/first-hunt.jsonl --from-tick 1440 --frames 121 --output out/release.png
 .\uw.cmd listen --replay scenarios/first-hunt.jsonl --seat 0 --output out/round.wav
@@ -127,9 +128,11 @@ The game uses GameNetworkingSockets for local transport and Jolt for ray queries
 
 | Kestrel | Mantle |
 | --- | --- |
-| ![Kestrel in the station yard](docs/kestrel.png) | ![Mantle in the station yard](docs/mantle.png) |
+| ![Kestrel at the causeway gate](docs/kestrel.png) | ![Mantle in the shell arcade](docs/mantle.png) |
 
-All screenshots above come from the game. The [Blender sources](content/blender) generate [the level](content/tide-station.glb), [both rigged hunters](content/hunters.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`. For faster character iteration, `./uw.cmd build --offline --hunters` exports only the hunters and saves `out/art/Hunters.blend`. Use `./uw.cmd build --offline --station` to rebuild the island, station, equipment and static contact shadows. That saves the scenery as `out/art/Station.blend`. Inspect it at both tide levels with `./uw.cmd gallery low quay tunnel pier strand stairs bay --output out/shore`.
+All screenshots above come from the game. The two portraits use the posed `gate` and `hall` cameras with shallow focus. Use `gate-sharp` and `hall-sharp` to inspect the same poses with the full scene in focus. Play and recorded matches keep the normal sharp view.
+
+The [Blender sources](content/blender) generate [the level](content/tide-station.glb), [both rigged hunters](content/hunters.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`. For faster character iteration, `./uw.cmd build --offline --hunters` exports the hunters, bakes the fine hair coverage into `content/scans/kestrel.groom` and saves `out/art/Hunters.blend`. Use `./uw.cmd build --offline --station` to rebuild the island, station, equipment and static contact shadows. That saves the scenery as `out/art/Station.blend`. Inspect it at both tide levels with `./uw.cmd gallery low quay tunnel pier strand stairs bay --output out/shore`.
 
 
 Source and license notes cover the [surface maps and sky](content/scans/SOURCES.txt), [character geometry, skin and coast meshes](content/blender/parts/SOURCES.txt) and [field recordings and footsteps](content/audio/CREDITS.txt). Keep the audio credits with distributed builds.

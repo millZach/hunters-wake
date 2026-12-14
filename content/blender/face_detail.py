@@ -130,19 +130,26 @@ def auricle(side, skin, strand):
     # Behind the pinna, with the cable entering the implant under the hair.
     # Body vertices outside the orbital mesh have not been scaled laterally.
     def contact(y,z,lift=.0019):
-        hit=skin.ray_cast((side*.16,y,z),(-side,0,0),.155)[0]
+        # Follow a radial arc at the nape. A purely lateral ray skips
+        # over a narrow neck and leaves square tabs behind the ear.
+        t=min(1.,max(0.,(1.61-y)*28.))
+        t=t*t*(3.-2.*t)
+        a=t*(z+.033)/.044
+        axis=V((side*cos(a),0,sin(a)))
+        origin=V((0,y,z+t*(-.033-z)))
+        hit=skin.ray_cast(origin+axis*.16,-axis,.1598)[0]
         if hit is None:
-            return V((side*.059,y,z))
-        return hit+V((side*lift,0,0))
+            raise ValueError(f"Unseated ceramic insert at {y}, {z}")
+        return hit+axis*lift
     # A ceramic earpiece runs under the ear into the upper neck.
     hook=[contact(y,z,.00126) for y,z in [
         (1.632,-.047),(1.635,-.039),(1.634,-.032),(1.631,-.025),
         (1.627,-.021),(1.619,-.017),(1.609,-.015),(1.602,-.014)]]
     strand((6,'887663'),hook,[.001,.0021,.0025,.0031,.0033,.00367,.0047,.0052],10)
     layers=[(1.622,-.014,.002),(1.614,-.013,.006),(1.604,-.011,.009),
-            (1.594,-.013,.015),(1.586,-.015,.019),(1.577,-.016,.023),
-            (1.566,-.017,.024),(1.557,-.018,.024),(1.542,-.019,.024),
-            (1.527,-.021,.028),(1.513,-.023,.028),(1.498,-.026,.022),
+            (1.594,-.013,.015),(1.586,-.015,.019),(1.577,-.016,.022),
+            (1.566,-.017,.025),(1.557,-.018,.027),(1.542,-.018,.032),
+            (1.527,-.019,.033),(1.513,-.021,.035),(1.498,-.023,.030),
             (1.481,-.026,.016),(1.46,-.027,.011)]
     points=[];faces=[]
     for j,(y,z,w) in enumerate(layers):

@@ -58,11 +58,11 @@ def socket(s):
     up=right.cross(out)*s
     def orbital(a,r,depth):
         x,y=cos(a),sin(a)
-        h=(.0149 if y>0 else .0131)
-        return o+right*(.0276*r*x)+up*(h*r*y*(1-.26*x*x)+.0082*x*r)+out*(depth-.0022*x*x*r*r)
+        h=(.0194 if y>0 else .0164)
+        return o+right*(.0287*r*x)+up*(h*r*y*(1-.164*x*x)+.0069*x*r)+out*(depth-.0022*x*x*r*r)
     def loop(r,depth):
         return [orbital(k*tau/60,r,depth) for k in range(61)]
-    grid(EYE,[loop(.001+.999*u/13,.002+.0099*(1-(u/13)**2)) for u in range(14)])
+    grid(EYE,[loop(.001+.999*u/13,.002+.0116*(1-(u/13)**2)) for u in range(14)])
     rows=[]
     for j in range(21):
         u=j/20;row=[]
@@ -148,6 +148,14 @@ def mandible(s):
 def casque():
     rows=[[surface(i/9,j/46) for j in range(-46,47)] for i in range(100)]
     grid(NACRE,rows)
+    bead((55,'6b6056'),surface(0.,.18),.00236,.0096)
+    drops=Random(17425)
+    for i in range(46):
+        t=drops.uniform(3.4,7.4)
+        s=drops.uniform(-.91,.91)
+        p=surface(t,s)
+        r=.00056+.00186*drops.random()**2.43
+        ellipsoid((55,'968876'),p,(r,r*(1.22-.35*s*s),r),9,6)
     for s in (-1,1):
         border=[r[-1 if s>0 else 0] for r in rows]
         bottom=[]
@@ -172,10 +180,10 @@ def casque():
             strand(RIDGE if j%3 else OLD,path,[.00012+.00069*sin(pi*i/17)**.83 for i in range(18)],4)
         nare=[]
         for i in range(24):
-            u=i/23;p=surface(.785+1.224*u,s*(.324+.169*sin(pi*u*.85)))
+            u=i/23;p=surface(1.06+1.394*u,s*(.335+.148*sin(pi*u*.85)))
             nare.append(p+V((s*.00021,0,-.00132)))
-        strand((29,'6a5341'),nare,[.00044+.0056*sin(k*pi/23)**.73 for k in range(24)],9)
+        strand((29,'6a5341'),nare,[.00044+.00696*sin(k*pi/23)**.73 for k in range(24)],9)
         strand((31,'140e0b'),[p+V((s*.00075,0,-.00231))for p in nare],
-               [.00028+.00418*sin(k*pi/23)**.77 for k in range(24)],8)
+               [.00029+.00564*sin(k*pi/23)**.77 for k in range(24)],8)
         socket(s)
         mandible(s)

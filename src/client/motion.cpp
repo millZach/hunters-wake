@@ -197,9 +197,10 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         spin(pivot(0),{-.08f*low,carry.b*moving,.032f*sway});
     skin[1]=skin[0]*spin(pivot(1),{-.44f*lean,-carry.b*moving+.38f*turn,0});
     skin[2]=skin[1]*spin(pivot(2),{-.56f*lean+.012f*breathe,carry.c*moving+.62f*turn,-.042f*sway-.081f*flinch});
-    skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch,-.54f*turn-.53f*carry.c*moving,0});
+    const float glance=own?0.f:v.glance;
+    skin[3]=skin[2]*spin(pivot(3),{.54f*lean+.31f*p.pitch,-.54f*turn-.53f*carry.c*moving+.37f*glance,0});
     skin[4]=skin[3]*spin(pivot(4),{.43f*lean+.42f*p.pitch+.239f*flinch-(alien?0.f:.069f)*(1.f-aim),
-        -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving,.017f*breathe+.108f*flinch});
+        -.036f*std::sin(.93f*time)-.26f*turn-.29f*carry.c*moving+.63f*glance,.017f*breathe+.108f*flinch-.069f*glance});
     FootPlacement feet[2];
     float hipAdjust=0;
     for(int s=0;s<2;++s) {

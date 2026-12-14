@@ -53,7 +53,7 @@ add_executable(undertow_surfaces src/cook/surfaces.cpp)
 target_include_directories(undertow_surfaces SYSTEM PRIVATE "${STB_INCLUDE_DIR}")
 target_include_directories(undertow_surfaces PRIVATE include)
 target_link_libraries(undertow_surfaces PRIVATE glm::glm undertow_world)
-file(GLOB SCANS CONFIGURE_DEPENDS "content/scans/*.jpg" "content/scans/*.hdr" "content/scans/*.skin")
+file(GLOB SCANS CONFIGURE_DEPENDS "content/scans/*.jpg" "content/scans/*.hdr" "content/scans/*.skin" "content/scans/*.groom")
 add_custom_command(OUTPUT "${MAP_DIR}/station.usf"
   COMMAND undertow_surfaces "${PROJECT_SOURCE_DIR}/content/scans" "${MAP_DIR}/station.usf" "${MAP_DIR}/station.utw"
   DEPENDS undertow_surfaces ${SCANS} "${MAP_DIR}/station.utm" "${MAP_DIR}/station.utw" VERBATIM)
@@ -67,7 +67,8 @@ function(compile_shader source entry profile)
     COMMAND "${DXC}" -spirv -fspv-target-env=vulkan1.3 -fvk-use-dx-layout -T "${profile}_6_0"
             -E "${entry}" -O3 -Ges -WX -Fo "${spv}" "${PROJECT_SOURCE_DIR}/shaders/${source}.hlsl"
     DEPENDS "shaders/${source}.hlsl" shaders/common.hlsli
-            "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/maritime.hlsli>" VERBATIM)
+            "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/maritime.hlsli>"
+            "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/groom.hlsli>" VERBATIM)
   set(COMPILED_SPV ${COMPILED_SPV} "${spv}" PARENT_SCOPE)
 endfunction()
 compile_shader(scene sceneVS vs)

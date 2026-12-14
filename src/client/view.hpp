@@ -28,6 +28,7 @@ struct PoseFrame {
     std::array<glm::vec3,2> handTarget{};
     glm::vec3 contactTarget{};
     float contactReach{},contactSide{1},finishAge{2};
+    float glance{}; // Head turn relative to the shoulders in a posed study.
     bool observer{};
 };
 struct View : PoseFrame {
@@ -43,7 +44,7 @@ struct View : PoseFrame {
     };
     std::array<Recall,2> recall{};
     std::array<std::uint8_t,2> observed{};
-    float focusLight{};
+    float focusLight{},focusDistance{};
     bool contactLatched{};
     bool body{},temporal{true},still{},cameraCut{};
     float volume{.92f}, sensitivity{1.f}, fov{71.f}, hudScale{1.f};

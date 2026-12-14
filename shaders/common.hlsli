@@ -20,6 +20,8 @@ struct Frame {
     float4 beacon; // receiver centre, 0 off, 1 open, 2 Kestrel, 3 Mantle, 4 contested
     float4 echoA,echoB; // recall origin and seconds since departure
     float4 kestrel; // gaze direction in head space, close approach, reaction (+contact, -focus)
+    float4 departure; // Motion and time at the last pose before recall.
+    float4 lens; // Focus and radius (studies only), projected focal length in pixels.
     column_major float4x4 bones[63]; // other, local, last departure
 };
 struct Instance {

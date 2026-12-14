@@ -50,6 +50,14 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     close[1][1]*=-1;close[3][1]*=-1;
     f.closeSun=close*lightView;
     f.eyeTime=vec4(view.eye,view.seconds);
+    if(view.focusDistance>0.f) {
+        // Thin lens. A 24 mm sensor height and f/5.6 aperture give a
+        // blur radius in pixels for unit relative defocus.
+        const float focal=.012f/std::tan(.5f*glm::radians(view.fov));
+        const float radius=wh.height*focal*focal/(.048f*5.6f*(view.focusDistance-focal));
+        f.lens={view.focusDistance,radius,0,0};
+    } else f.lens=vec4(0);
+    f.lens.z=std::abs(proj[1][1])*wh.height*.5f;
     f.screen=vec4(float(wh.width),float(wh.height),m.water,plane);
     f.sun=vec4(light,1.f);
     f.state=vec4(view.hunt,self.role==Role::Alien?1.f:0.f,view.feedback,veiled(other)?1.f:0.f);
@@ -60,6 +68,10 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
                        float(self.escape)/escapeWindow,float(other.escape)/escapeWindow);
     f.echoA=vec4(view.recall[0].origin,view.recall[0].age);
     f.echoB=vec4(view.recall[1].origin,view.recall[1].age);
+    if(const auto& trace=view.recall[1-view.seat].posture) {
+        const auto& v=trace->match.players[1-view.seat].velocity;
+        f.departure=vec4(v.x,v.z,trace->seconds,0);
+    } else f.departure=vec4(0);
     f.contact=vec4(xyz(other.feet),other.active && view.showRemote?1.f:0.f);
     f.coverA=vec4(xyz(self.shelter),self.deployed?1.f:0.f);
     f.coverB=vec4(xyz(other.shelter),other.deployed?1.f:0.f);
@@ -71,6 +83,14 @@ vec4 kestrelExpression(const View& v,const World& world,const FrameData& f) {
     const auto& m=v.match;
     const int i=m.players[0].role==Role::Cyborg?0:1;
     const float aim=i==v.seat?v.localAim:v.remoteAim;
+    if(!v.body&&v.showRemote&&v.glance!=0.f&&i!=v.seat) {
+        const auto& subject=m.players[i];
+        const auto model=glm::rotate(moveTo(xyz(subject.feet)),-subject.yaw,vec3(0,1,0));
+        const auto head=model*f.bones[4];
+        const auto eyes=vec3(head*vec4(0,1.634f,-.146f,1));
+        auto local=glm::transpose(glm::mat3(head))*glm::normalize(v.eye-eyes);
+        return {std::clamp(local.x,-.54f,.54f),std::clamp(local.y,-.18f,.18f),.23f,-.47f};
+    }
     if(!v.body||!v.showRemote)return {0,0,0,-aim};
     const auto& k=m.players[i];
     const auto& a=m.players[1-i];

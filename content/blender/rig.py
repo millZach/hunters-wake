@@ -46,7 +46,10 @@ def weights(tag,p,alien):
     if tag=='head':
         return transition(y,1.546 if alien else 1.526,.038,4,3)
     if tag=='cape':
-        return transition(y,1.507,.186,4,2)
+        # The long anterior rays turn with the face. Those over the
+        # clavicle anchor closer to the torso to avoid folding into the arm.
+        side=max(0.,min(1.,(abs(x)-.106)/.131))
+        return transition(y,1.483+.18*side,.173-.043*side,4,2)
     if tag in ('arm','glove'):
         i=9 if left else 5
         if y>1.34:return transition(y,1.415,.061,i,i+1)

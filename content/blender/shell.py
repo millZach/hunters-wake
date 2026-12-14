@@ -24,31 +24,37 @@ def recess(corners,rand,membrane=False):
     x=rand.uniform(.462,.535);y=rand.uniform(.432,.565)
     width=min(.421,1.08*r/w);height=min(.412,r/h)
     points=list(corners);faces=[]
-    for i in range(16):
-        angle=tau*i/16+pi*1.25
-        p=x+width*cos(angle)*rand.uniform(.9,1.1)
-        q=y+height*sin(angle)*rand.uniform(.92,1.09)
+    count=12
+    for i in range(count):
+        angle=tau*i/count+pi*1.25
+        p=x+width*cos(angle)*rand.uniform(.87,1.13)
+        q=y+height*sin(angle)*rand.uniform(.87,1.13)
         points.append(a.lerp(b,p).lerp(d.lerp(c,p),q))
     for j in range(4):
-        k=j*4
-        ring=[4+(k+i)%16 for i in range(5)]
-        for i in range(4):
-            t=j if i<2 else (j+1)%4
-            faces.append((t,ring[i+1],ring[i]))
-        faces.append((j,(j+1)%4,ring[2]))
+        ring=[4+(j*3+i)%count for i in range(4)]
+        t=(j+1)%4
+        faces.extend(((j,ring[1],ring[0]),(j,t,ring[1]),
+                      (t,ring[2],ring[1]),(t,ring[3],ring[2])))
     geom(RIM if membrane else OLD,points,faces,True)
-    strand(RIM if membrane else EDGE,points[4:]+points[4:5],min(.00076,r*.28),4)
+    # Return a single bevel into each aperture. A full tube repeated
+    # around every pore spent most of its triangles hidden in the plate.
+    ring=points[4:]
+    center=sum(ring,V((0.,0.,0.)))/count
+    inward=(b-a).cross(d-a).normalized()*min(.0013,r*.34)
+    bevel=[v.lerp(center,.186 if membrane else .224)-inward for v in ring]
+    lip=[(i,(i+1)%count,count+(i+1)%count,count+i)for i in range(count)]
+    geom(RIM if membrane else EDGE,ring+bevel,lip,True)
 
 
 def shell_leaf(site,side,seed,large):
     # Grow each shell layer radially. A few eroded cells near the lip open
     # into the dark surface below. Rim the openings with fresh nacre.
-    n,m=(65,20) if large else (37,15)
+    n,m=(79,23) if large else (37,15)
     rand=Random(16337+seed*70+side)
     scars=[]
-    for k in range(15 if large else 4):
+    for k in range(38 if large else 6):
         i=rand.uniform(2,n-2)
-        scars.append((i,rand.uniform(m-4.17,m-1.23),rand.uniform(.45,1.01),rand.uniform(.53,.99)))
+        scars.append((i,rand.uniform(m-5.14,m-1.03),rand.uniform(.38,1.53),rand.uniform(.46,1.85)))
     rows=[];fs=[];rim=[]
     holes=set()
     for j in range(m):
@@ -56,7 +62,7 @@ def shell_leaf(site,side,seed,large):
         for i in range(n):
             v=i/(n-1)*2-1
             wave=cos(12.7*v+.58*sin(12*v)+seed)+.56*sin(29*v-seed*2)+.43*cos(57*v+seed)
-            lip=.053*wave+.013*sin(52*v+seed)+.0083*sin(76*v+2*seed)+rand.uniform(-.008,.008)
+            lip=.061*wave+.018*sin(52*v+seed)+.016*sin(76*v+2*seed)+rand.uniform(-.018,.018)
             stria=.0011*sin(22*u+1.52*sin(11*v)+.6*wave)+.00133*cos(73*v+u+seed)
             p=site(v,u+lip*u**7,stria+.0016*wave*u)
             row.append(p)
@@ -88,7 +94,7 @@ def shell_leaf(site,side,seed,large):
             if i==n or (j<m-1 and sin(i*.33+j+seed)>.52):
                 if i-start>=2:
                     strand(EDGE if j==m-1 else OLD,rows[j][start:i],
-                           .00155 if j==m-1 and large else .00084,5)
+                           .00104 if j==m-1 and large else .00059,5)
                 start=i
     for i,j in sorted(holes):
         p,q,r,t=rows[j-1][i-1],rows[j-1][i],rows[j][i],rows[j][i-1]
@@ -100,23 +106,31 @@ def shell_leaf(site,side,seed,large):
         if len(line)<3:continue
         strand(EDGE if k%2 else OLD,line,[.00013+.00078*sin(pi*x/(len(line)-1))for x in range(len(line))],4)
 
+    if large:
+        for i in range(5,n-4):
+            if (i,m-1) in holes:continue
+            p=rows[-1][i]
+            if p.y<min(rows[-1][i-1].y,rows[-1][i+1].y) and rand.random()<.67:
+                bead((55,'95816c'),p,rand.uniform(.00115,.00264),rand.uniform(.0031,.0074))
+
 
 def shoulder(s,layer,skin):
     """A growing lip over the actual deltoid. The leading edge is inset,
     the free edge stands proud of the next row, even through a reach."""
     def site(v,u,worn):
         a=1.556+v*(1.86+.093*layer)+.103*sin(pi*u)
-        y=1.557-layer*.058-u*(.111+.011*layer-.032*v*v)
-        y+=.021*sin(pi*u)-.031*abs(sin(a-pi*.5))**2+.003*sin(8*v+layer)
+        y=1.526-layer*.066-u*(.082+.003*layer-.016*v*v)
+        y+=.009*sin(pi*u)-.032*abs(sin(a-pi*.5))**2+.004*sin(8*v+layer)
+        y-=.012*sin(a)*(1.+.44*layer)*u**2
         skin_y=min(1.474,y)
         p=skin(a,skin_y)
         # The uppermost crown grows from the clavicle, above the shoulder.
         p.y=y+worn
         d=max(0.,min(1.,(y-1.473)/.072))
         outward=V((s*sin(a),0,-cos(a)))
-        flare=.002+.028*u**1.3+.005*(2-layer)+worn
-        p+=outward*(flare+.023*d)
-        p.x-=s*.036*d
+        flare=.0011+.049*u**1.33+.004*(2-layer)+worn
+        p+=outward*(flare+.017*d)
+        p.x-=s*(.036*d+.031*max(0.,1.-u)**1.76)
         return p
     shell_leaf(site,s,layer,True)
 
@@ -269,42 +283,40 @@ def soles(s):
 def fan(s):
     # Radial cartilage rays carry a thin pleated membrane. Let the trailing
     # edge recede between rays, with scallops and tears interrupting the rim.
-    m,n=37,99
+    m,n=46,141
     rows=[];fs=[];tears=set()
     rand=Random(618130+s)
-    for _ in range(43):
-        i=rand.randrange(2,n-1);j=rand.randrange(m-6,m)
+    for _ in range(105):
+        i=rand.randrange(2,n-1);j=rand.randrange(m-9,m)
         tears.add((i,j))
         if rand.random()>.91:tears.add((i,j-1))
     for j in range(m):
         u=j/(m-1);row=[]
         for i in range(n):
             t=i/(n-1)
-            a=(i%7)/7
-            arch=sin(pi*t)**.81
-            base=sin(pi*t*.95)
-            rootX=.083+.039*base-.052*t*t
-            rootY=1.662+.118*sin(pi*t*1.14)-.008*t
-            rootZ=-.265+.373*t
-            endX=.075+.208*arch+.012*sin(t*8.)+.022*t
-            endY=1.288+.165*arch+.028*t+.012*sin(t*13+.8*s)
-            endZ=-.276+.506*t
-            # The margin is pleated around each rib at intervals that spread
-            # out naturally over the shoulder. Only the frayed ends are ragged.
-            endY+=.031*sin(pi*a)**.79-.010*sin(64*t+s)-.007*cos(107*t)
-            phase=cos(tau*a)
+            a=(i%10)/10
+            arch=sin(pi*t)**.91
+            # Each ray starts on the orbital keel. The outer rays bridge
+            # the shoulder with a single slope, ending in independent tips.
+            start=surface(3.54+7.08*t,.956*s)+V((-.0031*s,-.004,.0018))
+            endX=.088+.267*arch+.016*sin(t*8.)+.016*t
+            endY=1.264+.221*arch+.049*t+.017*sin(t*13+.8*s)
+            endZ=-.331+.597*t+.022*sin(t*9+.51)
+            fraction=sin(pi*a)**.72
+            endY+=.046*fraction-.023*sin(64*t+s)-.011*cos(107*t)
+            endZ+=.029*fraction*cos(pi*t)
+            endX-=.017*fraction
+            phase=cos(tau*a+.12*sin(6*u+14*t))
             billow=sin(pi*u)
-            x=rootX*(1-u)+endX*u+(.027+.0081*phase)*billow
-            x+=.011*cos(t*46+6*u)*u+.0042*sin(t*57+9*u)
-            y=rootY*(1-u)+endY*u+.049*billow+.005*phase*billow
-            z=rootZ*(1-u)+endZ*u+.006*sin(tau*a)*billow+.011*cos(t*pi)*billow
-            # Fan roots fold under the actual crown. Weaken the attachment
-            # over the first third of each ray to preserve the free edge.
-            start=surface(3.57+7.14*t,.948*s)
-            start+=V((-.0021*s,-.0033,.0021))
+            flow=cos(2.1*pi*t+1.2*s)
+            x=abs(start.x)+(endX-abs(start.x))*u
+            x+=(.007+.0063*phase+.012*flow)*billow
+            x+=.0037*sin(46*t+u*9)*u
+            y=start.y*(1-u)+endY*u+.0083*phase*billow
+            y+=.009*sin(5*u+4*t)*billow
+            z=start.z*(1-u)+endZ*u+.0056*sin(tau*a)*billow
+            z+=(-.017*cos(t*pi)+.0065*flow)*billow
             p=V((s*x,y,z))
-            f=min(1.,u/.306)
-            p=start.lerp(p,f*f*(3.-2.*f))
             row.append(p)
             if i and j and (i,j) not in tears:
                 k=(j-1)*n+i
@@ -319,29 +331,39 @@ def fan(s):
         for l in poly.loop_indices:
             k=ob.data.loops[l].vertex_index
             uv.data[l].uv=(.04+.94*(k%n)/(n-1),1.-(k//n)/(m-1))
-    for i in range(0,n,7):
+    for i in range(0,n,10):
         path=[row[i]+V((s*.00138,0,0)) for row in rows]
-        r=.0037 if i in (0,98) else rand.uniform(.0018,.00336)
+        r=.00214 if i in (0,140) else rand.uniform(.0012,.00263)
         strand((30,'78634f') if i%3 else (30,'402a24'),path,
-               [.00044+r*(1.-j/(m-1))**1.21*min(1.,j/7) for j in range(m)],6)
+               [.00026+r*(1.-j/(m-1))**1.21*min(1.,j/7) for j in range(m)],6)
         for k in (1,3):
             if i+k>=n:break
             line=[row[i+k]for row in rows[3:-3]]
-            strand((30,'3e4b40'),line,.0007,4)
+            strand((30,'3e4b40'),line,.00045,4)
+        if i+10<n:
+            # Branching fine vessels follow the folds through the gilded
+            # edge. They are part of the same moving membrane.
+            for j in range(13,m-6,4):
+                span=rand.randrange(3,9)
+                b=min(m-j-1,span)
+                track=[rows[j+q][i+min(9,int(q*1.18))]+V((s*.00021,0,0)) for q in range(b+1)]
+                strand((30,'94664e'),track,[.00036-.00031*q/b for q in range(b+1)],3)
         tip=path[-1]+(path[-1]-path[-2]).normalized()*rand.uniform(.008,.027)
         strand((30,'784429'),path[-8:]+[tip],[.001,.0017,.0019,.0021,.0021,.0021,.002,.0018,.00027],6)
+        if rand.random()<.74:
+            bead((56,'84412a'),tip,rand.uniform(.00125,.00246),rand.uniform(.004,.0094))
     for i in range(n-1):
         if (i+1,m-1) not in tears:
-            strand((30,'95573c'),[rows[-1][i],rows[-1][i+1]],.00146,5)
+            strand((30,'95573c'),[rows[-1][i],rows[-1][i+1]],.00081,5)
     # Close the gap between the casque and the front of the gill slit.
     keys=[(.086,1.624,-.257),(.112,1.618,-.23),(.118,1.563,-.205),
           (.104,1.502,-.173),(.103,1.427,-.216),(.084,1.328,-.251)]
     root=[]
-    for k in range(6,37):
-        p=V(path_sample(keys,(k-6)*5/30));p.x*=s
+    for k in range(8,m):
+        p=V(path_sample(keys,(k-8)*5/(m-9)));p.x*=s
         root.append([p.lerp(rows[k][0],u/7) for u in range(8)])
     for k in (1,3,6):
-        strand((31,'55382f'),[r[k] for r in root],[.0001+.00236*sin(j*pi/30)for j in range(31)],6)
+        strand((31,'55382f'),[r[k] for r in root],[.0001+.00236*sin(j*pi/(len(root)-1))for j in range(len(root))],6)
     grid((31,'422821'),root)
 
 

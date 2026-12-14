@@ -175,6 +175,22 @@ def cable(mat, a, b, sag, radius=.022, count=10):
         last=p
 
 
+def bead(mat, point, radius, length=None):
+    """A rain bead hanging from an edge, with its narrow end attached."""
+    p=V(point)
+    h=length if length is not None else 2.45*radius
+    vs=[];fs=[]
+    for j,(height,width) in enumerate(((.096,.024),(.01,.27),(-.29,.67),
+                                      (-.57,1.),(-.81,.86),(-.964,.42),(-1.,.019))):
+        for i in range(8):
+            a=tau*i/8
+            vs.append(p+V((radius*width*cos(a),h*height,radius*width*sin(a))))
+            if j:
+                k=8*(j-1)+i;next_k=8*(j-1)+(i+1)%8
+                fs.append((k,next_k,next_k+8,k+8))
+    geom(mat,vs,fs,True)
+
+
 def ellipsoid(mat, pos, scale, sides=12, rings=8, noise=0.0, smooth=True, tilt=0.0):
     pts=[]
     for j in range(1,rings):

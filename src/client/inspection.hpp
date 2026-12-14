@@ -22,6 +22,7 @@ struct Options {
 class Inspection {
     const Options& opt;
     const World& world;
+    const std::array<BindPose,2> rigs;
     std::vector<View> timeline;
 public:
     Inspection(const Options&,const World&,const std::array<BindPose,2>&,View&);

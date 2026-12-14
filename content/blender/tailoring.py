@@ -174,6 +174,12 @@ def collar():
         mark(WORN,[r[i]for r in outer],.00237)
     for path in (outer[29],outer[31]):
         mark(BIND,path,.00136,(0,.0017,0))
+    wet=Random(2743)
+    for i in range(44):
+        a=wet.uniform(.018,.984)
+        p=site(a,1.)
+        r=.00052+.0013*wet.random()**2
+        ellipsoid((55,'7d4936'),p,(r,r*.88,r),8,5)
     for k in (2,29,79,n-3):
         path=[outer[j][k]for j in range(31)]
         mark(BIND,path,.00117,(0,0,-.00143))

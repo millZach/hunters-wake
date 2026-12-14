@@ -132,7 +132,7 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
 }
 
 namespace {
-View stationStudy(const World& w,std::wstring_view name) {
+View stationStudy(const World& w,std::wstring_view name,const std::array<BindPose,2>& rigs) {
     View v{};v.match=newMatch(w);v.connected=true;v.showRemote=false;v.seconds=7.125f;
     auto& m=v.match;
     m.phase=Phase::Prepare;m.remaining=prepTicks;
@@ -173,6 +173,30 @@ View stationStudy(const World& w,std::wstring_view name) {
         v.eye={-2.91f,1.602f,v.seat?8.273f:8.63f};v.yaw=0.f;v.pitch=-.056f;
         if(name==L"pack") {v.eye.z=7.10f;v.yaw=3.14159265f;v.pitch=-.36f;}
         if(name==L"claws") {v.eye={-3.14f,.65f,8.72f};v.pitch=-.34f;}
+    } else if(name==L"gate" || name==L"hall" || name==L"gate-sharp" || name==L"hall-sharp") {
+        // Two portraits on the actual causeway. Only these study poses
+        // change the direction of the head independently of the body.
+        const bool alien=name.starts_with(L"hall");
+        v.seat=alien?0:1;
+        v.showRemote=true;
+        auto& subject=m.players[1-v.seat];
+        subject.feet=alien?Vec3{-45.40f,4.468f,6.25f}:Vec3{-32.97f,3.16f,8.71f};
+        // Scenic masonry beyond the duel floor has no gameplay colliders.
+        // Place the toes at the authored plinth height in local rig space.
+        auto& stance=v.gait[1-v.seat];
+        stance.ready=true;
+        for(int foot=0;foot<2;++foot)
+            stance.feet[foot].sole={rigs[alien?1:0][foot?20:16].x,0,alien?-.098f:-.052f};
+        const float azimuth=alien?3.461593f:.438f;
+        const float c=std::cos(azimuth),s=std::sin(azimuth);
+        subject.yaw=azimuth+(alien?.328f:3.519f);
+        subject.pitch=alien?-.114f:-.236f;
+        v.glance=alien?-.791f:1.208f;
+        const auto offset=alien?glm::vec3(1.531f,1.649f,-.075f):glm::vec3(1.316f,1.478f,.141f);
+        v.eye=xyz(subject.feet)+glm::vec3(c*offset.x-s*offset.z,offset.y,s*offset.x+c*offset.z);
+        v.fov=alien?27.83f:16.31f;
+        v.yaw=azimuth-1.57079633f;v.pitch=alien?-.074f:.077f;
+        if(!name.ends_with(L"-sharp"))v.focusDistance=alien?1.35f:1.21f;
     } else if(name==L"sensor" || name==L"sensor-front" || name==L"sensor-left") {
         v.seat=1;v.showRemote=true;
         auto& subject=m.players[0];subject.feet={-4.64f,0,8.38f};
@@ -374,11 +398,11 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
 } // namespace
 
 Inspection::Inspection(const Options& options,const World& w,const std::array<BindPose,2>& rigs,View& view)
-    :opt(options),world(w) {
+    :opt(options),world(w),rigs(rigs) {
     if(!opt.replay.empty()) {
         timeline=replayViews(world,opt,rigs);
         view=timeline.front();
-    } else if(!opt.shot.empty())view=stationStudy(world,opt.shot);
+    } else if(!opt.shot.empty())view=stationStudy(world,opt.shot,rigs);
     view.hud=opt.hud;view.debug=opt.stats;
 }
 void Inspection::begin(View& view,int frame) const {
@@ -391,7 +415,7 @@ void Inspection::prepare(View& view,int frame,fs::path& screenshot) const {
     if(!opt.gallery.empty()){
         const auto& study=opt.studies[frame/4];
         if(frame%4==0) {
-            view=opt.ticks.empty()?stationStudy(world,study):timeline[frame/4];
+            view=opt.ticks.empty()?stationStudy(world,study,rigs):timeline[frame/4];
             view.hud=opt.hud;view.debug=opt.stats;
         }
         if(frame%4==3)screenshot=opt.gallery/(study+L".png");

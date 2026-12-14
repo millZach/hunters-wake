@@ -7,13 +7,15 @@
 float4 resolveVS(uint id:SV_VertexID):SV_Position {
     return float4(float2((id<<1)&2,id&2)*2-1,0,1);
 }
-float3 sampleColor(float2 uv) {
+float3 displayCurve(float3 light) {
     // Linear-light floating point until the SDR display transform. Preserve
     // contrast below middle grey and roll bright lamps into the shoulder.
-    float3 light=stableColor.SampleLevel(clampSampler,uv,0).rgb;
     float peak=max(.001,max(light.r,max(light.g,light.b)));
     float mapped=peak<.51?peak:.51+.49*(1.-exp(-2.04*(peak-.51)));
     return toDisplay(light*(mapped/peak));
+}
+float3 sampleColor(float2 uv) {
+    return displayCurve(stableColor.SampleLevel(clampSampler,uv,0).rgb);
 }
 float luma(float3 c) {return dot(c,float3(.249,.666,.085));}
 float depthAt(float2 uv) {
@@ -21,13 +23,43 @@ float depthAt(float2 uv) {
     float d=sceneDepth.SampleLevel(pointSampler,uv,0);
     return .045/(1.-d*(1.-.045/392.));
 }
+// Surface diffusion in metres, on human skin only. Longer paths in the
+// red channel soften the shadow side of a cheek. Preserve the unfiltered
+// wet highlights and reject taps on lashes, eyes, hair or opaque cloth.
+float3 skinScatter(float4 source,float2 uv,float z) {
+    float radius=.0027*f.lens.z/z;
+    if(radius<.51)return source.rgb;
+    radius=min(radius,18.);
+    float3 sum=source.rgb;
+    float3 weight=1.;
+    float2 sampleDir=float2(.651,.759);
+    [unroll]for(int j=0;j<12;++j) {
+        float r=(j+.73)/12.;
+        float2 q=uv+sampleDir*(radius*r)/f.screen.xy;
+        float4 p=sceneColor.SampleLevel(clampSampler,q,0);
+        float localDepth=depthAt(q);
+        float skin=saturate(2.*(p.a-1.36));
+        skin*=1.-smoothstep(.0028,.0094,abs(z-localDepth));
+        float3 w=skin*exp(-float3(2.52,6.1,11.9)*r*r);
+        float3 clipped=min(p.rgb,source.rgb*2.7+.026);
+        sum+=clipped*w;
+        weight+=w;
+        sampleDir=mul(float2x2(-.7373689,-.6754903,.6754903,-.7373689),sampleDir);
+    }
+    float3 diffuse=sum/weight;
+    float preserve=smoothstep(.063,.21,luma(source.rgb-diffuse));
+    float mix=smoothstep(.51,2.74,radius)*(1.-preserve);
+    return lerp(source.rgb,diffuse,float3(.61,.46,.34)*mix);
+}
 // Retain linear depth beside HDR colour to reject newly exposed surfaces.
 // Static inspection frames sample exactly four positions with no reprojection.
 float4 temporalPS(float4 pos:SV_Position):SV_Target {
     float2 pixel=1./f.screen.xy;
     float2 uv=pos.xy*pixel;
     float d=sceneDepth.Load(int3(pos.xy,0));
-    float4 current=float4(sceneColor.Load(int3(pos.xy,0)).rgb,.045/(1.-d*(1.-.045/392.)));
+    float4 raw=sceneColor.Load(int3(pos.xy,0));
+    float4 current=float4(raw.rgb,.045/(1.-d*(1.-.045/392.)));
+    [branch]if(raw.a>1.72)current.rgb=skinScatter(raw,uv,current.a);
     float weight=f.temporal.x;
     if(weight<=0.)return current;
     if(f.temporal.y>.5) {
@@ -94,12 +126,41 @@ float3 shine(float2 uv) {
     float3 c=stableColor.SampleLevel(clampSampler,uv,0).rgb;
     return min(1.5,c)*smoothstep(.57,1.15,max(c.r,max(c.b,c.g)));
 }
+// Portrait studies only. Use the same completed HDR scene and depth as
+// gameplay. Reject taps across the subject boundary so a nearby cheek
+// cannot darken the distant sky or pull a bright lantern over the face.
+float3 focusColor(float2 uv,float2 pixel,float z,out float sharpness) {
+    float radius=min(f.screen.y*.028,abs(1.-f.lens.x/z)*f.lens.y);
+    sharpness=1.-smoothstep(.56,2.74,radius);
+    float3 center=sampleColor(uv);
+    if(radius<.56)return center;
+    float4 result=float4(stableColor.SampleLevel(clampSampler,uv,0).rgb,1.);
+    // Rotate the aperture per pixel to keep discrete taps from imprinting
+    // a fixed pattern on bright signs and lamps. Stable for a static camera.
+    float phase=6.283185*grain4(floor(uv*f.screen.xy)).r;
+    float2 d=float2(cos(phase),sin(phase));
+    [loop]for(int tap=0;tap<64;tap++) {
+        float2 offset=d*sqrt((tap+.5)/64.)*radius;
+        float4 p=stableColor.SampleLevel(clampSampler,uv+pixel*offset,0);
+        float border=min(z,p.a);
+        float limit=.066+.047*border;
+        // Once behind the subject, integrate the whole distant background.
+        float valid=max(1.-smoothstep(limit,2.*limit,abs(p.a-z)),
+                        smoothstep(f.lens.x+.17,f.lens.x+.46,border));
+        result+=float4(p.rgb,1.)*valid;
+        d=mul(float2x2(-.7373689,-.6754903,.6754903,-.7373689),d);
+    }
+    return lerp(displayCurve(result.rgb/result.a),center,sharpness);
+}
 float4 resolvePS(float4 pos:SV_Position):SV_Target {
     float2 pixel=1./f.screen.xy;
     float2 uv=pixel*pos.xy;
     float z=depthAt(uv);
-    float3 c=f.temporal.z>.5?sampleColor(uv):smoothEdge(uv,pixel);
-    c*=contactShade(uv,pixel,z);
+    float sharpness=1.;
+    float3 c;
+    [branch]if(f.lens.x>0.)c=focusColor(uv,pixel,z,sharpness);
+    else c=f.temporal.z>.5?sampleColor(uv):smoothEdge(uv,pixel);
+    c*=lerp(1.,contactShade(uv,pixel,z),sharpness);
     float2 s=pixel*clamp(f.screen.y/540,.8,3.4);
     float3 glow=0;
     [unroll]for(int n=0;n<12;n++){
@@ -107,7 +168,7 @@ float4 resolvePS(float4 pos:SV_Position):SV_Target {
         float2 offset=float2(sin(a),cos(a))*(1.+n*.82)*s;
         glow+=shine(uv+offset)*(1.-.058*n);
     }
-    c+=glow*.038*(1.-saturate(c));
+    c+=glow*.038*sharpness*(1.-saturate(c));
     c=lerp(luma(c).xxx,c,.94);
     c+=.015*(grain4(pos.xy).g-.5);
     return float4(saturate(c),1.);

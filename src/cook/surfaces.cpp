@@ -47,6 +47,9 @@ int main(int argc,char** argv) try {
         const std::string id=names[i];
         if(id=="kestrel") {
             auto tile=bytes(root/"kestrel.skin");
+            auto roots=bytes(root/"kestrel.groom");
+            if(roots.size()!=4+2*side*side || std::memcmp(roots.data(),"UWG1",4)!=0)
+                throw std::runtime_error("Invalid Kestrel hair coverage");
             if(tile.size()!=4+3*side*side || std::memcmp(tile.data(),"UWS1",4)!=0)
                 throw std::runtime_error("Invalid Kestrel face tile");
             auto sample=[&](int x,int y) {
@@ -61,7 +64,9 @@ int main(int argc,char** argv) try {
                 std::copy_n(tile.data()+4+3*p,3,color.data()+j);color[j+3]=255;
                 surface[j]=slope(sample(x-1,y)-sample(x+1,y));
                 surface[j+1]=slope(sample(x,y+1)-sample(x,y-1));
-                surface[j+2]=117;surface[j+3]=0;
+                // Skin roughness is analytic. Use the other two channels for
+                // filtered left and right scalp fibres in rest coordinates.
+                surface[j+2]=roots[4+p*2];surface[j+3]=roots[5+p*2];
             }
             continue;
         }

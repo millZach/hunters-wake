@@ -91,7 +91,7 @@ int run(const Options& opt) {
             "  --practice (default) [--record match.jsonl] | --join [--port N] [--impaired]\n"
             "  --view low|high|quay|pier|strand|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay|beacon|guide|guide-alien\n"
             "         temple|nape|crest|gills|profile|profile-alien|back|back-alien|sensor|sensor-front|sensor-left\n"
-            "         front|front-alien|jacket|face|blink|boots|chest-alien|stride-alien\n"
+            "         front|front-alien|jacket|face|blink|boots|chest-alien|stride-alien|gate|gate-sharp|hall|hall-sharp\n"
             "  --role kestrel|mantle --difficulty relaxed|standard|veteran --seed N  Practice settings\n"
             "  --gallery folder --view A --view B  Batch live Vulkan views in one session\n"
             "  --replay input.jsonl [--seat 0|1]  Show the last tick from either seat\n"

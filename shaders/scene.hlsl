@@ -31,6 +31,24 @@ void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights) {
     n=mul((float3x3)blend,n);
 }
 void bend(inout float3 p,InVertex v) {
+    if((v.kind==30 || v.kind==56) && v.p.y>1.19 && item.animation.y==2) {
+        // Soft cartilage at the free edge, rigid where it meets the skull.
+        // Pressure follows actual world motion. Apply to both the membrane
+        // and its drops, including in reflections and both shadow views.
+        bool echo=item.animation.z>1.5;
+        float2 velocity=echo?f.departure.xy:(item.animation.z<0?f.localFlow.xy:f.flow.xy);
+        float2 opposite=-velocity/max(1.,length(velocity));
+        float stream=smoothstep(0.,7.2,length(velocity));
+        float spread=smoothstep(.127,.323,abs(v.p.x));
+        float w=max(.85*spread,1.-smoothstep(1.305,1.656,v.p.y))*smoothstep(1.19,1.268,v.p.y);
+        float falloff=w*w;
+        float phase=(echo?f.departure.z:f.eyeTime.w)*2.014+3.25*v.p.z+1.72*abs(v.p.x);
+        float ripple=sin(phase*2.7+v.p.z*9.54+v.p.y*4.62);
+        float3 motion=mul(float3(opposite.x,0,opposite.y),(float3x3)item.model);
+        float wave=.0078*sin(phase)+.0031*ripple+.0106*stream;
+        p+=falloff*(motion*.032*stream+float3(sign(v.p.x)*wave,.62*wave+.013*stream,.0031*ripple));
+        return;
+    }
     if(v.kind==44 || v.kind==45) {
         float gust=sin(f.eyeTime.w*1.97+p.x*.52+.29*p.z)+.47*sin(3.7*f.eyeTime.w+p.z*2.6);
         p.xz+=float2(.015,-.011)*gust*sqrt(saturate(v.uv.y));
@@ -157,6 +175,7 @@ float4 frond(float2 uv,uint kind) {
     return leaf;
 }
 void shadowPS(ShadowVertex i) {
+    if(i.kind==55||i.kind==56)discard;
     if(i.kind==32)needles(i.uv);
     if(i.kind==44||i.kind==45)frond(i.uv,i.kind);
 }
@@ -203,6 +222,7 @@ void projectedLayer(float2 t,float2 dx,float2 dy,float3 px,float3 py,float layer
     bump+=amount*(T*(2.*micro.x-1.)+B*(2.*micro.y-1.));
 }
 #include "maritime.hlsli"
+#include "groom.hlsli"
 
 Finish scanned(Surface i,float3 n,float wetness,float depth) {
     uint k=i.kind;
@@ -363,6 +383,21 @@ float3 illuminate(Surface i, bool mirror) {
     }
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
+    if(i.kind==55||i.kind==56) {
+        if(item.animation.z>1.5)discard;
+        // Wet edge beads have a convex sky reflection above a refracted
+        // image of the darker surface. Fresnel brightens their silhouette.
+        float facing=saturate(dot(n,view));
+        float3 ray=reflect(-view,n);
+        float3 sky=radiance(ray);
+        float3 glint=lerp(float3(.048,.067,.081),sky,smoothstep(-.108,.37,ray.y));
+        float3 transmitted=toLinear(i.color)*(.24+.31*saturate(n.y));
+        float caustic=pow(saturate(dot(n,normalize(view-float3(.13,.85,.07)))),36.);
+        float sparkle=pow(saturate(dot(ray,normalize(float3(.14,.89,.38)))),22.);
+        float3 bead=lerp(transmitted,glint,.062+.89*pow(1.-facing,4.));
+        bead+=float3(.82,.897,.94)*(.55*caustic+1.34*sparkle);
+        return fogAt(p,toDisplay(bead),depth);
+    }
     float up=saturate(n.y);
     float2 plane=abs(n.y)>.66?i.rest.xz:float2(abs(n.x)>.68?i.rest.z:i.rest.x,i.rest.y);
     if(item.animation.y==1||item.animation.y==2)
@@ -521,7 +556,7 @@ float3 illuminate(Surface i, bool mirror) {
         c*=1.-.87*pit;
         float stripe=0;
         if(q.y>1.53 && abs(q.x)<.131 && q.z<.119) {
-            float width=.004+.017*smoothstep(1.637,1.766,q.y);
+            float width=.003+.0114*smoothstep(1.637,1.766,q.y);
             float offset=.0026*sin(24.*q.z)+.0041*(stain-.5)+.0013*(pits.b-.5);
             float mid=abs(q.x+offset);
             stripe=(1.-smoothstep(width*.65,width*1.11,mid))*smoothstep(1.625,1.677,q.y);
@@ -602,12 +637,12 @@ float3 illuminate(Surface i, bool mirror) {
             float2 st=float2((i.uv.x-.04)*14./.94,i.uv.y);
             float4 veil=grain4(st*float2(11.,60.)+fine.rg*.2);
             float4 mottled=grain4(st*float2(29.,87.));
-            float thin=smoothstep(.672,1.02,st.y+.113*veil.g+.049*sin(st.x*5.2));
+            float thin=smoothstep(.691,1.02,st.y+.115*veil.g+.071*sin(st.x*5.2));
             float edgeColor=smoothstep(.864,1.012,st.y+.047*veil.y+.017*flake.r);
             float vein=abs(frac(st.x+.056*veil.x+.014*mottled.z)-.5);
             float glow=smoothstep(.385,.49,vein);
             float pepper=smoothstep(.58,.79,mottled.w)*smoothstep(.37,.77,veil.g);
-            float3 ink=lerp(float3(.108,.164,.174),float3(.171,.308,.302),veil.y);
+            float3 ink=lerp(float3(.069,.134,.153),float3(.156,.354,.361),veil.y);
             c=lerp(ink,float3(.469,.237,.148),thin*.8);
             c=lerp(c,float3(.64,.282,.173),edgeColor*.87);
             c+=float3(.237,.15,.083)*(glow+.33*pepper+.36*thin*veil.r);
@@ -616,9 +651,14 @@ float3 illuminate(Surface i, bool mirror) {
             float cell=1.-smoothstep(.007,.081,abs(.51-.62*mottled.z-.38*veil.x));
             c+=float3(.176,.122,.086)*streak*glow+.173*fleck*thin;
             c*=1.-.36*cell*thin;
-            mat.normal=normalize(n+.16*(mottled.rgb-.5)+.216*(veil.gbr-.5));
-            mat.occlusion=lerp(.74,.98,thin);
-            rough=.18+.26*veil.x;
+            float2 tissue=float2(st.x*19.8+sin(st.y*59.)*.31,st.y*24.);
+            float4 filament=grain4(tissue+.46*veil.zw);
+            float lacing=1.-smoothstep(.025,.063,abs(.53-dot(filament.rg,float2(.718,.282))));
+            c*=1.-(.18+.13*thin)*lacing;
+            c+=float3(.088,.119,.127)*pow(.23+.77*filament.x,5.)*(1.-thin);
+            mat.normal=normalize(n+.113*(mottled.rgb-.5)+.139*(veil.gbr-.5)+.087*(filament.bgr-.5));
+            mat.occlusion=lerp(.68,.94,thin);
+            rough=.132+.173*veil.x;
         }
     } else if(i.kind==24) {
         float lowerNeck=(1.-smoothstep(1.542,1.576,i.rest.y))*smoothstep(-.122,-.089,i.rest.z);
@@ -630,11 +670,11 @@ float3 illuminate(Surface i, bool mirror) {
         float cheek=smoothstep(.025,.064,abs(i.rest.x))*(1.-smoothstep(.025,.055,abs(i.rest.y-1.616)));
         float seam=exp(-pow((i.rest.y-1.5694+.0011*cos(153.*i.rest.x))*643.,2));
         float bow=smoothstep(1.568,1.577,i.rest.y);
-        c=lerp(c,float3(.432,.20,.159),lips*.424);
-        c*=1.-lips*(.082*bow+.413*seam);
-        float2 alar=float2(abs(i.rest.x)-.0108,i.rest.y-1.5915);
-        float nostril=1.-smoothstep(.28,1.04,length(alar/float2(.0055,.00295)));
-        c*=1.-.68*nostril*(1.-smoothstep(-.166,-.152,i.rest.z));
+        c=lerp(c,float3(.449,.193,.184),lips*.519);
+        c*=1.-lips*(.134*bow+.476*seam);
+        float2 alar=float2(abs(i.rest.x)-.0091,i.rest.y-1.5938);
+        float nostril=1.-smoothstep(.28,1.04,length(alar/float2(.00526,.00338)));
+        c*=1.-.747*nostril*(1.-smoothstep(-.157,-.145,i.rest.z));
         float3 uv=i.rest*float3(1350.,1460.,1330.);
         float4 pore=grainAt(uv);
         c*=.87+.132*pore.g+.131*grainAt(uv*.19).x;
@@ -667,7 +707,7 @@ float3 illuminate(Surface i, bool mirror) {
         float lidArea=exp(-pow(eyeDelta.x*58.,2.)-pow((i.rest.y-1.633)*112.,2.));
         float corner=exp(-pow((abs(i.rest.x)-.0172)*223.,2.)-pow((i.rest.y-1.632)*266.,2.));
         c=lerp(c,float3(.50,.287,.215),.143*lidArea);
-        c*=1.-.046*lidArea-.107*corner;
+        c*=1.-.021*lidArea-.107*corner;
         // Thin areas over bone reflect more of the cool sky. The mouth,
         // cheeks and nasal wings retain a warmer diffuse response.
         float heat=saturate(.41*cheekBone+.62*lips+.29*exp(-dot(alar,alar)*5900.));
@@ -683,15 +723,17 @@ float3 illuminate(Surface i, bool mirror) {
         float margin=1.63257+.00156*span+.00037*sign(i.rest.x)*span;
         float upper=margin+.00531*vault+.00036*sin(span*6.283185);
         float lower=margin-.00417*vault-.00026*sin(span*6.283185);
-        float topLine=exp(-pow((i.rest.y-upper)*824.,2.));
+        float topLine=exp(-pow((i.rest.y-upper)*746.,2.));
         float under=exp(-pow((i.rest.y-lower)*1084.,2.));
         float crease=exp(-pow((i.rest.y-upper-.00319*vault)*506.,2.));
         float surround=vault*(1.-smoothstep(-.125,-.117,i.rest.z));
-        c*=1.-surround*(.368*topLine+.18*crease+.098*under);
-        rough=lerp(rough,.243,surround*.78*under);
+        c*=1.-surround*(.54*topLine+.297*crease+.212*under);
+        float shelf=exp(-pow((i.rest.y-lower+.00089)*1064.,2.));
+        c*=1.+.142*shelf*surround;
+        rough=lerp(rough,.192,surround*(.58*shelf+.34*under));
         float brow=(1.-smoothstep(.004,.008,abs(abs(i.rest.x)-.035)-.017))*
             exp(-pow((i.rest.y-browY)/(.00334-.00136*bx),2.))*(1.-smoothstep(-.12,-.09,i.rest.z));
-        c*=1.-.395*brow;
+        c*=1.-.294*brow;
         float nasalShadow=exp(-pow((abs(i.rest.x)-.008)*105.,2.)-pow((i.rest.y-1.589)*314.,2.));
         float bridge=exp(-pow((abs(i.rest.x)-.015)*159.,2.)-pow((i.rest.y-1.596)*172.,2.));
         c*=1.-.272*nasalShadow+.094*bridge;
@@ -704,16 +746,6 @@ float3 illuminate(Surface i, bool mirror) {
             c*=.76+.41*fiber;
             mat.normal=normalize(n+(fine.gbr-.5)*.091);
             mat.occlusion=.81;
-            if(i.uv.x>.04) {
-                float2 root=float2(atan2(i.rest.x,-i.rest.z-.046)*95.,i.rest.y*1350.);
-                float4 stubble=grain4(root);
-                float fade=smoothstep(.026,.82,i.uv.x+stubble.z*.29-.181-.21*i.uv.y);
-                float3 scalp=float3(.421,.268,.186)*(.86+.28*stubble.x);
-                float3 strand=float3(.106,.072,.062)*(.42+.63*stubble.w);
-                c=lerp(scalp,strand,fade);
-                rough=.54+.19*stubble.y;
-                mat.normal=normalize(n+.137*(stubble.rgb-.5)*fade);
-            }
         }
         // One wet surface spans the eye. Move the iris behind the clear
         // cornea without moving a bead or a glint up through the eyelid.
@@ -731,7 +763,7 @@ float3 illuminate(Surface i, bool mirror) {
             float spokes=grain4(float2(phi*19.,radius*673.)).r;
             float3 iris=lerp(float3(.20,.116,.068),float3(.493,.273,.132),.44*spokes+.56*fibers);
             iris*=1.-.554*smoothstep(.0046,.00585,radius);
-            iris=lerp(float3(.038,.024,.021),iris,smoothstep(.00257-edge,.00275+edge,radius));
+            iris=lerp(float3(.037,.027,.025),iris,smoothstep(.00291-edge,.00314+edge,radius));
             float tissue=smoothstep(.00567-edge,.00591+edge,radius);
             float pink=smoothstep(.0061,.0134,abs(q.x));
             c=lerp(iris,lerp(float3(.746,.687,.619),float3(.481,.312,.253),pink),tissue);
@@ -966,12 +998,20 @@ float3 illuminate(Surface i, bool mirror) {
     if(item.animation.y==1||item.animation.y==2) {
         // Broad, overcast backlight along wet silhouettes. Softer on fabric
         // than polished nacre. Use the environment in every camera.
-        float reflectance=i.kind==29?.42:i.kind==31||i.kind==30?.294:i.kind==24?.14:.124;
+        float reflectance=i.kind==29?.251:i.kind==31||i.kind==30?.184:i.kind==24?.083:.113;
         float skyExposure=pow(saturate(dot(N,normalize(float3(.79,.48,-.32)))),3.);
         linearLight+=reflectance*float3(.66,.77,.88)*(.32*skyExposure+.64*fr)*occluded;
         if(i.kind==41)linearLight+=base*float3(.127,.129,.13)*occluded;
-        if(i.kind==29)linearLight+=base*(.041+.162*up)*occluded;
-        if(i.kind==30&&i.uv.x>.024)linearLight+=base*float3(.55,.37,.24)*pow(i.uv.y,3.)*occluded;
+        if(i.kind==29)linearLight+=base*(.021+.091*up)*occluded;
+        if(i.kind==30&&i.uv.x>.024) {
+            float translucent=smoothstep(.52,1.,i.uv.y);
+            float thin=pow(i.uv.y,5.);
+            float through=saturate(.54-.46*N.y);
+            float directional=.37+.63*pow(1.-nv,2.);
+            linearLight+=base*float3(.59,.34,.24)*thin*occluded;
+            linearLight+=float3(.164,.061,.017)*translucent*directional*through*occluded;
+            linearLight+=float3(.022,.063,.073)*(1.-thin)*directional*saturate(.38+.52*R.y);
+        }
         float3 skylight=normalize(float3(.65,.70,.40));
         float keyLight=saturate(dot(N,skylight));
         float3 window=normalize(view+skylight);
@@ -999,7 +1039,7 @@ float3 illuminate(Surface i, bool mirror) {
             float lobe=saturate(dot(halfway,N));
             float specularLobe=pow(lobe,lerp(281.,33.,rough));
             float sheen=pow(lobe,lerp(22.,9.,rough));
-            float layer=i.kind==29?1.:i.kind==31?.558:i.kind==17?.035:.77;
+            float layer=i.kind==29?.814:i.kind==31?.558:i.kind==17?.035:.683;
             float gleam=smoothstep(.44,.61,R.y)*smoothstep(-.42,.74,R.x);
             float broad=saturate(N.y*.54+.46);
             float shadowing=.38+.62*i.openness;
@@ -1054,31 +1094,85 @@ float3 illuminate(Surface i, bool mirror) {
         float star=pow(saturate(dot(R,normalize(float3(.57,.744,.308)))),116.);
         float cloud=(.081+.231*star+.082*sparkle)*(1.-smoothstep(.0084,.013,abs(v)));
         float ripple=grain4(q*613.).b;
-        float2 high=float2((q.x+.0021+.0036*R.x)/.00346,(v-.0054-.0004*R.y)/.00207);
+        float2 high=float2((q.x+.0021+.0036*R.x)/.0052,(v-.0054-.0004*R.y)/.00308);
         float edge=1.-smoothstep(.72,1.2,dot(high,high));
         linearLight=base*(.42+.24*saturate(N.y))*occluded;
         linearLight+=float3(.456,.565,.628)*cloud*saturate(R.y)*aperture*occluded;
-        linearLight+=float3(1.12,1.26,1.32)*(.63+.91*ripple)*edge*occluded;
+        float4 panes=grain4(floor((high+.11)*float2(6.,3.)));
+        float catchlight=(.23+.54*ripple+.54*smoothstep(.3,.89,panes.g))*edge;
+        linearLight+=float3(.923,1.03,1.11)*catchlight*occluded;
         linearLight+=float3(.7,.88,.96)*star*1.36*occluded*aperture;
     }
     if(item.animation.y==1&&i.kind==26) {
         float2 delta=float2(i.rest.x-sign(i.rest.x)*.0312,i.rest.y-1.634);
         float rim=length(delta);
-        float shelter=.867+.129*saturate(-delta.y*371.);
+        float shelter=.659+.261*saturate(-delta.y*316.);
+        float span=saturate((abs(i.rest.x)-.01746)/.02894);
+        float edge=pow(saturate(sin(span*3.14159265)),.82);
+        float center=1.63257+.00156*span+.00037*sign(i.rest.x)*span;
+        float tear=center-.00417*edge-.00026*sin(span*6.283185);
+        float shine=exp(-pow((i.rest.y-tear-.00026)*2090.,2.))*edge;
+        float upper=center+.00531*edge+.00036*sin(span*6.283185);
+        shelter*=1.-.72*exp(-pow((i.rest.y-upper)*449.,2.));
         // Only a small break in the reflected cloud picks out the eyes.
         float tab=exp(-dot((delta+float2(.00249,-.00127))/float2(.00083,.00042),
                            (delta+float2(.00249,-.00127))/float2(.00083,.00042)));
-        float3 cloudy=skyColor*(.027+.067*pow(1.-nv,4.));
+        float3 cloudy=skyColor*(.013+.055*pow(1.-nv,4.));
         linearLight=base*(environment*.97+sunLight*.642)*shelter*occluded;
         linearLight+=cloudy*occluded*(1.-smoothstep(.005,.011,rim));
-        linearLight+=float3(.83,.856,.84)*tab*.781*occluded;
+        linearLight+=float3(.83,.856,.84)*tab*.391*occluded;
+        linearLight+=float3(.115,.082,.061)*shine*(.41+.59*grain4(i.rest.xy*527.).b)*occluded;
         float glisten=saturate(dot(R,normalize(float3(.46,.676,.571))));
         linearLight+=float3(.123,.157,.176)*pow(glisten,122.)*occluded;
-        linearLight+=base*float3(.46,.333,.224)*saturate(-delta.y*436.)*(1.-smoothstep(.0041,.0061,rim));
+        linearLight+=base*float3(.29,.207,.115)*saturate(-delta.y*388.)*(1.-smoothstep(.0041,.0061,rim));
+    }
+    if(item.animation.y==1) {
+        if(i.kind==24 && i.rest.y>1.563) {
+            float density=undercoat(i.rest);
+            float roots=saturate(.71*density+.29*smoothstep(.163,.94,density));
+            float3 coat=wetHair(i,n,view,skyColor,occluded,true);
+            linearLight=lerp(linearLight,coat,roots*(1.+.52*(1.-roots)));
+        } else if(i.kind==25) {
+            bool cap=i.uv.x>.04;
+            bool lash=i.rest.y<1.657 && i.rest.z<-.112;
+            if(lash)linearLight=lerp(base*.174,linearLight,.183);
+            else {
+                linearLight=wetHair(i,N,view,skyColor,occluded,cap);
+                if(cap)linearLight*=1.32;
+            }
+        }
     }
     // Nearby seams and scales shield the diffuse sky even when the
     // moving silhouette is smaller than a sun-shadow texel.
-    float contact=lerp(1.,i.openness,i.kind==24?.52:i.kind==26?.59:.92);
+    float contact=lerp(1.,i.openness,i.kind==24?.73:i.kind==26?.59:.92);
+    if(i.kind==24) {
+        // Apertures in the head are many times smaller than a sun texel.
+        // Preserve the dark return while letting light wrap over the rims.
+        float cavity=1.-smoothstep(.045,.351,i.openness);
+        contact*=1.-.714*cavity;
+    }
+    if(item.animation.y==1 || item.animation.y==2) {
+        // Light spilling through a break in the clouds is sharpest at the
+        // wet contour, where it reflects toward the camera at grazing angles.
+        float water=i.kind==25?(i.uv.x>.04?.039:.41):i.kind==29?.95:i.kind==30?.83:
+                    i.kind==40?.54:i.kind==24?.36:.34;
+        if(i.kind==24&&i.rest.y>1.563)water*=1.-.95*undercoat(i.rest);
+        float3 back=unitOr(view+f.sun.xyz,N);
+        float h=saturate(dot(back,N));
+        float facing=saturate(.19+.81*dot(N,f.sun.xyz));
+        float thin=pow(1.-nv,3.)*facing;
+        float crisp=pow(h,lerp(246.,83.,rough))*facing;
+        float rim=thin*(.57+.57*flake.y)+crisp*(.67+.81*fine.z);
+        // The transmitted glint is narrow at the edge of each filament.
+        if(i.kind==25&&i.uv.x<.04&&i.rest.y>1.667)
+            rim+=1.42*pow(1.-nv,5.)*smoothstep(.33,.94,N.y)*fine.z;
+        linearLight+=float3(1.,.811,.598)*water*rim*occluded*(.18+.82*shadow);
+        if(i.kind==24) {
+            float pinna=smoothstep(.068,.078,abs(i.rest.x))*(1.-smoothstep(.036,.059,abs(i.rest.y-1.61)));
+            float through=pow(saturate(dot(view,-f.sun.xyz)),2.);
+            linearLight+=float3(.234,.051,.013)*through*pinna*occluded;
+        }
+    }
     float3 surf=toDisplay(linearLight*mat.occlusion*contact);
     float wet=saturate(up*.83+.035);
     if(i.kind==10)surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);
@@ -1122,7 +1216,17 @@ float3 illuminate(Surface i, bool mirror) {
         float side=abs(frac((corridor-6.62)/4.82)-.5)*4.82;
         float tier=abs(frac((p.y-3.36)*.244)-.5)*4.1;
         float halo=exp(-.82*side*side-.77*tier*tier-.5*abs(p.x+38.51))*smoothstep(5.,8.,corridor);
-        surf+=float3(.78,.361,.113)*(inner+.78*halo)*(.32+c);
+        // Light from the two galleries arrives from the nearest bank of
+        // lanterns. Block it on the far side of a hunter's face or coat.
+        float3 source=float3(-42.7,5.24,p.z<6.6?3.57:9.63);
+        float3 toLight=unitOr(source-p,float3(0,1,0));
+        float incidence=saturate(.11+.89*dot(N,toLight));
+        float facing=pow(saturate(dot(N,unitOr(toLight+view,N))),42.);
+        float3 lamp=float3(1.,.435,.162);
+        if(item.animation.y==1||item.animation.y==2)
+            surf=toDisplay(toLinear(surf)+lamp*(inner+.78*halo)*incidence*
+                (base*.64+facing*(.14+.42*(1.-rough)))*contact);
+        else surf+=float3(.78,.361,.113)*(inner+.78*halo)*(.32+c);
     }
     if(item.animation.y==3) {
         float3 spill=item.animation.w>=1.?float3(.001,.031,.026):float3(.044,.018,.002);
@@ -1185,7 +1289,12 @@ float3 illuminate(Surface i, bool mirror) {
 }
 float4 scenePS(Surface i):SV_Target {
     if(item.animation.z<0 && item.animation.z>-1.5 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
-    return float4(toLinear(sceneTint(illuminate(i,false),i.h.xy/f.screen.xy)),1);
+    float skin=1.;
+    if(i.kind==24&&item.animation.y==1&&item.animation.z<=1.5) {
+        // Opaque HDR alpha carries the material mask until reconstruction.
+        skin=2.-undercoat(i.rest);
+    }
+    return float4(toLinear(sceneTint(illuminate(i,false),i.h.xy/f.screen.xy)),skin);
 }
 float4 mirrorPS(Surface i):SV_Target {
     clip(i.pos.y-f.screen.w-.012);

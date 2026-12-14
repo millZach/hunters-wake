@@ -24,7 +24,16 @@ def accessibility(prefix, reach, samples=12):
         r=sqrt(1-z*z)
         probes.append((r*cos(2.39996323*k),r*sin(2.39996323*k),z))
 
-    def exposure(vert):
+    # The face is a continuous, outward-wound skin. The inner side of
+    # a nostril may see an empty head cavity. Sampling that side would
+    # wash out the outer shadow under the nose, lips and ears.
+    skin=[]
+    for k in range(36):
+        z=sqrt((k+.5)/36)
+        r=sqrt(1-z*z)
+        skin.append((r*cos(2.39996323*k),r*sin(2.39996323*k),z))
+
+    def exposure(vert,face):
         n=vert.normal
         if n.length_squared<.01:return 1.
         u=n.orthogonal().normalized()
@@ -32,6 +41,12 @@ def accessibility(prefix, reach, samples=12):
         a=vert.co+n*.00048
         b=vert.co-n*.00048
         pos=neg=0.
+        if face:
+            radius=.032
+            for x,y,z in skin:
+                f=tree.ray_cast(vert.co+n*.00026,u*x+v*y+n*z,radius)[3]
+                if f is not None:pos+=(1-f/radius)**2
+            return 1.-.986*pos/len(skin)
         for x,y,z in probes:
             d=u*x+v*y+n*z
             f=tree.ray_cast(a,d,reach)[3]
@@ -49,7 +64,8 @@ def accessibility(prefix, reach, samples=12):
         if convert:
             layer=me.color_attributes.new(name='Pigment',type='BYTE_COLOR',domain='POINT')
             base=tuple((int(hex_color[i:i+2],16)/255)**2 for i in (0,2,4))
-        values=[exposure(v) for v in me.vertices]
+        face=ob.name.startswith("CYB_head_24_Pigment")
+        values=[exposure(v,face) for v in me.vertices]
         # One ring of Jacobi smoothing tames quantization on smooth cheeks.
         total=[x*3 for x in values]
         count=[3]*len(values)
