@@ -60,7 +60,8 @@ def check():
         assert held == reference.step(early_hunt, until="result", **bots)
         assert held["phase"] == "hunt" and held["round"] == 1
         for invalid in ({"seed": -1}, {"seed": 2**32}, {"tactics": ["rush", "typo"]},
-                        {"levels": ["relaxed"]}, {"swapped": "yes"}, {"tick": -1},
+                        {"levels": ["relaxed"]}, {"spares": ["seals"]}, {"spares": ["auto", "typo"]},
+                        {"swapped": "yes"}, {"tick": -1},
                         {"delay_ticks": 25}, {"delay_ticks": -1}, {"delay_ticks": 1.5}):
             reply = a.send(json.dumps({"op": "reset", **invalid}))
             assert not reply["ok"] and a.observe() == held, reply
@@ -127,13 +128,16 @@ def evidence():
                 assert event["outcome"] == "win" and event["seat"] == duel["state"]["winner"]
                 assert any(e.get("phase") == "result" and e["reason"] == event["reason"] for e in related)
     output = subprocess.check_output([sys.executable, str(Path(__file__).resolve().parents[1]/"tools"/"uw.py"),
-                                      "sweep", "--jsonl", "--seed", "38", "--pairs", "1"], text=True)
+                                      "sweep", "--jsonl", "--seed", "38", "--pairs", "1",
+                                      "--cyborg-spare", "seals", "--alien-spare", "none"], text=True)
     header, *rows, summary = [json.loads(line) for line in output.splitlines()]
     assert header["kind"] == "start" and header["rounds"] == 2
     assert summary["ok"] and summary["kind"] == "summary" and summary["map_id"] == header["map_id"]
     assert summary["rounds"] == summary["cyborg"] + summary["alien"] + summary["draws"] == 2
     rounds = [row for row in rows if row["kind"] == "round"]
     assert [r["swapped"] for r in rounds] == [False, True]
+    assert header["spare_plans"] == summary["spare_plans"] == ["seals", "none"]
+    assert all(r["spare"] == ["seals", "none"] for r in rounds)
     assert all(r["seed"] == 38 and len(r["positions"]) == len(r["tactics"]) == 2 for r in rounds)
     for name in ("by_route", "by_tactic", "by_lane", "by_alien", "by_cyborg", "by_lure", "by_spare"):
         assert sum(row["rounds"] for row in rows if row.get("group") == name) == 2

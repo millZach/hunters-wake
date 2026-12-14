@@ -105,9 +105,13 @@ bool canPlace(const World&, const Match&, int seat, Vec3& position);
 bool canFitSeals(const World&,const Match&,int seat);
 enum class Tactic : std::uint8_t { Auto, Stalk, Rush, Flank, Ambush };
 enum class Difficulty : std::uint8_t { Relaxed, Standard, Veteran };
+// A preference drives the same collection and fitting actions used in play.
+// It never grants an item or extends preparation.
+enum class SparePlan : std::uint8_t { Auto, None, Lure, Seals };
 struct PracticePlan {
     Tactic tactic{Tactic::Auto};
     Difficulty difficulty{Difficulty::Standard};
+    SparePlan spare{SparePlan::Auto};
 };
 // Each player owns its own memory. No process-wide mutable navigation or RNG.
 struct PracticePilot {

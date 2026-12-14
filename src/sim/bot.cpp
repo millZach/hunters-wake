@@ -492,7 +492,10 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         }
         // Decide whether to spend the remaining preparation time on a
         // second cell or go straight to cover. Never cross the closed gate.
-        if(p.deployed && p.spare==Spare::Unspent && !hasLure(p) && !rushing && !rookie && m.remaining>tickRate*(9+int((key>>6)%3))) {
+        const bool automatic=plan.spare==SparePlan::Auto;
+        const bool second=automatic?(!rushing && !rookie):plan.spare!=SparePlan::None;
+        if(second && p.deployed && p.spare==Spare::Unspent && !hasLure(p) &&
+           m.remaining>tickRate*(9+int((key>>6)%3))) {
             if(nearbyPickup(w,m,seat)>=0) {cmd.buttons=Interact;return done("pack lure");}
             float best=1e6f;Vec3 cache{};
             for(unsigned i=0;i<supplyCount;++i) {
@@ -506,9 +509,10 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
                 return done("second cell");
             }
         }
-        // A stalker trades the false trail for a quiet crossing. Visit the
+        // Stalkers normally trade the false trail for quiet wading. Visit the
         // same face used for deployment and allow time to reach the gate.
-        if(stalking && hasLure(p) && p.deployed && m.remaining>7*tickRate) {
+        const bool fit=automatic?stalking:plan.spare==SparePlan::Seals;
+        if(fit && hasLure(p) && p.deployed && m.remaining>7*tickRate) {
             const Vec3 service{p.shelter.x,p.shelter.y,p.shelter.z+2.05f*sign};
             if(!closeTo(p.feet,service,.45f))steer(w,m,seat,cmd,service);
             else {

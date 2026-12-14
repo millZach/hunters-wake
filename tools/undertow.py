@@ -104,7 +104,7 @@ class Session:
     def observe(self):
         return self.request("observe")["state"]
 
-    def reset(self, seed=1, *, swapped=False, tactics=None, levels=None, delay_ticks=0):
+    def reset(self, seed=1, *, swapped=False, tactics=None, levels=None, spares=None, delay_ticks=0):
         settings = {"seed": seed, "swapped": swapped}
         if delay_ticks:
             settings["delay_ticks"] = delay_ticks
@@ -112,6 +112,8 @@ class Session:
             settings["tactics"] = list(tactics)
         if levels is not None:
             settings["levels"] = list(levels)
+        if spares is not None:
+            settings["spares"] = list(spares)
         return self.request("reset", **settings)["state"]
 
     def step(self, ticks=1, *, p0=None, p1=None, until=None):

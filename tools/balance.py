@@ -45,7 +45,8 @@ def seed_stats(records):
     return [round(max(0., center-half), 5), round(min(1., center+half), 5)]
 
 
-def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien="standard", stream=None, delay_ticks=0):
+def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien="standard", stream=None, delay_ticks=0,
+            spares=("auto", "auto")):
     if not 1 <= pairs <= 10000 or not 0 <= start <= 2**32 - pairs:
         raise ValueError("Use 1..10000 pairs with seeds that fit unsigned 32-bit integers")
     if matrix and pairs > 625:
@@ -71,12 +72,12 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
         policies = list(itertools.product(tactics, repeat=2)) if matrix else [("auto", "auto")]
         if stream:
             stream(kind="start", map_id=description["map_id"], content_id=description["content_id"],
-                   first_seed=start, seed_count=pairs, rounds=2*len(policies)*pairs, levels=levels,
+                   first_seed=start, seed_count=pairs, rounds=2*len(policies)*pairs, levels=levels, spare_plans=spares,
                    role_order=["cyborg", "alien"], hz=hz, matrix=matrix, delay_ticks=delay_ticks)
         for seed, policy in itertools.product(range(start, start+pairs), policies):
             for swapped in (False, True):
                 sim.reset(seed, swapped=swapped, delay_ticks=delay_ticks, tactics=policy[::-1] if swapped else policy,
-                          levels=levels[::-1] if swapped else levels)
+                          levels=levels[::-1] if swapped else levels, spares=spares[::-1] if swapped else spares)
                 opening = sim.request("step", ticks=prep, **both)
                 if opening["state"]["phase"] != "hunt":
                     raise RuntimeError("Expected a hunt after preparation")
@@ -152,7 +153,7 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
     n = len(records)
     summary = dict(map_id=description["map_id"], content_id=description["content_id"],
                    first_seed=start, seed_count=pairs, pairs=n//2, delay_ticks=delay_ticks, **outcome(records),
-                   distinct_start_pairs=len(starts), levels=levels, matrix=matrix, both_built=ready,
+                   distinct_start_pairs=len(starts), levels=levels, spare_plans=spares, matrix=matrix, both_built=ready,
                    under_five_seconds=quick, wet_floor=flood, high_tide=full_water, actions=actions,
                    reasons=causes, seconds=percentiles(durations), both_built_s=percentiles(built),
                    opening_actions=starts_with, both_recalled=second_chances, track_breaks=breaks,
@@ -161,7 +162,7 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
                    after_build_s=percentiles(idle), distance_m=percentiles(gaps),
                    cyborg_seed_interval_95=seed_stats(records),
                    scope="Seeded practice pilots. Approximate interval clustered by seed for >=20 seeds with outcome variation. No human estimate.",
-                   order="Tactics, levels, positions, shelters, spare uses, seal times, lures and lane groups list cyborg then alien. Starts and wins use seat order. Routes use 2 m bins.")
+                   order="Tactics, levels, positions, shelters, spare plans and uses, seal times, lures and lane groups list cyborg then alien. Starts and wins use seat order. Routes use 2 m bins.")
     if matrix or details or stream:
         for name, buckets in groups.items():
             rows = {key: dict(**outcome(bucket), seed_count=len({r["seed"] for r in bucket}),

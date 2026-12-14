@@ -424,7 +424,8 @@ def listen(args):
 def sweep(args):
     from balance import measure
     result = measure(args.seed, args.pairs, args.details, args.matrix, args.cyborg, args.alien,
-                     stream=emit if args.jsonl else None, delay_ticks=args.delay_ticks)
+                     stream=emit if args.jsonl else None, delay_ticks=args.delay_ticks,
+                     spares=(args.cyborg_spare, args.alien_spare))
     if args.jsonl:
         result["kind"] = "summary"
     emit(ok=True, **result)
@@ -587,6 +588,8 @@ def cli():
     p.add_argument("--matrix", action="store_true", help="Repeat each pair for all 16 tactic matchups.")
     for role in ("cyborg", "alien"):
         p.add_argument("--" + role, choices=["relaxed", "standard", "veteran"], default="standard")
+        p.add_argument("--" + role + "-spare", choices=["auto", "none", "lure", "seals"], default="auto",
+                       help="What this role tries to prepare. Travel and fitting time count.")
     format_group = p.add_mutually_exclusive_group()
     format_group.add_argument("--details", action="store_true", help="Include per-round seeds, results and digests.")
     format_group.add_argument("--jsonl", action="store_true", help="Stream a header, one row per round and group, then a summary.")

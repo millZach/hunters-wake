@@ -11,6 +11,7 @@ from undertow import INSPECT_AGENT, Session
 
 Tactic = Literal["auto", "stalk", "rush", "flank", "ambush"]
 Level = Literal["relaxed", "standard", "veteran"]
+Spare = Literal["auto", "none", "lure", "seals"]
 
 
 class Input(BaseModel):
@@ -20,7 +21,7 @@ class Input(BaseModel):
     strafe: float | None = Field(None, ge=-1, le=1, description="Positive goes right")
     yaw: float | None = Field(None, ge=-360, le=360, description="Absolute degrees, positive right")
     pitch: float | None = Field(None, ge=-89, le=89, description="Absolute degrees, positive up")
-    buttons: list[Literal["interact", "shelter", "sprint", "jump", "crouch", "focus", "ready"]] | None = None
+    buttons: list[Literal["interact", "shelter", "sprint", "jump", "crouch", "focus", "ready", "strike"]] | None = None
     bot: bool | None = Field(None, description="Use the practice policy. Omit manual controls when true.")
 
 
@@ -54,8 +55,9 @@ def serve(render, capture):
 
             @server.tool()
             def reset(seed: int = 1, swapped: bool = False, tactics: tuple[Tactic, Tactic] | None = None,
-                      levels: tuple[Level, Level] | None = None, delay_ticks: int = 0) -> dict[str, Any]:
-                """Start at tick zero. Optional tactics and levels use seat order. swapped puts the alien first."""
+                      levels: tuple[Level, Level] | None = None, spares: tuple[Spare, Spare] | None = None,
+                      delay_ticks: int = 0) -> dict[str, Any]:
+                """Start at tick zero. Tactics, levels and spare preferences use seat order. Bots must collect the cells. swapped puts the alien first."""
                 with lock:
                     if not 0 <= seed <= 4294967295:
                         raise ValueError("Seed must fit uint32")
@@ -64,7 +66,8 @@ def serve(render, capture):
                     if sim.log:
                         sim.log.seek(0)
                         sim.log.truncate()
-                    return sim.reset(seed, swapped=swapped, tactics=tactics, levels=levels, delay_ticks=delay_ticks)
+                    return sim.reset(seed, swapped=swapped, tactics=tactics, levels=levels,
+                                     spares=spares, delay_ticks=delay_ticks)
 
             @server.tool()
             def step(ticks: int = 1, p0: Input | None = None, p1: Input | None = None,

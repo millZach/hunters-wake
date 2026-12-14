@@ -26,7 +26,9 @@ async def test(render):
                 result = await client.call_tool(name, fields)
                 assert not result.isError, result.content
                 return result.structuredContent
-            assert (await ask("describe"))["ticks_per_second"] == 60
+            description = await ask("describe")
+            assert description["ticks_per_second"] == 60
+            assert description["practice"]["spares"] == ["auto", "none", "lure", "seals"]
             assert len((await ask("level"))["spawns"]) == 2
             initial = await ask("observe")
             assert initial["tick"] == 0
@@ -52,8 +54,15 @@ async def test(render):
                 assert bad.isError
                 assert (await ask("observe"))["tick"] == 81
             opening = await ask("reset", seed=21, swapped=True, tactics=["flank", "rush"],
-                                levels=["standard", "veteran"])
+                                levels=["standard", "veteran"], spares=["lure", "seals"])
             assert opening["players"][0]["role"] == "alien"
+            assert not any(p["carrying"] or p["seals_fitted"] for p in opening["players"])
+            prep = await ask("step", ticks=description["prepare_ticks"], p0={"bot": True}, p1={"bot": True})
+            left, right = prep["state"]["players"]
+            assert left["lure_ready"] and right["seals_fitted"]
+            assert any(e.get("action") == "fit_seals" and e["seat"] == 1 for e in prep["events"])
+            swipe = await ask("step", p0={"buttons": ["strike"]})
+            assert swipe["state"]["players"][0]["strike_held"]
             finished = await ask("step", ticks=11000, until="result", p0={"bot": True}, p1={"bot": True})
             assert finished["state"]["phase"] == "result" and finished["events"][-1]["phase"] == "result"
             assert [p["policy"] for p in finished["pilots"]] == ["flank", "rush"]

@@ -43,6 +43,7 @@ const char* phase(Phase p) {
 }
 constexpr std::array tactics{"auto","stalk","rush","flank","ambush"};
 constexpr std::array levels{"relaxed","standard","veteran"};
+constexpr std::array spares{"auto","none","lure","seals"};
 template<std::size_t N> unsigned option(const Json& j,const char* name,int seat,
                                        const std::array<const char*,N>& values,unsigned fallback) {
     if(!j.contains(name))return fallback;
@@ -189,10 +190,11 @@ Json info(){
             {"swipe_ticks",swipeTicks},{"reach_ticks",reachTicks},{"reach_start_m",reachStart},{"contact_range_m",contactRange},
             {"escape_ticks",escapeWindow},{"focus_range_m",focusRange},{"focus_ticks",focusDuration},{"max_view_age",maxViewAge},{"jitter_grace_ticks",focusGrace},
             {"pulse_ticks",veilDuration},{"recovery_ticks",veilRecovery},{"cooldown_ticks",veilCycle}}},
-        {"practice",{{"tactics",tactics},{"levels",levels},
+        {"practice",{{"tactics",tactics},{"levels",levels},{"spares",spares},
+            {"preparation","Optional two-seat spares array. Bots must collect each cell and return to fit seals before release."},
             {"delay_ticks","0 = current. 1..24 = both pilots see that many ticks ago, sampled at 30 Hz. No packet loss."},
             {"example",{{"op","reset"},{"seed",32},{"swapped",true},{"tactics",{"flank","ambush"}},
-                        {"levels",{"standard","veteran"}}}}}},
+                        {"levels",{"standard","veteran"}},{"spares",{"auto","seals"}}}}}},
         {"frames","Raw authoritative inputs from --record. Preserve the map ID, start tick and digest assertions."},
         {"reset","Optional uint32 seed selects repeatable practice decisions. swapped=true exchanges starting roles. tick sets a recording origin."},
         {"step","1 to 18000 ticks. until=result stops on the first result. Missing inputs stop movement and preserve view. Interact, shelter, jump and ready pulse once."},
@@ -413,7 +415,7 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
                 " (expected "+expected.dump()+(j.contains("tolerance")?" +/- "+j.at("tolerance").dump():"")+
                 ", observed "+(exists?snap.at(ptr).dump():"missing")+")");
     } else if(op=="reset"){
-        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels","delay_ticks"});
+        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels","spares","delay_ticks"});
         const auto delay=j.contains("delay_ticks")?j.at("delay_ticks"):Json(0);
         if(!delay.is_number_integer() || delay<0 || delay>24)
             throw std::invalid_argument("delay_ticks must be an integer in 0..24");
@@ -421,6 +423,7 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
         for(int seat=0;seat<2;++seat) {
             plans[seat].tactic=Tactic(option(j,"tactics",seat,tactics,0));
             plans[seat].difficulty=Difficulty(option(j,"levels",seat,levels,1));
+            plans[seat].spare=SparePlan(option(j,"spares",seat,spares,0));
         }
         const auto origin=j.contains("tick")?j.at("tick"):Json(0);
         if(!origin.is_number_integer() || origin<0 || origin>4294967295ull)
