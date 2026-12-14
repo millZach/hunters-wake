@@ -142,9 +142,9 @@ float4 lampEntry(uint index) {
     return lampData.Load(int3(index&511,index>>9,0));
 }
 float3 lamps(float3 p,float3 n,float3 view,float3 reflectance,float rough) {
-    int3 cell=int3(floor((p+float3(64,4,32))*.5));
-    if(any(cell<0)||any(cell>=int3(48,16,32)))return 0;
-    uint2 run=uint2(lampEntry((cell.y*32+cell.z)*48+cell.x).xy);
+    int3 cell=int3(floor(p+float3(64,4,32)));
+    if(any(cell<0)||any(cell>=int3(96,32,64)))return 0;
+    uint2 run=uint2(lampEntry((cell.y*64+cell.z)*96+cell.x).xy);
     float3 result=0;
     [loop]for(uint k=0;k<run.y;k++) {
         uint at=run.x+2*k;

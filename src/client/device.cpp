@@ -352,7 +352,7 @@ void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,cons
     initSlots();
     if(report && timestampBits) {
         VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-        info.queryType=VK_QUERY_TYPE_TIMESTAMP;info.queryCount=6;
+        info.queryType=VK_QUERY_TYPE_TIMESTAMP;info.queryCount=timestampCount;
         for(auto& slot:slots)
             check(vkCreateQueryPool(device,&info,nullptr,&slot.timestamps),"GPU timing pool");
     }

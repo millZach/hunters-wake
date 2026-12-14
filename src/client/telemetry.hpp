@@ -14,6 +14,7 @@ struct Telemetry {
     std::string_view presentMode{"offscreen"};
     float water{};
     std::array<std::vector<float>,6> gpu;
+    std::array<std::vector<float>,3> opaque;
     std::array<std::vector<float>,3> triangles;
     using Clock=std::chrono::steady_clock;
     // Timings for one completed start-to-start interval. The CPU and

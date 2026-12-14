@@ -164,8 +164,8 @@ void beginPass(VkCommandBuffer cmd,VkExtent2D extent,const Image* depth,VkImageV
 void Renderer::Impl::timings(FrameSlot& slot) {
     if(!slot.timestampReady)return;
     slot.timestampReady=false;
-    std::array<std::uint64_t,6> t{};
-    const auto result=vkGetQueryPoolResults(device,slot.timestamps,0,6,sizeof t,t.data(),
+    std::array<std::uint64_t,timestampCount> t{};
+    const auto result=vkGetQueryPoolResults(device,slot.timestamps,0,timestampCount,sizeof t,t.data(),
                                            sizeof(t.front()),VK_QUERY_RESULT_64_BIT);
     if(result==VK_NOT_READY)return;
     check(result,"Read GPU timestamps");
@@ -175,7 +175,12 @@ void Renderer::Impl::timings(FrameSlot& slot) {
         return float(((t[b]-t[a])&mask)*double(properties.limits.timestampPeriod)*1e-6);
     };
     report->gpu[0].push_back(cost(0,5));
-    for(std::size_t i=1;i<t.size();++i)report->gpu[i].push_back(cost(i-1,i));
+    for(std::size_t i=1;i<report->gpu.size();++i)report->gpu[i].push_back(cost(i-1,i));
+    // Queries 6 and 7 subdivide the same opaque pass. Preserve the total
+    // and its original endpoints for comparisons with previous captures.
+    report->opaque[0].push_back(cost(2,6));
+    report->opaque[1].push_back(cost(6,7));
+    report->opaque[2].push_back(cost(7,3));
 }
 void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,bool capture) {
     // Sample the same rotated grid in motion and at rest. A cut never inherits
@@ -233,7 +238,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(cmd,&begin),"Begin frame");
     if(slot.timestamps) {
-        vkCmdResetQueryPool(cmd,slot.timestamps,0,6);
+        vkCmdResetQueryPool(cmd,slot.timestamps,0,timestampCount);
         vkCmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,slot.timestamps,0);
         slot.measure=framesSeen++>=6;
     }
@@ -304,6 +309,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             if(pass!=Reflected || frustum.sees(feet+vec3(0,1,0),vec3(1.01f,1.14f,1.01f)))
                 draw(me.role==Role::Cyborg?CyborgBody:AlienBody,model,v.observer?-2.f:-1.f,v.localStride);
         }
+        if(pass==Terrain)stamp(6);
         if(pass!=Sun)pipeline(pass==Reflected?MirrorScenery:Scenery);
         for(std::size_t i=0;i<v.match.pickupOwner.size();i++){
             if(v.match.pickupOwner[i]>=0) continue;
@@ -340,6 +346,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             // opaque geometry before overlapping alpha-tested leaves.
             visibility.surfaces(visibleStation,visible,frustum,floor,pass!=Sun);
             for(const auto& part:visibleStation.solid)issue(part);
+            if(pass==Terrain)stamp(7);
             if(!visibleStation.leaves.empty()) {
                 pipeline(pass==Reflected?MirrorFoliage:Foliage);
                 for(const auto& part:visibleStation.leaves)issue(part);

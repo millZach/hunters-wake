@@ -7,16 +7,16 @@
 #include <stdexcept>
 
 namespace undertow {
-// A two-metre grid indexes the actual emissive surfaces authored in Blender.
+// A one-metre grid indexes the actual emissive surfaces authored in Blender.
 // Store an offset/count and a variable list in one point-loaded float image.
 // No nearest-light cap. Every source affecting a cell survives the boundary.
 struct LampField {
     using V=glm::vec3;
     using Entry=glm::vec4;
     static constexpr unsigned width=512;
-    static constexpr glm::ivec3 dimensions{48,16,32};
+    static constexpr glm::ivec3 dimensions{96,32,64};
     static constexpr glm::vec3 origin{-64,-4,-32};
-    static constexpr float scale=.5f;
+    static constexpr float scale=1.f;
     struct Lamp {
         V center,extent;
         float reach;
@@ -87,12 +87,21 @@ private:
             const auto cell=[](V p) {
                 return glm::clamp(glm::ivec3(glm::floor((p-origin)*scale)),glm::ivec3(0),dimensions-1);
             };
-            const auto radius=lamp.extent+lamp.reach;
-            const auto lo=cell(lamp.center-radius),hi=cell(lamp.center+radius);
+            const auto radius=lamp.extent*.65f+lamp.reach;
+            const auto lo=cell(lamp.center-radius);
+            auto high=lamp.center+radius;
+            // The hood reaches zero 26 cm above the tube. Test the
+            // complete cell, including the boundaries of both decks.
+            if(lamp.kind==8 || (lamp.kind==7 && std::max(lamp.extent.x,lamp.extent.z)>=.51f))
+                high.y=std::min(high.y,lamp.center.y+.261f);
+            const auto hi=cell(high);
             for(int y=lo.y;y<=hi.y;++y)for(int z=lo.z;z<=hi.z;++z)for(int x=lo.x;x<=hi.x;++x) {
                 const auto center=origin+(V(x,y,z)+.5f)/scale;
-                const auto gap=glm::max(glm::abs(center-lamp.center)-lamp.extent-.5f/scale,V(0));
-                if(glm::dot(gap,gap)<lamp.reach*lamp.reach)emit(address(x,y,z),lamp);
+                // Evaluate the same monotone, rounded emitter distance
+                // as lamps() at the closest possible position in the cell.
+                const auto d=glm::max(glm::abs(center-lamp.center)-.5f/scale,V(0));
+                const auto gap=d-glm::min(d,lamp.extent)*.65f;
+                if(glm::dot(gap,gap)<=lamp.reach*lamp.reach+.0001f)emit(address(x,y,z),lamp);
             }
         }
     }

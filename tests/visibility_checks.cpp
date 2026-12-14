@@ -193,15 +193,24 @@ int main() try {
     LampField field(dock);
     if(field.lamps.size()!=2||field.data.size()%LampField::width)
         throw std::runtime_error("Lamp mesh split at a UV seam");
-    for(int x : {31,32}) {
-        auto cell=field.data.at(LampField::address(x,2,16));
+    for(int x : {63,64}) {
+        auto cell=field.data.at(LampField::address(x,4,32));
         const auto at=std::size_t(cell.x);
         if(cell.y!=2||field.data.at(at).x*field.data.at(at+2).x>=0||
            field.data.at(at+1).w!=38||field.data.at(at+3).w!=38)
             throw std::runtime_error("Light disappeared between grid cells");
     }
-    if(field.data.at(LampField::address(3,2,16)).y!=0)
+    if(field.data.at(LampField::address(3,4,32)).y!=0)
         throw std::runtime_error("Lamp spilled into a distant cell");
+    // A hooded light beneath the station cannot light the upper deck.
+    for(auto& vertex:dock.vertices) {
+        vertex.material=8;
+        vertex.position.y+=2.26f;
+    }
+    LampField channel(dock);
+    if(channel.data.at(LampField::address(64,7,32)).y!=0||
+       channel.data.at(LampField::address(64,6,32)).y!=2)
+        throw std::runtime_error("Lamp hood leaked onto the raised walk or clipped its own bay");
     // A freestanding canopy should leave the sunlit side of both edges
     // brighter than its centre. Neither an animated hunter nor its shadow
     // belongs in a permanent skylight bake.

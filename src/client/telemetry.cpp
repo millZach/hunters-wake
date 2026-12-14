@@ -62,6 +62,8 @@ void Telemetry::print(bool rendering,int cap) const {
         out["present_mode"]=presentMode;
         constexpr const char* names[]={"total","shadow","reflection","opaque","water_rain","resolve_overlay"};
         for(std::size_t i=0;i<gpu.size();++i)out["gpu_ms"][names[i]]=distribution(gpu[i]);
+        constexpr const char* parts[]={"hunters","station_props","foliage_sky"};
+        for(std::size_t i=0;i<opaque.size();++i)out["opaque_ms"][parts[i]]=distribution(opaque[i]);
         for(std::size_t i=0;i<triangles.size();++i)out["triangles"][names[i+1]]=distribution(triangles[i]);
     }
     if(rendering && !interval.empty()) {

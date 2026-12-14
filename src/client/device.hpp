@@ -43,6 +43,7 @@ struct alignas(16) DrawData {
     glm::vec4 animation{};
 };
 static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==784+192*jointCount);
+inline constexpr unsigned timestampCount=8;
 struct FrameSlot {
     VkCommandPool pool{};
     VkCommandBuffer cmd{};
