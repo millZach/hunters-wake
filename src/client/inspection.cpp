@@ -196,7 +196,8 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         // Scenic masonry beyond the duel floor has no gameplay colliders.
         // Place the toes at the authored plinth height in local rig space.
         auto& stance=v.gait[1-v.seat];
-        stance.ready=true;
+        stance.active=stance.ready=true;
+        stance.drive.rest=1.f;
         for(int foot=0;foot<2;++foot)
             stance.feet[foot].sole={rigs[alien?1:0][foot?20:16].x,0,alien?-.098f:-.052f};
         const float azimuth=alien?3.461593f:.438f;
