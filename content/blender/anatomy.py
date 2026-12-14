@@ -29,20 +29,25 @@ def contour(v):
     # Sculpt in head space before subdivision. Blend each change through
     # adjacent loops without moving the tear ducts or separating the lips.
     x,y,z=v
-    if z>-.027 or y<1.495:return v
+    # Round the lobe back into the cheek below the concha. Preserve a
+    # shallow cleft for the ceramic hook to seat behind the outer helix.
+    pinna=math.exp(-((abs(x)-.083)/.0127)**2-((z+.032)/.021)**2)
+    x*=1.-pinna*(.034+.052*math.exp(-((y-1.582)/.014)**2))
+    y+=pinna*.0036*math.exp(-((y-1.582)/.015)**2)
+    if z>-.027 or y<1.495:return (x,y,z)
     fade=min(1.,(-.027-z)/.085)*min(1.,(y-1.495)/.026)
     def falloff(a,b,w,h):
         return math.exp(-((abs(x)-a)/w)**2-((y-b)/h)**2)*fade
-    bridge=falloff(0,1.612,.0081,.025)
-    tip=falloff(0,1.600,.0125,.0102)
+    bridge=falloff(0,1.615,.0087,.0206)
+    tip=falloff(0,1.601,.0123,.0098)
     wing=falloff(.0133,1.595,.0085,.0064)
     mouth=falloff(0,1.565,.036,.0191)
     groove=falloff(.021,1.586,.0041,.009)
     arch=falloff(.031,1.646,.021,.0062)
     hollow=falloff(.041,1.579,.018,.017)
     malar=falloff(.041,1.609,.018,.012)
-    chin=falloff(.005,1.54,.026,.0094)
-    jaw=falloff(.044,1.554,.032,.033)
+    chin=falloff(.008,1.541,.028,.0148)
+    jaw=falloff(.039,1.551,.029,.031)
     # Crisp bridge, lean cheeks, softened lower lid and slightly asymmetric
     # nasolabial folds. All heights are in the same metres as the eyelid rig.
     brow=falloff(.022,1.644,.0168,.0067)
@@ -51,10 +56,14 @@ def contour(v):
     temple=falloff(.064,1.645,.014,.024)
     philtrum=falloff(0,1.581,.0037,.007)
     cup=falloff(0,1.554,.024,.00356)
-    z+=.00483*mouth+.00397*hollow+.00154*groove+.00042*chin
-    z+=.0013*fold+.0027*subnasal+.0011*philtrum+.00191*cup+.0009*temple
-    z-=.00436*bridge+.00438*tip+.00105*wing+.00105*arch+.00327*malar+.00274*brow
-    y+=.00267*tip-.00121*chin+.00089*malar+.00179*mouth-.0007*brow
+    z+=.00461*mouth+.00297*hollow+.0012*groove+.00257*chin
+    z+=.00106*fold+.00316*subnasal+.00131*philtrum+.00241*cup+.0009*temple
+    z-=.00408*bridge+.00109*tip+.00052*wing+.00076*arch+.00291*malar+.00139*brow
+    y+=.00332*tip-.00051*chin+.00109*malar+.00179*mouth-.00086*brow
+    # Keep the nasal root recessed under the glabella. The bridge broadens
+    # into the tip below it, with a narrow valley over the lateral cartilage.
+    z+=.00152*falloff(0,1.635,.011,.009)+.00115*falloff(.0092,1.606,.0038,.0065)
+    z-=.00176*falloff(.002,1.615,.0075,.0107)
     # Lift the underside of the nasal rim and preserve the opening
     # between the lateral wing and septum when smoothing the head.
     rim=falloff(.0097,1.595,.0074,.0036)
@@ -65,8 +74,8 @@ def contour(v):
     y+=math.tanh(x/.012)*(.00051*mouth+.00046*arch)
     # Round the lip line instead of dragging the mouth corners down.
     y+=.0022*falloff(.022,1.569,.008,.007)
-    z-=.00116*falloff(.009,1.564,.015,.004)
-    z-=.00147*falloff(.0076,1.573,.0082,.0042)
+    z-=.00309*falloff(.006,1.564,.016,.0048)
+    z-=.00277*falloff(.0063,1.573,.0098,.0043)
     z+=.00049*falloff(.024,1.568,.0055,.0039)
     y+=.00084*falloff(.0079,1.575,.0089,.0037)
     y-=.00078*falloff(.021,1.575,.0061,.0038)
@@ -76,8 +85,8 @@ def contour(v):
     # Turn the lower vermilion back towards the chin. The centre lip
     # rolls out more than the ends. Define the two peaks above it with
     # a shallow trough instead of one smooth bulge into the philtrum.
-    z+=.00215*falloff(.003,1.558,.018,.0053)+.00139*falloff(.018,1.562,.009,.0055)
-    z+=.00194*falloff(.008,1.580,.015,.005)+.00061*falloff(0,1.575,.004,.004)
+    z+=.00342*falloff(.003,1.557,.019,.0056)+.00105*falloff(.018,1.562,.009,.0055)
+    z+=.00474*falloff(.006,1.581,.015,.0058)+.00079*falloff(0,1.575,.004,.004)
     z-=.00088*falloff(.008,1.573,.0075,.003)+.00105*falloff(.004,1.540,.015,.008)
     y+=.00124*falloff(.004,1.561,.015,.0067)-.00103*falloff(0,1.573,.012,.0036)
     y+=.00076*falloff(.023,1.569,.0067,.0043)
@@ -85,7 +94,12 @@ def contour(v):
     # nasolabial crease begins beside the alar wing and fades into it.
     z-=.00156*falloff(.028,1.589,.0125,.022)
     z+=.00072*falloff(.017+.48*max(0,1.595-y),1.588,.0031,.0108)
-    x*=1.-.115*jaw+.017*mouth-.127*wing-.019*hollow+.035*malar
+    # Shape the mandibular body behind the chin separately from the
+    # masseter near the ear. Lift its lower surface to meet the neck.
+    jowl=falloff(.031,1.53,.025,.016)
+    y+=.00173*jowl+.00078*jaw+.00117*falloff(.008,1.523,.018,.009)
+    z+=.0023*jowl+.0014*jaw
+    x*=1.-.137*jaw-.021*jowl+.020*mouth-.119*wing-.013*hollow+.021*malar
     x+=.00049*tip-.00066*bridge+.00061*mouth
     return (x,y,z)
 
@@ -168,7 +182,7 @@ def face():
         rand=Random(791+side)
         def brow(t,offset=0,lift=.00031):
             x=.0106+.046*t
-            y=1.64472+.00538*sin(t*2.33)-.00418*t**4+.00046*side*t+offset
+            y=1.64403+.00583*sin(t*2.51)-.00309*t**4+.00046*side*t+offset
             return skin_point(side*x,y,lift)
         for i in range(437):
             t=rand.uniform(.0,1.)
@@ -262,7 +276,7 @@ def hair(skin):
         strand((25,'3b2420'),path,[.000172-.000161*j/13 for j in range(14)],4)
     for i in range(-5,6):
         a=i*.254+.017*sin(i*3.74)
-        t=edge(a)
+        t=edge(a)-.036*sin(i*2.95)-.029*abs(sin(a))**2
         path=[]
         basis=[]
         theta=math.atan2(sin(t)*cos(a),cos(t))
@@ -272,7 +286,7 @@ def hair(skin):
             radius=sqrt(max(.015,1.-side*side))
             phi=-theta+(2.098+theta)*u
             d=V((side,radius*cos(phi),radius*sin(phi)))
-            p=surface(d,-.0013+(.00451+.00054*sin(14*u+i))*min(1.,u*8.1))
+            p=surface(d,-.00156+(.00396+.00056*sin(14*u+i))*min(1.,u*8.1))
             path.append(p)
             basis.append(d)
         strand(HAIR,path,[.000161+.00238*min(1,j/8)for j in range(len(path))],7)
@@ -295,10 +309,10 @@ def hair(skin):
                     root.append(surface(d,.00042+.00122*f+.00071*sin(pi*f)))
                 strand((25,rand.choice(('1b1210','34241b','1d1612','453023'))),root,
                        [.000071,.000162,.000211,.00023,.000172],4)
-        for j in range(48):
+        for j in range(58):
             l=rand.randint(1,54)
             length=rand.randint(4,12)
-            strand((25,rand.choice(('432c21','291e15','211914'))),[p+d*(.00356+(.0041+.00174*sin(l))*sin(pi*j/length))
+            strand((25,rand.choice(('432c21','291e15','211914'))),[p+d*(.00311+(.00376+.00137*sin(l))*sin(pi*j/length))
                   for j,(p,d) in enumerate(zip(path[l:l+length],basis[l:l+length]))],.000127,3)
         # Larger beads pool in the braids. The skin shader handles mist.
         beads=Random(5102+i)
@@ -314,16 +328,16 @@ def hair(skin):
         for j in range(18):
             u=j/17
             p=a-u*1.76+.081*cos(i+10*u)
-            r=.032+.006*sin(pi*u)+.0045*cos(11*a+4*u)-.024*u**4
-            path.append((r*cos(p),1.609+r*.89*sin(p)-.004*u,.027+.058*u))
+            r=.0338+.0085*sin(pi*u)+.0039*cos(11*a+4*u)-.025*u**4
+            path.append((r*cos(p),1.613+r*.97*sin(p)-.0031*u,.028+.067*u))
         strand((25,rand.choice(('201919','33241c','30221d','4b3932'))),path,
                [.00054+.00132*sin(pi*j/17) for j in range(18)],5)
     for j in range(12):
         a=tau*j/12
         path=[(.028*cos(a),1.608+.021*sin(a),.025),
               (.028*cos(a),1.602+.023*sin(a),.054),
-              (.021*cos(a-.65),1.595+.02*sin(a-.65),.071),
-              (.01*cos(a-1.3),1.597+.01*sin(a-1.3),.08)]
+              (.024*cos(a-.65),1.602+.023*sin(a-.65),.079),
+              (.012*cos(a-1.3),1.61+.012*sin(a-1.3),.091)]
         strand((25,'241b18' if j%3 else '372923'),path,[.007,.011,.012,.007])
     for j in range(4):
         a=pi*(1.31+.42*j/4)

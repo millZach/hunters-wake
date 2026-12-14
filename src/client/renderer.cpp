@@ -64,10 +64,10 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     f.closeSun=close*lightView;
     f.eyeTime=vec4(view.eye,view.seconds);
     if(view.focusDistance>0.f) {
-        // Thin lens. A 24 mm sensor height and f/5.6 aperture give a
+        // Thin lens. A 24 mm sensor height and f/8 aperture give a
         // blur radius in pixels for unit relative defocus.
         const float focal=.012f/std::tan(.5f*glm::radians(view.fov));
-        const float radius=wh.height*focal*focal/(.048f*5.6f*(view.focusDistance-focal));
+        const float radius=wh.height*focal*focal/(.048f*8.f*(view.focusDistance-focal));
         f.lens={view.focusDistance,radius,0,0};
     } else f.lens=vec4(0);
     f.lens.z=std::abs(proj[1][1])*wh.height*.5f;
@@ -112,7 +112,7 @@ vec4 kestrelExpression(const View& v,const World& world,const FrameData& f) {
         const auto head=model*f.bones[4];
         const auto eyes=vec3(head*vec4(0,1.634f,-.146f,1));
         auto local=glm::transpose(glm::mat3(head))*glm::normalize(v.eye-eyes);
-        return {std::clamp(local.x,-.54f,.54f),std::clamp(local.y,-.18f,.18f),.23f,-.47f};
+        return {std::clamp(local.x,-.465f,.465f),std::clamp(local.y,-.16f,.16f),.23f,-.47f};
     }
     if(!v.body||!v.showRemote)return {0,0,0,-aim};
     const auto& k=m.players[i];

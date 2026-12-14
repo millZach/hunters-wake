@@ -11,10 +11,10 @@ import numpy as np
 def edge(a):
     # Polar angle of the hairline at longitude a. Broken peaks at the
     # forehead, swept-back corners, a narrow sideburn in front of each ear.
-    t=(1.586-.485*cos(a)+.024*cos(4*a)+.015*cos(11*a+.58)
-       -.157*abs(sin(a))**4-.065*exp(-((abs(a)-.77)/.22)**2)
+    t=(1.586-.499*cos(a)+.018*cos(4*a)+.011*cos(11*a+.58)
+       -.156*abs(sin(a))**4-.078*exp(-((abs(a)-.77)/.23)**2)
        +.164*exp(-((abs(a)-1.126)/.099)**2)
-       +.0051*sin(54*a)+.0121*sin(23*a)+.0035*cos(35*a+.7))
+       +.0049*sin(54*a)+.0084*sin(23*a)+.0035*cos(35*a+.7))
     return t
 
 
@@ -111,10 +111,10 @@ def plait(row,path,basis):
         fiber=[];radii=[]
         for k,p in enumerate(centers):
             j=k/stride
-            phase=j*(.932+.083*sin(row*3.62))+.297*sin(j*.32+row)+row*1.47+tau*lock/3
-            thick=min(1.,(j+.32)/7.4)*(.98+.089*sin(j*.76+row)+.061*sin(row*1.37))
+            phase=j*(1.086+.071*sin(row*3.62))+.371*sin(j*.32+row)+row*1.47+tau*lock/3
+            thick=min(1.,(j+.32)/6.83)*(.94+.117*sin(j*.76+row)+.073*sin(row*1.37))
             # A figure eight in section gives two crossings per cycle.
-            offset=.0041*sin(phase)*sides[k]+.00182*sin(phase*2)*axes[k]
+            offset=.00389*sin(phase)*sides[k]+.00153*sin(phase*2)*axes[k]
             fiber.append(p+thick*offset)
             radii.append(.00023+.00217*thick)
         pts=[];faces=[];uv=[]

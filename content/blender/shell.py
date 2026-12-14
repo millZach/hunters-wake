@@ -68,7 +68,7 @@ def shell_leaf(site,side,seed,large):
             # the ripples in its outer edge. Preserve that coordinate for
             # the finer mineral bands in the renderer.
             band=.736*u+.148*v*v+.019*wave+.009*sin(19*v+4*u)+.025*cos(seed)
-            stria=.00118*cos(tau*6*band)+.00076*cos(73*v+u+seed)
+            stria=.00081*cos(tau*6*band)+.00093*cos(73*v+u+seed)
             uv.append((.52+.465*v,.12+.84*band))
             p=site(v,u+lip*u**7,stria+.0012*wave*u)
             row.append(p)
@@ -112,11 +112,16 @@ def shell_leaf(site,side,seed,large):
         p,q,r,t=rows[j-1][i-1],rows[j-1][i],rows[j][i],rows[j][i-1]
         recess([p,q,r,t],rand)
     for k in range(7 if large else 4):
-        i=rand.randrange(2,n-2)
+        i=rand.randrange(3,n-3)
         j=rand.randrange(2,9)
-        line=[r[i]for r in rows[j:-3]]
+        # Fractures branch across the growth direction in shorter segments.
+        # A long radial line would read as a joint between manufactured panels.
+        line=[]
+        for h,row in enumerate(rows[j:min(j+9+k,m-3)]):
+            u=.27+.24*sin(2.18*h+seed+k)
+            line.append(row[i].lerp(row[i+1],u))
         if len(line)<3:continue
-        strand(EDGE if k%2 else OLD,line,[.00013+.00078*sin(pi*x/(len(line)-1))for x in range(len(line))],4)
+        strand(EDGE if k%2 else OLD,line,[.000071+.00037*sin(pi*x/(len(line)-1))for x in range(len(line))],4)
 
     if large:
         for i in range(5,n-4):
@@ -301,6 +306,20 @@ def fan(s):
     m,n=46,141
     rows=[];fs=[];tears=set()
     rand=Random(618130+s)
+    # Splits run back along the cartilage. Tear differently on each
+    # side and keep an unbroken seam under the crown.
+    wear=Random(182+s)
+    splits=set()
+    for k in (1,3,4,7,8,10,12):
+        center=10*k+wear.randrange(4,8)
+        depth=wear.randrange(2,7)
+        taper=wear.uniform(.81,1.83)
+        for d in range(depth):
+            half=taper*(1.-d/depth)**1.45
+            off=center+round(.84*sin(d*1.26+k))
+            for i in range(off-2,off+3):
+                if abs(i-off)<half and i%10 not in (0,1,2):splits.add((i,m-1-d))
+    tears.update(splits)
     for _ in range(105):
         i=rand.randrange(2,n-1);j=rand.randrange(m-9,m)
         tears.add((i,j))
@@ -314,31 +333,31 @@ def fan(s):
             # Each ray starts on the orbital keel. The outer rays bridge
             # the shoulder with a single slope, ending in independent tips.
             start=surface(3.54+7.08*t,.956*s)+V((-.0031*s,-.004,.0018))
-            endX=.086+.243*arch+.015*sin(t*8.)+.012*t
-            endY=1.254+.198*arch+.064*t+.021*sin(t*13+.8*s)
+            endX=.095+.257*arch+.013*sin(t*8.)+.011*t
+            endY=1.283+.184*arch+.057*t+.017*sin(t*13+.8*s)
             endZ=-.331+.597*t+.022*sin(t*9+.51)
             fraction=sin(pi*a)**1.42
-            endY+=.026*fraction-.013*sin(64*t+s)-.009*cos(107*t)
-            endY+=.0045*sin(251*t+3*s)+.0042*cos(146*t-2*s)
-            endZ+=.015*fraction*cos(pi*t)
-            endX-=.014*fraction
+            endY+=(.025+.013*sin(24*t+2*s))*fraction-.009*sin(64*t+s)-.006*cos(107*t)
+            endY+=.0025*sin(251*t+3*s)+.0021*cos(146*t-2*s)
+            endZ+=.0081*fraction*cos(pi*t)
+            endX-=(.0084+.0024*cos(11*t))*fraction
             phase=cos(tau*a+.12*sin(6*u+14*t))
             billow=sin(pi*u)
             flow=cos(2.1*pi*t+1.2*s)
             x=abs(start.x)+(endX-abs(start.x))*u
-            x+=(.013+.0082*phase+.015*flow)*billow
+            x+=(.005+.0059*phase+.018*flow)*billow
             x+=.0037*sin(46*t+u*9)*u
-            y=start.y*(1-u)+endY*u+.0112*phase*billow
+            y=start.y*(1-u)+endY*u+.0076*phase*billow
             y+=.009*sin(5*u+4*t)*billow
             z=start.z*(1-u)+endZ*u+.0056*sin(tau*a)*billow
-            z+=(-.021*cos(t*pi)+.0086*flow)*billow
+            z+=(-.013*cos(t*pi)+.0103*flow)*billow
             p=V((s*x,y,z))
             row.append(p)
             if i and j and (i,j) not in tears:
                 k=(j-1)*n+i
                 fs.append((k-1,k,k+n,k+n-1))
         rows.append(row)
-    for i,j in sorted(tears):
+    for i,j in sorted(tears-splits):
         recess([rows[j-1][i-1],rows[j-1][i],rows[j][i],rows[j][i-1]],rand,True)
     points=[blender(p)for row in rows for p in row]
     ob=mesh('ALI_cape_30_Lamella',points,fs,GILL,[True]*len(fs))
@@ -349,7 +368,7 @@ def fan(s):
             uv.data[l].uv=(.04+.94*(k%n)/(n-1),1.-(k//n)/(m-1))
     for i in range(0,n,10):
         path=[row[i]+V((s*.00138,0,0)) for row in rows]
-        r=.00214 if i in (0,140) else rand.uniform(.0012,.00263)
+        r=.00186 if i in (0,140) else rand.uniform(.00087,.00217)
         strand((30,'78634f') if i%3 else (30,'402a24'),path,
                [.00026+r*(1.-j/(m-1))**1.21*min(1.,j/7) for j in range(m)],6)
         for k in (1,3):
@@ -365,12 +384,20 @@ def fan(s):
                 track=[rows[j+q][i+min(9,int(q*1.18))]+V((s*.00021,0,0)) for q in range(b+1)]
                 strand((30,'94664e'),track,[.00036-.00031*q/b for q in range(b+1)],3)
         tip=path[-1]+(path[-1]-path[-2]).normalized()*rand.uniform(.002,.016)
-        strand((30,'784429'),path[-8:]+[tip],[.001,.0017,.0019,.0021,.0021,.0021,.002,.0018,.00027],6)
+        strand((30,'784429'),path[-8:]+[tip],[.00092,.00126,.00143,.00162,.0016,.00147,.00131,.00097,.00016],6)
         if rand.random()<.74:
-            bead((56,'84412a'),tip,rand.uniform(.00125,.00246),rand.uniform(.004,.0094))
+            bead((56,'84412a'),tip,rand.uniform(.00142,.00285),rand.uniform(.004,.0094))
     for i in range(n-1):
         if (i+1,m-1) not in tears:
-            strand((30,'95573c'),[rows[-1][i],rows[-1][i+1]],.00081,5)
+            strand((30,'995636'),[rows[-1][i],rows[-1][i+1]],.00071,5)
+    # Return a fine lip down the two sides of each split, leaving the
+    # background visible through the gap even when the fins turn edge-on.
+    for i,j in sorted(splits):
+        for a,b in ((i-1,i-1),(i,i+1)):
+            if (b,j) not in tears:
+                strand((30,'a8633c'),[rows[j-1][a],rows[j][a]],.00054,4)
+        if (i,j-1) not in tears:
+            strand((30,'8f4d31'),rows[j-1][i-1:i+1],.00044,4)
     # Close the gap between the casque and the front of the gill slit.
     keys=[(.086,1.624,-.257),(.112,1.618,-.23),(.118,1.563,-.205),
           (.104,1.502,-.173),(.103,1.427,-.216),(.084,1.328,-.251)]
