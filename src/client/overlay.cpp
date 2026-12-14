@@ -16,6 +16,10 @@ namespace undertow {
 using glm::vec2;
 using glm::vec4;
 
+// Below the seven glyph rows in the same atlas. A single quad shades the
+// clock without drawing a hard panel over the sky. See prototype/senses-clock.
+static constexpr int shadeY=512,shadeW=256,shadeH=64;
+
 Overlay::Overlay():atlas(side*side,0) {
     // Rasterize a local system face once. No text work on the GPU until requested.
 #ifdef _WIN32
@@ -81,6 +85,11 @@ Overlay::Overlay():atlas(side*side,0) {
     }
 #endif
     for(int y=0;y<4;y++)for(int x=0;x<4;x++)atlas[x+y*side]=255;
+    for(int y=0;y<shadeH;y++)for(int x=0;x<shadeW;x++){
+        const float dx=(2*x+1.f)/shadeW-1.f,dy=(2*y+1.f)/shadeH-1.f;
+        const float fade=1.f-glm::smoothstep(0.f,1.f,dx*dx+dy*dy);
+        atlas[x+(shadeY+y)*side]=static_cast<std::uint8_t>(255*fade+.5f);
+    }
     verts.reserve(4096);
 }
 
@@ -277,11 +286,16 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         auto total=(m.remaining+tickRate-1)/tickRate;
         const bool prep=m.phase==Phase::Prepare;
         std::snprintf(buf,sizeof buf,"%s    %02u:%02u",prep?"PREPARE":beaconActive(m)?"BEACON":"HUNT",total/60,total%60);
-        msg(buf,37*s,16,color,1.55f);
+        if(!v.contrast) {
+            const vec2 center(middle.x,37*s),span=vec2(169,36)*s;
+            quad(center-span,center+span,{.008f,.032f,.04f,.46f},
+                 vec2(0,shadeY)/float(side),vec2(shadeW,shadeY+shadeH)/float(side));
+        }
+        msg(buf,37*s,18,color,1.2f);
         if(synth){
             quad(middle-vec2(1.45f*s),middle+vec2(1.45f*s),white);
             if(me.focus>0) arc(middle,17*s,-pi/2,me.focus*2*pi-pi/2,aqua,2*s);
-            for(int i:{-1,1}) line({middle.x+i*79*s,37*s},{middle.x+i*92*s,37*s},aqua,s);
+            for(int i:{-1,1}) line({middle.x+i*86*s,37*s},{middle.x+i*99*s,37*s},aqua,s);
         } else {
             const float breath=s*(50+2*std::sin(v.seconds*2.2f));
             const float tracked=m.players[1-v.seat].focus;
