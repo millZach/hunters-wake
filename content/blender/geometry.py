@@ -59,6 +59,10 @@ def set_group(name):
 def geom(code, pts, faces, smooth=False, uv=None, wrap=False):
     coords, indices, flags = groups[prefix, code]
     n = len(coords)
+    # Painted castings carry corner and rim distances. Plain infill of
+    # the same colour can share their mesh but has no exposed edge.
+    if code[0]==54 and uv is None:
+        uv=[(1.,.5)]*len(pts)
     if uv is not None:
         # glTF has a top-left origin. Keep the seam on the last face of a
         # closed ring without duplicating the vertex or splitting its normal.

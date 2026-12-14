@@ -10,12 +10,62 @@ GASKET=(22,"151c1d")
 FLOOR=(33,"384440")
 
 
+def painted_case(mat,center,w,h,d,r,bevel,steps):
+    """Rounded casting. Its chart stores distances to a corner and a rolled edge."""
+    x,y,z=center
+    verts=[];faces=[];chart=[]
+    # Subdivide the straight runs only within reach of the exposed corners.
+    # No face-wide perspective projection or per-fragment curvature estimate.
+    perimeter=[]
+    for corner,(a,b) in enumerate(((1,1),(-1,1),(-1,-1),(1,-1))):
+        for j in range(steps+1):
+            t=(corner+j/steps)*pi*.5
+            perimeter.append((a*(w-r),b*(d-r),cos(t),sin(t),0.))
+        half=(d if corner%2 else w)-r
+        for delta in ((.12,2*half-.12) if half>.128 else (half,)):
+            if corner%2:edge=(a*(w-r),b*(half-delta),a,0.)
+            else:edge=(a*(half-delta),b*(d-r),0.,b)
+            perimeter.append((*edge,min(delta,2*half-delta)))
+
+    # The top and bottom bevels are tangent to both faces. End the bevel
+    # on a flat inset loop so the wide lid doesn't shade like a cushion.
+    n=len(perimeter)
+    inset=min(.12,.61*(min(w,d)-bevel))
+    def ring(elevation,radius,lip,flat=0.):
+        start=len(verts)
+        u=1.-flat/(w-bevel)
+        v=1.-flat/(d-bevel)
+        for cx,cz,nx,nz,corner in perimeter:
+            verts.append((x+u*(cx+radius*nx),y+elevation,z+v*(cz+radius*nz)))
+            chart.append((min(1.,(corner+flat+.13*radius)/.12),lip))
+        if start:
+            for j in range(n):
+                a=start+j;b=start+(j+1)%n
+                faces.append((a-n,a,b,b-n))
+    turns=3 if bevel>.009 else 2
+    def arc(side,j):
+        t=pi*.5*j/turns
+        ring(side*(h-bevel*(1.-cos(t))),r-bevel*(1.-sin(t)),.5+.5*side)
+    ring(-h,r-bevel,min(.5,inset/.24),inset)
+    for j in range(turns+1):arc(-1,j)
+    span=h-bevel
+    if span>.127:
+        for dy in (-span+.12,span-.12):ring(dy,r,.5)
+    else:ring(0.,r,.5)
+    for j in reversed(range(turns+1)):arc(1,j)
+    ring(h,r-bevel,max(.5,1.-inset/.24),inset)
+    faces.extend((tuple(range(n)),tuple(reversed(range(len(verts)-n,len(verts))))))
+    geom(mat,verts,faces,True,chart)
+
+
 def casing(mat,center,dims,r,steps=3):
     """An extruded rounded rectangle with bevels around its top and bottom."""
     x,y,z=center
     w,h,d=V(dims)*.5
     r=min(r,w*.95,d*.95)
     bevel=min(r*.46,.36*h)
+    if mat[0]==54:
+        return painted_case(mat,center,w,h,d,r,bevel,steps)
     verts=[]
     faces=[]
     n=(steps+1)*4

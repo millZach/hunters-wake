@@ -86,28 +86,45 @@ void marineCoating(Surface i,float3 n,float2 plane,float patch,float large,
               *saturate(.14+.76*sand.z+.66*(chip.a-.5));
     }
     if(cast) {
-        float along=grain4(float2(plane.x*85.,plane.y*1.84)+.16*sand.xy).b;
-        float wetLine=item.animation.y==0?1.-smoothstep(.57,.944,p.y+.11*(patch-.5)+.041*(fine.r-.5)):.33;
-        float shoulder=1.-smoothstep(.68,.976,max(max(abs(n.x),abs(n.y)),abs(n.z)));
-        float roughSpot=.44*flake.r+.32*large+.24*fine.r+.21*(.61-i.openness);
-        float worn=smoothstep(.456,.738,roughSpot+.074*(sand.g-.5)+.113*shoulder);
-        float wear=.47*sand.r+.26*fine.b+.21*flake.b+.186*worn+.107*shoulder-.049;
-        wear+=.411*(grit.r-.5)+.307*(chip.g-.5);
-        float lift=smoothstep(.547,.696,wear);
-        float split=smoothstep(.651,.696,wear);
-        float baseMetal=smoothstep(.694,.815,wear);
-        float3 enamel=i.color*(.81+.25*large+.17*along+.16*(fine.g-.5));
-        enamel*=1.-.31*wetLine;
-        float3 primer=lerp(float3(.187,.093,.051),float3(.494,.293,.131),sand.b);
-        float3 steel=lerp(float3(.287,.285,.274),float3(.697,.685,.623),grit.g);
-        float3 hull=lerp(enamel,primer,.32*worn);
-        hull*=1.-.31*lift;
-        hull=lerp(hull,primer,split);
-        mat.color=lerp(hull,steel,baseMetal);
-        mat.occlusion*=1.-.28*(lift-baseMetal);
-        mat.normal=normalize(n+(sand.gbr-.5)*(.043+.18*split)+.032*(fine.rgb-.5));
-        mat.metal=.089+.72*baseMetal;
-        mat.roughness=clamp(.293+.243*patch-.19*wetLine-.162*baseMetal+.132*lift,.115,.665);
+        // The casting's two channels measure distance to an impact corner
+        // and to a rolled rim. A plain panel carries (1,.5), well inside.
+        float2 rim=float2(i.uv.x,min(i.uv.y,1.-i.uv.y)*2.);
+        float edge=min(rim.x,rim.y)*.12;
+        float seam=1.-smoothstep(.0025,.033,edge+.005*(sand.g-.5));
+        float corner=1.-smoothstep(.00,.62,rim.x+.27*(fine.r-.5));
+        float side=1.-smoothstep(.29,.91,abs(n.y));
+        float4 scale=grainAt(q*26.7+.53*sand.xyz);
+        // Long streaks originate underneath a lip. Give the tail a narrow
+        // path through the paint while keeping it anchored to the part.
+        float along=p.x+.81*p.z;
+        float2 run=float2(along*74.+.21*(fine.y-.5),p.y*2.39+.13*scale.g);
+        float stream=smoothstep(.54,.85,grain4(run).g*.67+grain4(run*float2(2.1,1.67)).z*.33);
+        float tide=item.animation.y==0?1.-smoothstep(.51,.993,p.y+.132*(patch-.5)+.061*(fine.r-.5)):.23;
+        float drip=side*stream*smoothstep(.37,1.,i.uv.y);
+        float recess=saturate(1.13*(1.-i.openness));
+        float broad=.32*flake.r+.35*scale.r+.19*patch+.14*large;
+        float bed=smoothstep(.535,.78,broad+.161*recess+.052*tide+.09*corner+.155*drip);
+        float age=.41*scale.y+.33*sand.r+.16*fine.z+.10*flake.w
+                     +.196*bed+.131*seam+.052*corner+.084*drip+.056*recess;
+        age+=.251*(grit.g-.5)+.206*(chip.b-.5);
+        float open=smoothstep(.692,.799,age);
+        float split=smoothstep(.729,.763,age);
+        float burr=4.*open*(1.-open);
+        float bright=smoothstep(.757,.917,age)*saturate(.12+seam*.93+.12*corner-.65*recess);
+        float3 enamel=i.color*(.974+.25*(scale.b-.5)+.19*(large-.5)+.146*(fine.g-.5));
+        enamel*=1.-.27*tide-.11*drip;
+        float3 oxide=lerp(float3(.121,.075,.061),float3(.595,.272,.083),
+                          saturate(.34*scale.b+.49*sand.b+.27*grit.r-.27*recess));
+        float3 steel=lerp(float3(.254,.276,.26),float3(.74,.71,.608),grit.b);
+        float3 hull=lerp(enamel,oxide,.245*bed+.31*drip);
+        hull*=1.-.214*burr;
+        hull=lerp(hull,oxide,split);
+        mat.color=lerp(hull,steel,bright);
+        mat.occlusion*=1.-.2*burr-.14*recess;
+        float3 bump=(sand.gbr-.5)*(.043+.173*split+.251*burr)+.052*(fine.rgb-.5);
+        mat.normal=normalize(n+bump-n*dot(bump,n));
+        mat.metal=.069+.798*bright;
+        mat.roughness=clamp(.30+.197*patch-.144*tide-.169*bright+.21*split+.113*burr-.083*drip,.099,.75);
     } else {
         // Break up the edges of the measured oxide on the collars
         // and repaired paint strips instead of magnifying the original grain.

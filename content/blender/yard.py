@@ -106,10 +106,49 @@ def winch_end(x,h,z,s,n):
         tube(GASKET,p+.012*axis,p+.013*axis,.022,10)
 
 
+def reel_guard(x,z,n):
+    """A walkable open grating flush with the 1.658 m collision surface."""
+    edge=(54,'777966')
+    frame=(54,'62695e')
+    zinc=(49,'8a8a7a')
+    for s in (-1,1):
+        side=x+s*1.178
+        end=z+s*.748
+        casing(frame,(side,1.603,z),(.124,.11,1.63),.021)
+        casing(frame,(x,1.603,end),(2.242,.11,.134),.021)
+        strip=(54,'c59039')
+        casing(strip,(side+s*.058,1.614,z),(.012,.041,1.221),.005)
+        casing(strip,(x,1.614,end+s*.067),(1.87,.041,.013),.005)
+        for j in (-1,1):
+            p=x+j*1.157
+            casing(BLUE,(p,.928,end),(.089,1.275,.083),.019)
+            casing(frame,(p,.361,end),(.148,.126,.128),.021)
+            beam(TRIM,(p,1.261,end),(p-j*.28,1.564,end),.038,.049)
+            for h in (.356,1.457,1.597):
+                bolt((p,h,end+s*(.065 if h!=1.457 else .04)),s,.014,zinc)
+            # Steel detents in the side rail and round fasteners over the posts.
+            pos=V((p,1.657,end))
+            tube(GASKET,pos,pos+V((0,.002,0)),.029,14)
+            tube(zinc,pos,pos+V((0,.004,0)),.021,8,smooth=False)
+            for k in (-1,1):
+                socket=V((side+s*.059,1.604,z+j*.698+.041*k))
+                tube(IRON,socket,socket+V((s*.007,0,0)),.024,12)
+                tube(zinc,socket,socket+V((s*.015,0,0)),.016,6,smooth=False)
+        box(edge,(x,1.628,z+s*.415),(2.246,.054,.032))
+        if n%2:
+            inspection_plate(x+s*.66,1.602,end+s*.075,s,.15,n)
+    # Rectangular cells give a clear view through to the wound hose.
+    for k in range(-20,21):
+        box(zinc,(x+.054*k,1.642,z),(.009,.029,1.37))
+    for k in range(-11,12):
+        box((49,'716c5b'),(x,1.64,z+.058*k),(2.235,.016,.009))
+
+
 def winch(x,z,n):
     collider('reel_'+str(n),(x-1.24,0,z-.817),(x+1.24,1.658,z+.817))
     casing(EARTH,(x,.153,z),(2.48,.306,1.628),.064)
-    h=.94
+    reel_guard(x,z,n)
+    h=.89
     tube(METAL,(x-.855,h,z),(x+.855,h,z),.45,48)
     tube(DARK,(x-.873,h,z),(x+.873,h,z),.481,48)
     # Continuous coiled hose with a shallow spiral and two narrow tracer
@@ -158,6 +197,57 @@ def winch(x,z,n):
         for dx in (-.6,.6):
             box(METAL,(x+dx,.16,z+s*.825),(.38,.21,.021))
             inspection_plate(x+dx,.16,z+s*.842,s,.31,n*6+int(dx>0))
+
+
+def pump_panel(x,n):
+    """Both sides of these low-bay pump controls face a playable lane."""
+    z=-3.8
+    shell=(54,'77827b')
+    pale=(54,'87978d')
+    collar=(54,'4b5853')
+    zinc=(49,'a49d85')
+    collider('cabinet'+str(x),(x-.74,0,-4.2),(x+.74,2.26,-3.40))
+    casing(EARTH,(x,.114,z),(1.457,.228,.79),.026)
+    casing(shell,(x,1.193,z),(1.353,2.042,.662),.052)
+    for h in (.216,2.183):
+        casing(collar,(x,h,z),(1.412,.106,.787),.042)
+    casing((54,'828478'),(x,2.233,z),(1.48,.054,.80),.04)
+    for s in (-1,1):
+        def pt(u,h,off):
+            return V((x+s*u,h,z+s*off))
+        # Replaceable double skins, a compressed door gasket and exposed hinges.
+        box(GASKET,pt(0,1.196,.338),(1.269,1.856,.018))
+        casing(pale if s<0 else shell,pt(0,1.198,.352),(1.234,1.817,.038),.018)
+        for j in (-1,1):
+            u=j*.548
+            for h in (.406,1.05,1.977):
+                bolt(pt(u,h,.37),s,.017,zinc)
+            casing(collar,pt(j*.445,.716,.373),(.051,.61,.021),.009)
+            tube(IRON,pt(-.61,.952+j*.376,.367),pt(-.61,1.141+j*.376,.367),.028,12)
+        box((18,'d7a04d'),pt(0,.358,.374),(.94,.059,.004))
+        # Hooded ventilation slots on the dry end of the unit.
+        box((22,'262d2a'),pt(0,1.784,.373),(.908,.471,.011))
+        for k in range(7):
+            h=1.582+.065*k
+            casing(collar,pt(0,h,.382),(.912,.026,.024),.01,2)
+            box(pale,pt(0,h+.009,.397),(.897,.008,.009))
+        box(collar,pt(-.276,1.284,.377),(.421,.304,.014))
+        registration(FILM,pt(-.276,1.291,.386),s,.193,n)
+        inspection_plate(x+s*.213,1.226,z+s*.376,s,.303,n)
+        pilot=pt(.207,1.402,.369)
+        for mat,rad,off in ((GASKET,.059,.013),(zinc,.05,.019),(AMBER,.034,.029)):
+            tube(mat,pilot,pilot+V((0,0,s*off)),rad,18)
+        # The side is visible along the length of the flood passage.
+        u=x+s*.68
+        box(collar,(u,1.193,z),(.029,1.735,.522))
+        for j in (-1,1):
+            a=u+s*.033
+            b=z+j*.172
+            tube(zinc,(a,.235,b),(a,2.166,b),.018,12)
+            for h in (.348,.982,1.839,2.11):
+                tube(IRON,(a,h-.016,b),(a,h+.021,b),.027,12)
+        box(HAZARD,(u+s*.017,.574,z),(.007,.12,.295))
+        registration(FILM,(u+s*.017,1.612,z),s,.155,n,True)
 
 
 def service_islands():

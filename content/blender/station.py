@@ -1,6 +1,6 @@
 """Tide Station, with identical north and south access to the main deck."""
 from geometry import *
-from yard import glazing, service_islands
+from yard import glazing, pump_panel, service_islands
 from relay import hatch, scuppers
 from harbor import intake, service_pier
 from maintenance import lamp, pier_hardware, pipe_end, ceiling_lines
@@ -284,12 +284,7 @@ def details():
         for j in range(16):
             box((19,'b3a974'),(x,.009,-22.45+2.62*j),(.078,.012,1.65))
     service_pier()
-    set_group("APRON")
-    # Lamps, panel markers and a sealed pump cabinet in the lower bay.
-    for x in (-9.3,12.8):
-        slab(METAL,(x-.74,0,-4.2),(x+.74,2.26,-3.40),'cabinet'+str(x))
-        box(PAINT,(x,1.15,-3.36),(1.32,1.95,.12))
-        for j in range(5):
-            box(DARK,(x,1.52+j*.094,-3.27),(.92,.032,.06))
-        box(AMBER,(x+.28,1.3,-3.24),(.094,.081,.073))
+    set_group("SERVICE")
+    for number,x in enumerate((-9.3,12.8),21):
+        pump_panel(x,number)
     waterline()
