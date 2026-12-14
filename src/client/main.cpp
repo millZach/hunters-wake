@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "arrival.hpp"
 #include "controls.hpp"
 #include "motion.hpp"
 #include "play.hpp"
@@ -118,9 +119,6 @@ int run(const Options& opt) {
     if(opt.probe)return probe(opt,world);
     const bool inspect=!opt.shot.empty()||!opt.replay.empty();
     View view{};
-    auto scene=readScene(opt.map,world.fingerprint);
-    const auto rigs=scene.bind;
-    Inspection inspection(opt,world,rigs,view);
     if(!opt.side.empty() && opt.pad>=0) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
     Sdl sdl;
     fs::path prefs;
@@ -131,7 +129,6 @@ int run(const Options& opt) {
         }
     }
     Settings settings(view,prefs);
-    if(opt.captions)view.captions=true;
     Controller controller(inspect||opt.pilot||opt.hidden?-1:opt.pad);
     int width=opt.width,height=opt.height;
     SDL_Rect area{};
@@ -145,7 +142,17 @@ int run(const Options& opt) {
     if(!opt.side.empty()&&area.w>0) SDL_SetWindowPosition(win,
         area.x+(opt.side==L"left"?7:area.w/2+7),area.y+std::max(36,(area.h-height)/2));
     SDL_SetWindowMinimumSize(win,480,320);
-    if(!opt.hidden) SDL_ShowWindow(win);
+    if(!opt.hidden) {
+        SDL_ShowWindow(win);
+        if(!inspect && !opt.pilot) {
+            controller.read(0.f,true);
+            showArrival(win,controller.connected(),view.keys[9].c_str());
+        }
+    }
+    auto scene=readScene(opt.map,world.fingerprint);
+    const auto rigs=scene.bind;
+    Inspection inspection(opt,world,rigs,view);
+    if(opt.captions)view.captions=true;
     Telemetry metrics;
     Renderer renderer(win,opt.map.parent_path(),scene,world,opt.vsync,opt.metrics?&metrics:nullptr);
     scene={};

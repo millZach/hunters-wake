@@ -100,7 +100,8 @@ compile_shader(resolve resolvePS ps)
 compile_shader(overlay overlayVS vs)
 compile_shader(overlay overlayPS ps)
 add_custom_target(undertow_shaders DEPENDS ${COMPILED_SPV})
-add_executable(undertow_client src/client/main.cpp src/client/inspection.cpp src/client/renderer.cpp
+enable_language(RC)
+add_executable(undertow_client src/client/arrival.cpp src/client/arrival.rc src/client/main.cpp src/client/inspection.cpp src/client/renderer.cpp
   src/client/device.cpp src/client/swapchain.cpp src/client/pipelines.cpp src/client/visibility.cpp
   src/client/overlay.cpp src/client/audio.cpp src/client/play.cpp src/client/telemetry.cpp src/client/motion.cpp src/client/gait.cpp src/client/controls.cpp)
 file(GLOB FOLEY CONFIGURE_DEPENDS "content/audio/*.wav" "content/audio/*.txt" "content/audio/ears.bin")
@@ -111,6 +112,7 @@ add_custom_command(OUTPUT "${MAP_DIR}/audio/ready"
   DEPENDS ${FOLEY} VERBATIM)
 add_custom_target(undertow_audio DEPENDS "${MAP_DIR}/audio/ready")
 add_dependencies(undertow_client undertow_map undertow_shaders undertow_materials undertow_audio)
+target_include_directories(undertow_client PRIVATE "${PROJECT_SOURCE_DIR}/docs")
 target_include_directories(undertow_client SYSTEM PRIVATE "${STB_INCLUDE_DIR}")
 target_compile_definitions(undertow_client PRIVATE VK_NO_PROTOTYPES GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS)
 target_link_libraries(undertow_client PRIVATE SDL3::SDL3 glm::glm volk::volk undertow_network undertow_session nlohmann_json::nlohmann_json gdi32)

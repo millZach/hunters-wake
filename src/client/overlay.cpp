@@ -167,7 +167,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                 row("Stay on target for 1.15 seconds. Cover breaks the track.",0,130,16,white);
             } else {
                 row(v.pad?"Face your rival and close in. RT pulses.":"Face your rival and close in. Click to pulse.",0,102,19,white);
-                row("Your reach is automatic. A pulse delays the tag.",0,130,16,white);
+                row("Pulse breaks tracking but delays your automatic reach.",0,130,16,white);
             }
             line({left,top+158*u},{left+52*u,top+158*u},color,2*u);
             const auto movement=v.pad?"Left stick":v.keys[0]+" "+v.keys[2]+" "+v.keys[1]+" "+v.keys[3];
@@ -183,7 +183,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                 row(b,117,y,b.size()>37?15.f:17.f,white);y+=31;
             }
             row(synth?"Sprint sideways to dodge. Shelter recalls you once.":
-                      "You move faster in deep water. Shelter recalls you once.",0,353,16,white);
+                      "Water slows you less. Shelter recalls you once.",0,353,16,white);
             if(m.phase==Phase::Prepare)
                 row(v.pad?"Both built? D-pad up to start early.":"Both built? Enter to start early.",0,379,16,white);
             else row("At timeout the longer hold wins. Tags break ties.",0,379,16,white);
