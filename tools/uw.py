@@ -19,7 +19,7 @@ from undertow import BIN, ROOT, PROTOCOL, Session, agent_path
 LEVEL = BIN / "data/station.utw"
 GAME = BIN / "HuntersWake.exe"
 SERVER = BIN / "undertow_server.exe"
-VIEWS = ("low", "high", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel", "mantle", "encounter", "overlook",
+VIEWS = ("low", "high", "quay", "pier", "strand", "tunnel", "bridge", "roost", "cyborg", "alien", "kestrel", "mantle", "encounter", "overlook",
          "portrait", "carapace", "claws", "pack", "cell", "run", "run-alien",
          "crouch", "crouch-alien", "focus", "shelter", "stairs", "bay",
          "front", "front-alien", "jacket", "boots", "face", "blink", "chest-alien", "stride-alien",
@@ -78,7 +78,7 @@ def doctor(args):
 
 def build(args):
     if args.agent:
-        if args.reexport or args.hunters:
+        if args.reexport or args.hunters or args.station:
             raise ValueError("Run the desktop build with --reexport to regenerate Blender content.")
         from agent_build import build as build_agent
         exe = build_agent(args.offline)
@@ -96,6 +96,8 @@ def build(args):
         command.append("-Reexport")
     if args.hunters:
         command.append("-Hunters")
+    if args.station:
+        command.append("-Station")
     return subprocess.run(command, cwd=ROOT).returncode
 
 
@@ -355,7 +357,7 @@ def play(args):
     if args.hidden and not args.frames:
         raise ValueError("A hidden play session requires --frames N.")
     if os.name == "nt" and (args.build or not GAME.is_file() or not LEVEL.is_file() or not SERVER.is_file()):
-        status = build(argparse.Namespace(agent=False, headless=False, offline=False, reexport=False, hunters=False))
+        status = build(argparse.Namespace(agent=False, headless=False, offline=False, reexport=False, hunters=False, station=False))
         if status:
             return status
     require_game()
@@ -459,6 +461,7 @@ def cli():
     art = p.add_mutually_exclusive_group()
     art.add_argument("--reexport", action="store_true", help="Rebuild the level and hunters from Blender source.")
     art.add_argument("--hunters", action="store_true", help="Rebuild only the two hunters from Blender source.")
+    art.add_argument("--station", action="store_true", help="Rebuild only the island, station and equipment.")
     p = command("sim", sim, "Accept one JSON request per line on stdin. Try sim --describe.")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--file", type=Path, help="Read JSON Lines until the first failure.")

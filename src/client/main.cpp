@@ -174,6 +174,12 @@ View stationStudy(const World& w,std::wstring_view name) {
     v.eye={-3,eyeStanding,16};v.pitch=.073f;
     if(name==L"low"||name==L"high"){
         v.eye={-4.20f,1.66f,19.68f};v.yaw=.055f;v.pitch=.056f;
+    } else if(name==L"quay") {
+        v.eye={7.20f,1.72f,18.66f};v.yaw=-.46f;v.pitch=.079f;v.fov=59.f;
+    } else if(name==L"pier") {
+        v.eye={-4.32f,1.57f,3.97f};v.yaw=-.418f;v.pitch=.104f;v.fov=64.f;
+    } else if(name==L"strand") {
+        v.eye={-5.908f,.917f,3.711f};v.yaw=.432f;v.pitch=-.396f;v.fov=52.f;
     } else if(name==L"tunnel") {
         v.eye={7.56f,1.54f,5.74f};v.yaw=-.039f;
     } else if(name==L"roost") {
@@ -257,7 +263,7 @@ View stationStudy(const World& w,std::wstring_view name) {
     } else if(name==L"overlook") {
         v.eye={-27,18,31};v.yaw=.708f;v.pitch=-.358f;
     } else throw std::runtime_error("Unknown view. Run HuntersWake --help for the list.");
-    if(name==L"high"||name==L"tunnel"||name==L"bridge") {
+    if(name==L"high"||name==L"quay"||name==L"tunnel"||name==L"bridge") {
         m.water=.75f;m.phase=Phase::Hunt;m.remaining=80*tickRate;v.hunt=1;
     }
     return v;
@@ -424,7 +430,7 @@ int run(const Options& opt) {
     if(opt.help){
         std::cout<<"Hunters Wake  /  Undertow\n"
             "  --practice (default) [--record match.jsonl] | --join [--port N] [--impaired]\n"
-            "  --view low|high|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay|beacon|guide|guide-alien\n"
+            "  --view low|high|quay|pier|strand|tunnel|bridge|roost|cyborg|alien|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay|beacon|guide|guide-alien\n"
             "         temple|nape|crest|gills|profile|profile-alien|back|back-alien|sensor|sensor-front|sensor-left\n"
             "         front|front-alien|jacket|face|blink|boots|chest-alien|stride-alien\n"
             "  --role kestrel|mantle --difficulty relaxed|standard|veteran --seed N  Practice settings\n"

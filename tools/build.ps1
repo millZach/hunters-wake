@@ -2,6 +2,7 @@
 param(
     [switch]$Reexport,
     [switch]$Hunters,
+    [switch]$Station,
     [switch]$Offline,
     [switch]$ConfigureOnly,
     [switch]$Headless,
@@ -69,8 +70,10 @@ try {
         & "$pkg\vcpkg.exe" @install
         Confirm-ExitCode 'Installing engine dependencies'
     }
-    if ($Hunters -and $Reexport) { throw 'Choose either a full export or just the hunters.' }
-    if ($Reexport -or $Hunters -or !(Test-Path -LiteralPath 'content/tide-station.glb') -or !(Test-Path -LiteralPath 'content/hunters.glb')) {
+    if (([int]$Hunters.IsPresent + [int]$Station.IsPresent + [int]$Reexport.IsPresent) -gt 1) {
+        throw 'Choose one Blender export type. Use -Reexport, -Hunters or -Station.'
+    }
+    if ($Reexport -or $Hunters -or $Station -or !(Test-Path -LiteralPath 'content/tide-station.glb') -or !(Test-Path -LiteralPath 'content/hunters.glb')) {
         $blender = $env:BLENDER_EXE
         if (!$blender) {
             $blender = Get-ChildItem -Path "$env:ProgramFiles\Blender Foundation\Blender *\blender.exe" -File |
@@ -79,6 +82,7 @@ try {
         if (!$blender) { throw 'Set BLENDER_EXE to Blender 5.2 or use the pre-exported station.' }
         $artArgs = @()
         if ($Hunters -and (Test-Path -LiteralPath 'content/tide-station.glb')) { $artArgs = @('--','--actors-only') }
+        if ($Station -and (Test-Path -LiteralPath 'content/hunters.glb')) { $artArgs = @('--','--station-only') }
         & $blender -b --factory-startup --python-exit-code 1 -P 'content/blender/tide_station.py' @artArgs
         Confirm-ExitCode 'Exporting Tide Station'
     }

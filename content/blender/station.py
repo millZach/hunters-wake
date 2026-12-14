@@ -2,6 +2,8 @@
 from geometry import *
 from yard import glazing, hatch, service_islands
 from harbor import intake, service_pier
+from maintenance import lamp, pier_hardware, pipe_end, ceiling_lines
+from intertidal import waterline
 
 
 def dish(at):
@@ -43,15 +45,6 @@ def beacon(x,y,z):
     tube((7,'ff7446'),(x,y+7.38,z),(x,y+7.62,z),.094)
     for i in range(5):
         tube(METAL,(x-.8,y+5.1+.27*i,z),(x+.8,y+5.1+.27*i,z),.017,5)
-
-
-def lamp(x,y,z,s=1,c=AMBER):
-    box(DARK,(x,y,z),(.27,.52,.15))
-    tube(c,(x,y-.16,z+s*.1),(x,y+.16,z+s*.1),.105,10)
-    for oy in (-.18,-.065,.065,.18):
-        tube(METAL,(x,y+oy-.011,z+s*.1),(x,y+oy+.011,z+s*.1),.122,10)
-    for ox in (-.073,.073):
-        tube(DARK,(x+ox,y-.18,z+s*.19),(x+ox,y+.18,z+s*.19),.009,5)
 
 
 def room(x1,x2,z1,z2,roof,name):
@@ -120,27 +113,33 @@ def stairs(s):
     for j in range(21):
         h=3.6-(j+.45)*3.6/21
         z=z0+s*(j+.48)*8/21
-        box((13,'494643'),(1.8,h-.079,z),(3.54,.109,.368))
-        # Real pickets cast through gaps at the tread lip and catch wet light.
-        for k in range(61):
-            box((33,'636357'),(.063+k*.0579,h-.019,z),(.012,.047,.326))
+        # Open galvanized treads leave the service bay visible between
+        # footfalls. A folded return and a serrated nosing take the wear.
+        for k in range(59):
+            box((49,'75776c'),(.066+k*.0598,h-.019,z),(.011,.048,.345))
         for k in (-1,0,1):
-            box((33,'4d524e'),(1.8,h-.013,z+k*.112),(3.518,.033,.014))
-        box(TREAD,(1.8,h-.067,z+.18*s),(3.6,.14,.055))
-        box(RUST if j%5 else YELLOW,(1.8,h+.008,z+.175*s),(3.53,.018,.046))
+            box((49,'58534a'),(1.8,h-.013,z+k*.112),(3.518,.033,.014))
+        for x in (.15,1.8,3.45):
+            box((49,'614735'),(x,h-.052,z),(.061,.089,.353))
+        box((48,'7e442d'),(1.8,h-.041,z+.182*s),(3.6,.083,.028))
+        box((48,'cc682e') if j%5 else (48,'df9b35'),(1.8,h+.003,z+.165*s),(3.53,.019,.066))
+        box((49,'827e70'),(1.8,h+.009,z+.194*s),(3.51,.013,.012))
+        box((49,'716757'),(1.8,h-.066,z+.159*s),(3.52,.015,.077))
+        box((49,'4a4641'),(1.8,h-.026,z-.171*s),(3.53,.056,.018))
         for x in (.28,3.32):
             box(STEEL,(x,h+.012,z),(.074,.02,.24))
             for off in (-.074,.074):
                 tube(METAL,(x,h+.012,z+off),(x,h+.032,z+off),.024,6)
         for x in (.112,1.8,3.488):
-            bolt((x,h-.069,z+s*.213),s,.017)
+            bolt((x,h-.041,z+s*.197),s,.016)
         for x in (.86,2.74):
             box((33,'373a36'),(x,h+.013,z+.115*s),(.78,.016,.054))
             for k in range(7):
                 box((33,'93845e'),(x+(k-3)*.105,h+.022,z+.116*s),(.025,.006,.042))
     for x in (.026,3.574):
         a=V((x,3.6,z0)); b=V((x,0,z1))
-        beam(TREAD,a-V((0,.172,0)),b-V((0,.172,0)),.178,.33)
+        beam((48,'b65d2e'),a-V((0,.172,0)),b-V((0,.172,0)),.126,.294)
+        beam((49,'5e473b'),a-V((0,.319,0)),b-V((0,.319,0)),.176,.033)
         beam(RAIL,a-V((0,.064,0)),b-V((0,.064,0)),.195,.06)
         rails(a,b,7,RAIL,.046,1.14)
         for k in range(1,4):
@@ -167,17 +166,19 @@ def deck():
         for z in (1.68,-5.68):
             slab(LIGHT,(x1-.06,-.05,z-.36),(x2+.06,3.19,z+.36),'pier_'+str(i)+'_'+str(z))
             box(EARTH,((x1+x2)/2,.39,z),(x2-x1+.22,.78,.86))
+            pier_hardware(x1,x2,z,1 if z>0 else -1,i)
             box(EARTH,((x1+x2)/2,2.89,z),(x2-x1+.4,.43,1.01))
     for s,z in ((1,2),(-1,-6)):
-        box(PAINT,(2,3.31,z+s*.03),(26.15,.46,.15))
+        ceiling_lines(s)
+        box((0,'949687'),(2,3.31,z+s*.03),(26.15,.46,.15))
         for k in range(26):
             box(EARTH,(-10.5+k,3.28,z+s*.114),(.031,.49,.035))
         for a,b in [(-10.9,-.03),(3.63,14.94)]:
             rails((a,3.61,z),(b,3.61,z),9)
             collider(f'deck_edge_{a}_{z}',(a,3.60,z-.04),(b,4.63,z+.04))
         lamp(-5.18,2.25,z+s*.12,s)
-        lamp(10.52,2.25,z+s*.12,s,AMBER)
-        for x in (4.58,10.35):
+        lamp(10.52,2.25,z+s*.12,s)
+        for x in (4.58,10.274):
             box((18,'d8a343'),(x,1.33,z+s*.135),(.25,1.5,.055))
         stairs(s)
     for x in (-11,15):
@@ -194,6 +195,8 @@ def deck():
     for x in (-9.86,-8.77,-6.2,-3,-2.5,5.12,5.42,5.76,6.13,8.94,9.28,9.66):
         r=rnd(.061,.147)
         tube(rng.choice([TREAD,METAL,STEEL]),(x,2.82,-6.16),(x,2.82,2.16),r,9)
+        for s in (-1,1):
+            pipe_end(x,-2+s*4.16,2.82,s,r)
         for z in (-5,0,1.5):
             tube(DARK,(x,2.82,z-.048),(x,2.82,z+.048),r+.045,9)
     for z in (-5.15,-3.04,-.92,1.18):
@@ -218,10 +221,12 @@ from outfitting import cargo as crate, bolt, registration, FILM, TRIM, MOUNT
 
 def details():
     service_islands()
+    set_group("CARGO")
     for x,z,w,h in ((-7.3,5.7,2.21,1.47),(-9.47,5.7,1.8,.97),(12.4,8.8,2.15,1.62),
                     (14.25,8.66,1.33,1.22),(11.7,-13.1,2,1.42),(-7.8,-9.62,2.28,1.73),
                     (-9.94,-10.05,1.72,1.02),(16.4,-18,1.85,1.38)):
         crate(x,z,0,w,h,1.56)
+    set_group("APRON")
     for z in (-18,-9,4,14):
         x=18.3
         slab(CON,(x-.44,-.15,z-.43),(x+.44,5.34,z+.43),f'pylon_{z}')
@@ -257,9 +262,16 @@ def details():
     for z in (-22,17,8,-10):
         for side in (-1,1):
             x=16.4 if side==1 else -13.8
-            tube(RUBBER,(x,.032,z),(x,.15,z),.47,16)
-            tube(YELLOW,(x,.15,z),(x,.44,z),.36,16,.28)
-            ellipsoid(YELLOW,(x,.45,z),(.275,.247,.275),12,7)
+            tube((49,'534d44'),(x,0,z),(x,.082,z),.49,28)
+            tube(RUBBER,(x,.08,z),(x,.15,z),.412,28,.391)
+            tube((48,'cf9126'),(x,.145,z),(x,.44,z),.36,28,.27)
+            tube((49,'71634b'),(x,.411,z),(x,.453,z),.295,28)
+            ellipsoid((48,'efb739'),(x,.448,z),(.275,.241,.275),26,12)
+            tube(RUBBER,(x,.679,z),(x,.687,z),.069,16)
+            for k in range(8):
+                theta=k*tau/8
+                a=V((x+.446*cos(theta),.082,z+.446*sin(theta)))
+                tube((49,'665e4c'),a,a+V((0,.036,0)),.024,6,smooth=False)
     for x in (-12.5,16.1):
         for j in range(16):
             box((19,'b3a974'),(x,.009,-22.45+2.62*j),(.078,.012,1.65))
@@ -273,67 +285,3 @@ def details():
             box(DARK,(x,1.52+j*.094,-3.27),(.92,.032,.06))
         box(AMBER,(x+.28,1.3,-3.24),(.094,.081,.073))
     waterline()
-
-
-def waterline():
-    """Small-scale tide marks, plant debris, mooring ropes and rubber fenders."""
-    # A private seed keeps dressing independent of changes to the landscape.
-    rand=Random(16767)
-    r=rand.uniform
-    set_group('INTERTIDAL')
-    for sign in (-1,1):
-        z=19.05 if sign==1 else -23.05
-        x=-6.36 if sign==1 else 7.27
-        box(METAL,(x,.051,z),(1.36,.102,.98))
-        tube(RUST,(x,.072,z),(x,.505,z),.222,17,.173)
-        tube(DARK,(x,.47,z),(x,.586,z),.327,19)
-        for j in range(5):
-            t=j/5
-            last=None
-            for k in range(21):
-                a=k*tau/20+.072*j
-                p=V((x+cos(a)*(.236+.093*t),.118+.065*j+.013*cos(a),z+sin(a)*(.247+.052*t)))
-                if last is not None:tube((17,'a08759'),last,p,.037,7,caps=False)
-                last=p
-        cable((17,'846642'),(x-.25,.39,z),(x+.18,.1,z-sign*1.78),.09,.043)
-        float_pos=V((x+.12,.34,z-sign*1.78))
-        ellipsoid((1,'c28520'),float_pos,(.274,.304,.33),18,13)
-        for y in (-.12,.12):
-            tube(RUBBER,float_pos+V((0,y-.023,0)),float_pos+V((0,y+.023,0)),.295,21)
-        for i in range(68):
-            p=V((x+r(-.81,.46),.01,z-sign*r(.3,3.1)))
-            if i%3:seaweed(p,rand)
-        for pier in (-10.61,-5.18,-.19,4.21,10.52,14.58):
-            for k in range(45):
-                nx=pier+r(-.39,.39)
-                h=r(.02,.78)
-                nz=-2+sign*4.116
-                d=r(.009,.051)
-                ellipsoid((4,'9b977d'),(nx,h,nz),(d,d*.73,d*.78),6,4,.25)
-            for k in range(9):
-                seaweed(V((pier+r(-.6,.6),.013,-2+sign*r(4.15,4.31))),rand)
-        for k in range(31):
-            seaweed(V((rand.choice([r(-.24,.3),r(3.19,3.86)]),.006,-2+sign*r(11.98,12.59))),rand)
-    for i in range(80):
-        seaweed(V((r(-14.81,-14.03),.007,r(-22,19))),rand)
-    for x in (-14.73,):
-        for z in (-18,-11,-4,3,12):
-            tube(RUBBER,(x-.294,-1.4,z),(x-.294,.17,z),.271,17)
-            for j in range(4):
-                tube(TREAD,(x-.294,-1+j*.28,z),(x-.294,-.95+j*.28,z),.294,17)
-
-
-def seaweed(p,rand):
-    a=rand.uniform(-pi,pi)
-    d=V((cos(a),0,sin(a)))
-    right=V((-sin(a),0,cos(a)))
-    length=rand.uniform(.18,.87)
-    width=rand.uniform(.019,.071)
-    vertices=[]; faces=[]
-    for j in range(8):
-        t=j/7
-        center=p+length*t*d+V((0,.044*abs(sin(5*t)),0))+.092*right*sin(8*t)
-        half_width=width*sin(.08+3*t)
-        vertices.extend([center-right*half_width,center+right*half_width+V((0,.017,0))])
-        if j:faces.append((2*j-2,2*j,2*j+1,2*j-1))
-    geom((9,rand.choice(['51411e','705323','4e5522','34361b'])),vertices,faces,True)

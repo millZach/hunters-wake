@@ -5,7 +5,7 @@
 #define STBI_NO_STDIO
 #include <stb_image.h>
 #include <glm/packing.hpp>
-#include "undertow/surfaces.hpp"
+#include "ground.hpp"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -40,7 +40,7 @@ struct Scan {
 };
 }
 int main(int argc,char** argv) try {
-    if(argc!=3)throw std::runtime_error("Usage: undertow_surfaces <scan folder> <output.usf>");
+    if(argc!=4)throw std::runtime_error("Usage: undertow_surfaces <scan folder> <output.usf> <map.utw>");
     fs::path root=argv[1],target=argv[2];
     std::vector<unsigned char> color(planeBytes),surface(planeBytes);
     for(unsigned i=0;i<layers;i++) {
@@ -75,6 +75,14 @@ int main(int argc,char** argv) try {
             color[j]=c[0];color[j+1]=c[1];color[j+2]=c[2];color[j+3]=alpha?alpha->at(x,y)[0]:a[0];
             surface[j]=n[0];surface[j+1]=n[1];surface[j+2]=a[1];surface[j+3]=a[2];
         }
+    }
+    // Concrete has no metal response. Use the two unused metalness channels
+    // for ground illumination and retain the existing texture-array budget.
+    {
+        const auto world=undertow::readWorld(argv[3]);
+        const auto scene=undertow::readScene(argv[3],world.fingerprint);
+        GroundContact{{-16,-25},{38,46},0.f}.bake(scene,surface.data()+3);
+        GroundContact{{-12,-7},{28,10},3.60f}.bake(scene,surface.data()+4*side*side+3);
     }
     auto hdr=bytes(root/"cannon_2k.hdr");
     int w,h,c;

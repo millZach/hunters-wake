@@ -2,9 +2,9 @@
 from geometry import *
 from outfitting import casing,bolt,inspection_plate,registration,FILM,TRIM,MOUNT,INK,GASKET
 
-SEA=(33,'486163')
-BLUE=(33,'435355')
-IRON=(33,'443f38')
+SEA=(54,'577679')
+BLUE=(54,'526268')
+IRON=(49,'514941')
 HAZARD=(18,'c18f3e')
 
 
@@ -41,15 +41,80 @@ def cabinet(x,z,n):
                 tube(MOUNT,(u,h,v),(u,h+.04,v),.064,12)
 
 
+def winch_end(x,h,z,s,n):
+    """Stepped cast flange, a worn lip and a greased hub on the drum axis."""
+    axis=V((s,0,0))
+    c=V((x,h,z))
+    lip=(49,'9a8667')
+    painted=(48,'b15830')
+    steel=(49,'77766c')
+    iron=(49,'3c3f3e')
+    rim=(54,'58443a')
+    def pos(d,r,a):
+        return c+axis*d+V((0,r*cos(a),r*sin(a)))
+    def lathe(mat,rows,steps,blend=False):
+        vs=[];fs=[]
+        for j,(d,r) in enumerate(rows):
+            for k in range(steps):
+                vs.append(pos(d,r,k*tau/steps))
+                if j:
+                    a=(j-1)*steps+k
+                    b=(j-1)*steps+(k+1)%steps
+                    fs.append((a,a+steps,b+steps,b))
+        geom(mat,vs,fs,blend)
+    # Rolled edges curve into the flat face. Keep the profile boundaries
+    # separate so the broad machined rings stay flat.
+    lathe(painted,[(0,.178),(0,.685)],80)
+    lathe(painted,[(0,.685),(.012,.701),(.088,.701),(.102,.688)],80,True)
+    lathe(painted,[(.102,.688),(.102,.573)],80)
+    lathe(lip,[(.016,.707),(.018,.716),(.033,.716),(.036,.707)],80,True)
+    lathe(steel,[(.076,.701),(.081,.714),(.098,.714),(.111,.701),(.111,.685)],80,True)
+    lathe(iron,[(.102,.625),(.122,.618),(.124,.61),(.124,.574)],80)
+    lathe(steel,[(.124,.574),(.138,.564),(.138,.556),(.132,.551)],80,True)
+    lathe(rim,[(.119,.56),(.119,.193)],72)
+    lathe(iron,[(.12,.282),(.157,.266),(.17,.238),(.171,.223)],56,True)
+    lathe(painted,[(.15,.228),(.29,.222),(.3,.218),(.3,.179)],48)
+    lathe(iron,[(.3,.19),(.325,.19),(.338,.169),(.338,.101)],48,True)
+    lathe(steel,[(.335,.129),(.362,.129),(.367,.123),(.367,.085)],40)
+    tube(iron,pos(.338,0,0),pos(.37,0,0),.096,16,smooth=False)
+    for j in range(12):
+        a=tau*j/12
+        tangent=V((0,-sin(a),cos(a)))
+        # A cast stiffener flares toward the centre. The bolts and washers
+        # sit just outside its narrow end.
+        pts=[]
+        for d,side in ((.117,-1),(.117,1),(.153,1),(.153,-1)):
+            for rad,half in ((.262,.036),(.427,.018)):
+                pts.append(pos(d,rad,a)+tangent*(side*half))
+        geom(iron,pts,[(0,1,3,2),(2,3,5,4),(4,5,7,6),(6,7,1,0),(1,7,5,3)])
+        p=pos(.116,.477,a)
+        tube(GASKET,p,p+axis*.009,.051,12)
+        tube(steel,p+axis*.009,p+axis*.019,.045,12)
+        tube(iron,p+axis*.019,p+axis*.043,.032,6,smooth=False)
+        tube(lip,p+axis*.043,p+axis*.05,.017,9)
+        if j%2:
+            p=pos(.337,.149,a)
+            tube(steel,p,p+axis*.02,.019,6,smooth=False)
+        if (j+n)%4==0:
+            p=pos(.107,.651,a)
+            beam((48,'ddab50'),p-.073*tangent,p+.073*tangent,.012,.038)
+    # Recessed balance plugs alternate around the end plate.
+    for k in range(6):
+        a=tau*(k+.25)/6
+        p=pos(.116,.392,a)
+        tube(iron,p,p+.012*axis,.041,12)
+        tube(GASKET,p+.012*axis,p+.013*axis,.022,10)
+
+
 def winch(x,z,n):
     collider('reel_'+str(n),(x-1.24,0,z-.817),(x+1.24,1.658,z+.817))
     casing(EARTH,(x,.153,z),(2.48,.306,1.628),.064)
     h=.94
-    tube(METAL,(x-1.111,h,z),(x+1.111,h,z),.45,24)
+    tube(METAL,(x-.855,h,z),(x+.855,h,z),.45,48)
     tube(DARK,(x-.873,h,z),(x+.873,h,z),.481,48)
     # Continuous coiled hose with a shallow spiral and two narrow tracer
     # lines. Its side silhouette stays round even with the camera alongside.
-    sides=42
+    sides=58
     winds=24
     points=[]
     faces=[]
@@ -66,7 +131,7 @@ def winch(x,z,n):
                 k=(i-1)*9
                 m=(j+1)%9
                 faces.append((k+j,k+9+j,k+9+m,k+m))
-    geom((22,'433e36'),points,faces,True)
+    geom((22,'4c473f'),points,faces,True)
     for off in (-.623,.47):
         for i in range(sides):
             a=tau*i/sides
@@ -75,23 +140,20 @@ def winch(x,z,n):
             tube((33,'af914e'),point(a),point(a+tau/sides),.013,6,caps=False)
     for s in (-1,1):
         a=x+s*.854
-        tube((1,'8a4328'),(a,h,z),(a+s*.111,h,z),.709,54)
-        for dx in (.006,.098):
-            tube((6,'7a6e62'),(a+s*dx,h,z),(a+s*(dx+.014),h,z),.715,54)
-        tube(TRIM,(a+s*.11,h,z),(a+s*.131,h,z),.618,52)
-        tube(METAL,(a+s*.129,h,z),(a+s*.153,h,z),.556,52)
-        tube(TREAD,(a+s*.151,h,z),(a+s*.357,h,z),.227,20)
-        tube(STEEL,(a+s*.345,h,z),(a+s*.37,h,z),.164,12)
-        for j in range(12):
-            r=tau*j/12
-            p=V((a+.157*s,h+.48*cos(r),z+.48*sin(r)))
-            tube(MOUNT,p,p+V((.024*s,0,0)),.035,6)
+        winch_end(a,h,z,s,n)
         for k in (-1,1):
             beam(BLUE,(a+.23*s,.27,z+.55*k),(a+.23*s,1.054,z+.04*k),.18,.126)
             box(HAZARD,(a+.23*s,.31,z+.57*k),(.25,.107,.241))
-        tube(RAIL,(x-.994,1.16,z+.69*s),(x+.994,1.16,z+.69*s),.034,10)
+        strand(RAIL,[(x+u,v,z+.69*s) for u,v in (
+            (-.975,.29),(-.975,1.076),(-.959,1.126),(-.918,1.155),(-.862,1.16),
+            (.862,1.16),(.918,1.155),(.959,1.126),(.975,1.076),(.975,.29))],.034,12)
         for w in (-.975,.975):
-            tube(TREAD,(x+w,.29,z+.69*s),(x+w,1.16,z+.69*s),.036,10)
+            for y in (.305,.957):
+                tube(IRON,(x+w,y,z+.69*s),(x+w,y+.074,z+.69*s),.053,12)
+            casing(METAL,(x+w,.329,z+.69*s),(.19,.068,.184),.023,2)
+            for j in (-1,1):
+                p=V((x+w+j*.067,.356,z+.713*s))
+                tube(MOUNT,p,p+V((0,.038,0)),.016,6,smooth=False)
         box((18,'c1a36d'),(x,.16,z+.815*s),(2.22,.078,.015))
         for dx in (-.6,.6):
             box(METAL,(x+dx,.16,z+s*.825),(.38,.21,.021))
@@ -99,6 +161,7 @@ def winch(x,z,n):
 
 
 def service_islands():
+    set_group("SERVICE")
     # Two equivalent opportunities to break sight on each half of the quay.
     # The central stairs and the path from each spawn to its first cell stay free.
     for n,side in enumerate((-1,1)):

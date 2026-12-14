@@ -25,6 +25,9 @@ art = root/'out'/'art'
 art.mkdir(exist_ok=True,parents=True)
 # Character edits can bypass both the scenery generator and its export.
 cast_only = '--actors-only' in sys.argv
+station_only = '--station-only' in sys.argv
+if station_only and cast_only:
+    raise ValueError("Choose either --actors-only or --station-only")
 if not cast_only:
     set_group("STATION")
     deck()
@@ -44,8 +47,9 @@ if not cast_only:
     ):
         marker(name, xyz)
 
-kestrel()
-mantle()
+if not station_only:
+    kestrel()
+    mantle()
 flush()
 # Tailor Kestrel's jacket, limbs and webbing to the narrow shoulder profile.
 # Joint pivots follow the same lateral adjustment in rig.skeleton.
@@ -69,11 +73,18 @@ for ob in bpy.context.scene.objects:
                 v.co.x=math.copysign(.288+(abs(v.co.x)-.282)*.908,v.co.x)
             v.co.x*=.872
         ob.data.update()
-for prefix,radius in (('CYB',.088),('ALI',.107),('CELL',.097),('COVER',.16)):
-    if not cast_only or prefix in ("CYB","ALI"):
-        accessibility(prefix,radius)
-bind("CYB")
-bind("ALI")
+if not station_only:
+    accessibility("CYB",.088)
+    accessibility("ALI",.107)
+if not cast_only:
+    accessibility("CELL",.097)
+    accessibility("COVER",.16)
+    accessibility("CARGO",.132,10)
+    accessibility("SERVICE",.144,8)
+    accessibility("INTERTIDAL",.08,7)
+if not station_only:
+    bind("CYB")
+    bind("ALI")
 
 def export(filename, actors):
     bpy.context.view_layer.update()
@@ -93,8 +104,10 @@ def export(filename, actors):
 
 bpy.context.preferences.filepaths.save_version=0
 if not cast_only:
-    bpy.ops.wm.save_as_mainfile(filepath=str(art/'Tide Station.blend'),compress=True)
+    scene_file = 'Station.blend' if station_only else 'Tide Station.blend'
+    bpy.ops.wm.save_as_mainfile(filepath=str(art/scene_file),compress=True)
     export('tide-station.glb',False)
 else:
     bpy.ops.wm.save_as_mainfile(filepath=str(art/'Hunters.blend'),compress=True)
-export('hunters.glb',True)
+if not station_only:
+    export('hunters.glb',True)

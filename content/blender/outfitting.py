@@ -1,7 +1,7 @@
 """Station hardware. All customer-facing details use real world dimensions."""
 from geometry import *
 
-CASE=(33,"d38c2c")
+CASE=(54,"e79c2f")
 TRIM=(33,"606a63")
 MOUNT=(6,"5d6565")
 FILM=(34,"c4c5ae")
@@ -97,11 +97,11 @@ def tide_beacon(center):
 def energy_cell():
     set_group("CELL")
     casing(GASKET,(0,.061,0),(.719,.089,.458),.041)
-    casing(TRIM,(0,.205,0),(.681,.294,.427),.035)
+    casing((54,"58605a"),(0,.205,0),(.681,.294,.427),.035)
     casing(METAL,(0,.322,0),(.737,.052,.473),.049)
     casing(GASKET,(0,.346,0),(.72,.019,.47),.035)
     casing(CASE,(0,.389,0),(.732,.084,.466),.042)
-    casing((33,"e2a844"),(0,.427,0),(.566,.027,.354),.019)
+    casing((54,"edb34c"),(0,.427,0),(.566,.027,.354),.019)
     casing(METAL,(0,.443,0),(.287,.011,.119),.023)
     for s in (-1,1):
         # Rubber shock rails, four recessed saddle latches and hinge pins.
@@ -162,32 +162,51 @@ def inspection_plate(x,y,z,s,width,number):
 
 def anchor():
     set_group("COVER")
-    casing(FLOOR,(0,.814,0),(2.30,1.56,.606),.074)
+    paint=(54,'596d68')
+    worn=(49,'727268')
+    casing((54,'424a45'),(0,.814,0),(2.30,1.56,.606),.074)
     for x in (-1.11,-.427,.427,1.11):
         casing(METAL,(x,.807,0),(.102,1.59,.716),.032)
-        casing(TREAD,(x,.074,0),(.174,.148,.749),.029)
+        casing((48,'8c4827'),(x,.074,0),(.174,.148,.749),.029)
         for y in (.25,1.238,1.54):
             casing(TRIM,(x,y,0),(.126,.091,.726),.022)
     casing(MOUNT,(0,1.599,0),(2.363,.081,.713),.034)
     casing(GASKET,(0,1.64,0),(2.28,.018,.67),.028)
+    # One continuous set of panel covers spans the front and back.
+    for x in (-.779,.779):
+        for y in (.214,.762,1.308):
+            casing(paint,(x,y,0),(.548,.284,.656),.024)
     for s in (-1,1):
         inspection_plate(-.77*s,1.306,s*.332,s,.276,71)
         for x in (-.779,.779):
             for y in (.214,.762,1.308):
-                casing((33,"586962"),(x,y,0),(.548,.284,.656),.024)
                 for k in (-1,1):
                     bolt((x+k*.197,y,s*.329),s,.018)
             for y in (.49,1.043):
                 box(GASKET,(x,y,s*.306),(.475,.23,.045))
                 for k in range(6):
-                    box(MOUNT,(x,y-.097+k*.037,s*.336),(.463,.019,.028))
+                    v=y-.097+k*.037
+                    box(paint,(x,v,s*.336),(.463,.019,.028))
+                    box(worn,(x,v-.009,s*.352),(.461,.007,.008))
+            for edge in (-1,1):
+                u=x+.263*edge
+                for v in (.413,1.166):
+                    tube(worn,(u,v,s*.34),(u,v+.096,s*.34),.012,7)
             box((18,'b09253'),(x,1.502,s*.346),(.443,.084,.026))
         box(RUBBER,(0,.89,s*.31),(.7,.88,.04))
-        box(TRIM,(0,.89,s*.338),(.63,.83,.023))
+        box(paint,(0,.89,s*.338),(.63,.83,.023))
         registration(FILM,(0,.94,s*.351),s,.228,7)
         for side in (-1,1):
             for y in (.521,1.24):
                 bolt((side*.249,y,s*.352),s,.016)
+        for u in (-.425,.425,-1.109,1.109):
+            for v in (.25,1.238,1.54):
+                bolt((u,v,s*.364),s,.013,worn)
+        for j in (-1,1):
+            for v in (.318,1.434):
+                u=j*.33
+                casing(worn,(u,v,s*.347),(.06,.109,.051),.015,2)
+                bolt((u,v,s*.374),s,.014)
         box(METAL,(0,1.451,s*.341),(.696,.105,.036))
         for k in (-1,0,1):
             box(MINT,(k*.178,1.451,s*.361),(.142,.038,.008))
@@ -201,45 +220,98 @@ def anchor():
 
 
 def cargo(x,z,y,w,h,d):
+    """Stackable wet-store with a stiff lid, captured latches and skids."""
     collider(f'crate{x}_{z}',(x-w*.5,y,z-d*.5),(x+w*.5,y+h,z+d*.5))
-    tint=(33,"525e53") if x<0 else (33,"435552")
-    casing(tint,(x,y+.5*h,z),(w-.07,h-.127,d-.07),.066)
-    for oy in (.124,h-.116):
-        casing(DARK,(x,y+oy,z),(w,.093,d),.053,2)
+    number=int((abs(z*8+x*5))%89)+8
+    banded=(int(abs(z*13))%3)!=1
+    # The dark runners are continuous underneath, where a pallet jack bears
+    # against the case. Corner feet remain inside the existing collision box.
+    tint=(54,('637065','446469','556666','6a6b56')[number%4])
+    rim=(54,'454d46')
+    wear=(49,'6d6f65')
+    cast=(54,'323836')
+    amber=(48,'c08f42')
+    casing(tint,(x,y+.5*h,z),(w-.084,h-.149,d-.11),.072,4)
+    for oy in (.124,h-.125):
+        casing(cast,(x,y+oy,z),(w-.012,.093,d-.023),.061,3)
     for sx in (-1,1):
-        u=x+sx*(.5*w-.106)
-        casing(METAL,(u,y+h*.5,z),(.106,h-.052,d+.015),.036,2)
+        u=x+sx*(.5*w-.118)
+        casing(cast,(u,y+.053,z),(.174,.106,d-.037),.046,3)
         for side in (-1,1):
-            casing(GASKET,(u,y+.052,z+side*(.5*d-.153)),(.165,.104,.24),.027,2)
-            for oy in (.215,h-.22):
-                bolt((u,y+oy,z+side*(d*.5+.009)),side,.019)
-        for j in range(8):
-            box(METAL,(x+sx*(w*.5-.027),y+.47*h,z+(j-3.5)*.126),(.038,h*.43,.022))
-        box(DARK,(x+sx*(w*.5-.016),y+.62*h,z),(.021,.144,.44))
-        box(STEEL,(x+sx*w*.5,y+.61*h,z),(.024,.038,.346))
-    casing((33,"62695e"),(x,y+h-.046,z),(w-.015,.092,d-.013),.045,3)
+            front=z+side*(d*.5-.071)
+            casing(rim,(u,y+h*.5,front),(.147,h-.081,.132),.036,2)
+            casing(GASKET,(u,y+.056,z+side*(.5*d-.143)),(.194,.112,.231),.024,2)
+            casing(cast,(u,y+h-.067,front),(.171,.129,.136),.033,3)
+            for oy in (.184,.246,h-.256,h-.073):
+                bolt((u,y+oy,front+side*.067),side,.013,wear)
+            # Cast shoulders take the impact when sliding cases into a rack.
+            for oy in (.18,h-.184):
+                casing(rim,(x+sx*(w*.5-.056),y+oy,front-side*.092),(.11,.179,.27),.023,2)
+                box(amber,(u,y+oy,front+side*.068),(.111,.021,.004))
+        # A recessed end handle and two banks of pressed stiffeners.
+        q=x+sx*(w*.5-.042)
+        for j in (-1,1):
+            for k in range(3):
+                t=z+j*(.337+k*.084)
+                casing(cast,(q+sx*.009,y+.466*h,t),(.031,h*.46,.059),.009,2)
+                box(tint,(q+sx*.026,y+.466*h,t),(.009,h*.448,.044))
+        box(GASKET,(q+sx*.007,y+.564*h,z),(.026,.215,.519))
+        box(rim,(q+sx*.019,y+.562*h,z),(.011,.169,.46))
+        for j in (-1,1):
+            box(wear,(q+sx*.03,y+.592*h,z+j*.18),(.044,.103,.048))
+        tube(wear,(q+sx*.048,y+.604*h,z-.198),(q+sx*.048,y+.604*h,z+.198),.018,10)
+        tube(GASKET,(q+sx*.048,y+.604*h,z-.143),(q+sx*.048,y+.604*h,z+.143),.024,10)
+        for j in range(4):
+            box(cast,(q+sx*.011,y+.303*h+j*.029,z),(.018,.016,.32))
+        # The base is offset above the fork openings, with the two ends
+        # reinforced by a single strip of repaired paint.
+        box(amber,(q+sx*.036,y+h-.117,z),(.005,.044,d*.616))
+    casing(GASKET,(x,y+h-.091,z),(w-.042,.033,d-.069),.039,3)
+    casing(rim,(x,y+h-.054,z),(w-.015,.064,d-.023),.045,3)
     for k in range(5):
-        casing(tint,(x,y+h+.01,z+(k-2)*d*.14),(w-.24,.029,.065),.018,2)
+        casing(tint,(x,y+h-.019,z+(k-2)*d*.142),(w-.354,.037,.114),.023,3)
     for s in (-1,1):
-        front=z+s*(d*.5-.034)
+        front=z+s*(d*.5-.055)
+        def pt(u,v,a):
+            return V((x+u,y+v,front+s*a))
         for j in range(5):
-            x0=x+(j-2)*w*.132
-            beam(TRIM,(x0,y+.214,front),(x0,y+h*.625,front),.057,.06)
+            u=(j-2)*w*.132
+            casing(rim,pt(u,h*.448,.003),(.069,h*.519,.051),.023,2)
+            box(tint,pt(u,h*.448,.031),(.042,h*.493,.009))
         for side in (-1,1):
-            tx=x+side*w*.298
-            box(GASKET,(tx,y+h-.186,front+s*.031),(.131,.234,.046))
-            box(MOUNT,(tx,y+h-.188,front+s*.062),(.084,.161,.032))
-            tube(STEEL,(tx-.067,y+h-.132,front+s*.09),(tx+.067,y+h-.132,front+s*.09),.016,9)
-            bolt((tx,y+h-.217,front+s*.08),s)
-        box((18,'b9934b'),(x,y+h*.773,front+s*.008),(w*.376,.066,.012))
-        x0=x+s*w*.168
-        box(INK,(x0,y+h*.426,front+s*.041),(.285,.22,.024))
-        registration(FILM,(x0,y+h*.425,front+s*.054),s,.142,int((abs(z*8+x*5))%89)+8)
-        inspection_plate(x-s*.16*w,y+h*.48,front+s*.047,s,.184,int(abs(z)*59+x*7)%84+10)
-        if (int(abs(z*13))%3)!=1:
-            for off in (-.22,.21):
-                u=x+off*w
-                box((17,'685640'),(u,y+h*.53,front+s*.043),(.045,h*.946,.018))
-                box(METAL,(u,y+h*.54,front+s*.061),(.069,.127,.024))
-                box(TRIM,(u,y+h*.54,front+s*.076),(.047,.072,.016))
-                if s==1:box((17,'685640'),(u,y+h+.029,z),(.045,.019,d+.025))
+            u=side*w*.303
+            v=h-.179
+            box(GASKET,pt(u,v,.019),(.127,.252,.044))
+            casing(wear,pt(u,v,.043),(.104,.21,.024),.01,2)
+            for k in (-1,1):
+                bolt(pt(u+.034*k,v-.083,.055),s,.01,cast)
+                tube(wear,pt(u+k*.054,v+.026,.068),pt(u+k*.054,v+.108,.059),.009,7)
+            tube(wear,pt(u-.063,v+.022,.068),pt(u+.063,v+.022,.068),.017,9)
+            casing(rim,pt(u,v-.009,.074),(.069,.101,.027),.011,2)
+            box(amber,pt(u,v-.047,.09),(.057,.016,.005))
+            tube(cast,pt(u-.056,v+.103,.067),pt(u+.056,v+.103,.067),.015,8)
+        # Stencils sit on a welded pad clear of each vertical stiffening rib.
+        box((18,'c2a15f'),pt(0,h-.238,.008),(w*.365,.075,.018))
+        box(rim,pt(0,h-.33,.024),(w*.306,.056,.054))
+        for i in range(8):
+            u=(i-3.5)*.038
+            box((34,'bdb99b'),pt(u,h-.33,.052),(.017 if (i+number)%3 else .032,.031,.003))
+        x0=x+s*w*.114
+        box(INK,(x0,y+h*.438,front+s*.041),(.244,.211,.024))
+        registration(FILM,(x0,y+h*.438,front+s*.054),s,.132,number)
+        box(rim,pt(-s*.11*w,h*.433,.038),(.26,.165,.023))
+        inspection_plate(x-s*.11*w,y+h*.433,front+s*.051,s,.244,int(abs(z)*59+x*7)%84+10)
+        if banded:
+            for off in (-.209,.212):
+                u=off*w
+                a,b=.071,h-.054
+                # One strap continues over both edges with hardware bearing
+                # on the webbing. No detached ends above the fork slots.
+                box((17,'897353'),pt(u,(a+b)*.5,.053),(.055,b-a,.013))
+                box((17,'897353'),pt(u,h-.018,.028),(.055,.07,.067))
+                box((17,'665742'),pt(u,.072,.017),(.055,.028,.077))
+                box(cast,pt(u,h*.562,.068),(.078,.151,.023))
+                box(wear,pt(u,h*.562,.086),(.049,.109,.014))
+                for j in (-1,1):
+                    tube(wear,pt(u-.042,h*.562+j*.049,.096),pt(u+.042,h*.562+j*.049,.096),.009,7)
+                if s==1:box((17,'897353'),(x+u,y+h+.007,z),(.055,.014,d-.031))

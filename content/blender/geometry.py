@@ -21,7 +21,7 @@ LIGHT = (0, 'a6a48e')
 EARTH = (0, '595c54')
 TREAD = (1, '8c4827')
 RUST = (1, 'b25426')
-RAIL = (1, 'de7833')
+RAIL = (48, 'e8782a')
 PAINT = (3, '77807d')
 METAL = (2, '40494b')
 DARK = (2, '252b2d')
@@ -44,7 +44,7 @@ def material(code):
         n, color = code
         m = bpy.data.materials.new(f'm{n:02}_{color}')
         m.diffuse_color = tuple((int(color[i:i+2], 16)/255)**2.2 for i in (0, 2, 4))+(1,)
-        if n in (1, 2, 6):
+        if n in (1, 2, 6, 48, 49):
             m.metallic, m.roughness = .71, .32
         materials[code] = m
     return materials[code]
@@ -144,6 +144,27 @@ def tube(mat, a, b, r, sides=8, end=None, caps=True, smooth=True):
         geom(mat,pts,[tuple(reversed(range(sides))),tuple(range(sides,2*sides))])
 
 
+def strand(mat,path,radii,n=7):
+    """Parallel-transport a continuous section without flipping along the path."""
+    path=list(map(V,path))
+    u=None
+    vs=[];fs=[]
+    for j,p in enumerate(path):
+        tangent=(path[min(j+1,len(path)-1)]-path[max(0,j-1)]).normalized()
+        if u is None:
+            u=tangent.cross(V((0,1,0)) if abs(tangent.y)<.9 else V((1,0,0)))
+        u=(u-u.dot(tangent)*tangent).normalized()
+        v=tangent.cross(u)
+        r=radii[j] if isinstance(radii,(list,tuple)) else radii
+        for i in range(n):
+            a=i*tau/n
+            vs.append(p+r*(cos(a)*u+sin(a)*v))
+            if j:
+                a=(j-1)*n+i;b=(j-1)*n+(i+1)%n
+                fs.append((a,b,b+n,a+n))
+    geom(mat,vs,fs,True)
+
+
 def cable(mat, a, b, sag, radius=.022, count=10):
     a,b=V(a),V(b)
     last=a
@@ -190,7 +211,7 @@ def rails(a,b,n,mat=RAIL,thick=.033,height=1.04,mid=True):
             tangent=(b-a).normalized()
             for y in (1.,.52) if mid else (1.,):
                 u=p+up*y
-                tube((33,'765239'),u-.071*tangent,u+.071*tangent,thick*(1.36 if y==1 else 1.08),13)
+                tube((48,'bd5826'),u-.071*tangent,u+.071*tangent,thick*(1.36 if y==1 else 1.08),13)
             tube((6,'605548'),p+up*.88,p+up*.922,thick*1.19,11)
     tube(mat,a+up,b+up,thick*1.18,16)
     if mid:

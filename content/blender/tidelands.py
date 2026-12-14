@@ -88,7 +88,7 @@ def tidelands():
     # Salt-tolerant plants in cracks and around the footings. Keep the
     # player-height silhouette and the stash locations unobscured.
     for side in (-1,1):
-        for x in (-10.61,-5.18,-.19,4.21,10.52,14.58):
+        for x in (-10.61,-.19,4.21,14.58):
             for j in range(rand.randint(2,4)):
                 root=(x+r(-.66,.66),-.006,-2+side*r(4.15,4.37))
                 plant(root,r(.35,.83),j==1)

@@ -11,27 +11,6 @@ WEB=(17,'383735')
 TRIM=(6,'675c4e')
 
 
-def strand(mat,path,radii,n=7):
-    """Parallel-transport a continuous section without flipping along the path."""
-    path=list(map(V,path))
-    u=None
-    vs=[];fs=[]
-    for j,p in enumerate(path):
-        tangent=(path[min(j+1,len(path)-1)]-path[max(0,j-1)]).normalized()
-        if u is None:
-            u=tangent.cross(V((0,1,0)) if abs(tangent.y)<.9 else V((1,0,0)))
-        u=(u-u.dot(tangent)*tangent).normalized()
-        v=tangent.cross(u)
-        r=radii[j] if isinstance(radii,(list,tuple)) else radii
-        for i in range(n):
-            a=i*tau/n
-            vs.append(p+r*(cos(a)*u+sin(a)*v))
-            if j:
-                a=(j-1)*n+i;b=(j-1)*n+(i+1)%n
-                fs.append((a,b,b+n,a+n))
-    geom(mat,vs,fs,True)
-
-
 def curved_panel(mat,path,width,axis=(1,0,0),edge=None):
     path=list(map(V,path));vs=[];fs=[]
     for i,p in enumerate(path):

@@ -52,11 +52,12 @@ find_path(STB_INCLUDE_DIR stb_image_write.h REQUIRED)
 add_executable(undertow_surfaces src/cook/surfaces.cpp)
 target_include_directories(undertow_surfaces SYSTEM PRIVATE "${STB_INCLUDE_DIR}")
 target_include_directories(undertow_surfaces PRIVATE include)
-target_link_libraries(undertow_surfaces PRIVATE glm::glm)
+target_link_libraries(undertow_surfaces PRIVATE glm::glm undertow_world)
 file(GLOB SCANS CONFIGURE_DEPENDS "content/scans/*.jpg" "content/scans/*.hdr" "content/scans/*.skin")
 add_custom_command(OUTPUT "${MAP_DIR}/station.usf"
-  COMMAND undertow_surfaces "${PROJECT_SOURCE_DIR}/content/scans" "${MAP_DIR}/station.usf"
-  DEPENDS undertow_surfaces ${SCANS} VERBATIM)
+  COMMAND undertow_surfaces "${PROJECT_SOURCE_DIR}/content/scans" "${MAP_DIR}/station.usf" "${MAP_DIR}/station.utw"
+  DEPENDS undertow_surfaces ${SCANS} "${MAP_DIR}/station.utm" "${MAP_DIR}/station.utw" VERBATIM)
+add_dependencies(undertow_surfaces undertow_map)
 add_custom_target(undertow_materials DEPENDS "${MAP_DIR}/station.usf")
 find_program(DXC dxc PATHS "${PROJECT_SOURCE_DIR}/out/tools/dxc/bin/x64" NO_DEFAULT_PATH REQUIRED)
 function(compile_shader source entry profile)
@@ -65,7 +66,8 @@ function(compile_shader source entry profile)
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${MAP_DIR}"
     COMMAND "${DXC}" -spirv -fspv-target-env=vulkan1.3 -fvk-use-dx-layout -T "${profile}_6_0"
             -E "${entry}" -O3 -Ges -WX -Fo "${spv}" "${PROJECT_SOURCE_DIR}/shaders/${source}.hlsl"
-    DEPENDS "shaders/${source}.hlsl" shaders/common.hlsli VERBATIM)
+    DEPENDS "shaders/${source}.hlsl" shaders/common.hlsli
+            "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/maritime.hlsli>" VERBATIM)
   set(COMPILED_SPV ${COMPILED_SPV} "${spv}" PARENT_SCOPE)
 endfunction()
 compile_shader(scene sceneVS vs)

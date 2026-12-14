@@ -180,6 +180,8 @@ void projectedLayer(float2 t,float2 dx,float2 dy,float3 px,float3 py,float layer
     float3 B=unitOr((px*dy.x-py*dx.x)*handed,float3(0,0,1));
     bump+=amount*(T*(2.*micro.x-1.)+B*(2.*micro.y-1.));
 }
+#include "maritime.hlsli"
+
 Finish scanned(Surface i,float3 n,float wetness,float depth) {
     uint k=i.kind;
     if(k==42||k==43) {
@@ -219,9 +221,11 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
     float3 a=abs(normalize(i.restNormal));
     bool horizontal=a.y>=max(a.x,a.z);
     bool floor=k==0 && horizontal && (i.pos.y<.25 || abs(i.pos.y-3.60)<.03);
-    bool wall=k==0 && !floor && i.pos.y>2.3;
-    float slice=floor?1:wall?8:rock?2:plate?3:k==1?4:cloth?5:leather?6:k==5?7:0;
+    bool wall=k==0 && !floor;
+    bool dockSteel=k==48||k==49||k==53;
+    float slice=dockSteel?4:floor?1:wall?8:rock?2:plate?3:k==1?4:cloth?5:leather?6:k==5?7:0;
     float scale=floor?.337:wall?.384:rock?.193:plate?1.23:k==1?1.17:cloth?3.3:leather?2.55:k==5?.61:.405;
+    if(dockSteel)scale=1.878;
     if(k==40)scale=1.92;
     if(k==29)scale=2.36;
     if(k==35||k==36||k==37)scale=.469;
@@ -237,7 +241,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
     float3 bump=0;
     float3 coord=i.rest*float3(1,-1,1)*scale;
     float3 dx=ddx(coord),dy=ddy(coord);
-    if((cloth||leather||k==29||rock||k==1)&&depth<87.) {
+    if((cloth||leather||k==29||rock||k==1||dockSteel)&&depth<87.) {
         float3 weights=a*a;weights*=weights;
         weights/=max(.00001,dot(weights,1.));
         projectedLayer(coord.zy,dx.zy,dy.zy,px,py,slice,weights.x,base,tex,bump);
@@ -266,6 +270,11 @@ Finish scanned(Surface i,float3 n,float wetness,float depth) {
     o.normal=normalize(n+strength*bump);
     o.roughness=clamp(tex.b*(1.-.55*wetness),.13,.94);
     o.metal=plate?tex.a*(k==3||k==20?.14:.84):k==1?.23:0;
+    if(dockSteel) {
+        float2 patina=q.xz+float2(.779,-.97)*q.y;
+        deckMetal(i,n,perceptual,bump,grain4(patina*8.),
+                  noise(patina*2.),wetness,depth,o);
+    }
     return o;
 }
 // A sealed room reflected behind streaked glass. Intersect a virtual
@@ -356,18 +365,48 @@ float3 illuminate(Surface i, bool mirror) {
     float emissive=0,surfaceAO=1;
     float rough=mat.roughness;
     if(i.kind==0) {
-        float runoff=smoothstep(.42,.74,large*.66+rock.z*.34);
-        float2 seam=abs(frac(plane/float2(3.6,2.35)+.5)-.5);
-        float joint=(1-smoothstep(.0006,.004,min(seam.x,seam.y)))*(1-smoothstep(13,33,depth));
-        c*=1-joint*.43;
-        c*=1-.30*runoff*(1-up);
-        float stain=(1-smoothstep(.11,1.25,p.y+.63*(patch-.5)))*(1-up);
-        c=lerp(c,float3(.136,.166,.115)+.094*flake.g,.7*stain);
-        if(p.y<.05 && up>.92)c*=.73+.25*patch;
-        if(abs(p.y-3.6)<.04 && up>.7) {
-            c*=float3(.63,.685,.733)*(.72+.32*patch);
-            rough=lerp(rough,.23,smoothstep(.34,.73,patch));
-        }
+        saltConcrete(i,n,plane,fine,flake,patch,large,depth,soaked,mat);
+        c=mat.color;rough=mat.roughness;
+    } else if(i.kind==54) {
+        float4 sand=grainAt(i.rest*173.);
+        float worn=smoothstep(.516,.728,.28*sand.g+.34*flake.r+.27*large+.24*(1.-i.openness));
+        float chips=smoothstep(.614,.772,sand.x*.46+fine.r*.31+flake.b*.27+.14*worn);
+        float along=grain4(float2(plane.x*128.,plane.y*1.84)).b;
+        float wetLine=item.animation.y==0?1.-smoothstep(.57,.944,p.y+.11*(patch-.5)+.041*(fine.r-.5)):.33;
+        float3 enamel=i.color*(.81+.25*large+.17*along+.16*(fine.g-.5));
+        enamel*=1.-.31*wetLine;
+        c=lerp(enamel,float3(.277,.168,.098),.37*worn);
+        c=lerp(c,lerp(float3(.216,.171,.128),float3(.64,.642,.591),sand.b),chips);
+        mat.occlusion*=1.-.21*chips;
+        mat.normal=normalize(n+(sand.gbr-.5)*(.081+.33*chips)+.047*(fine.rgb-.5));
+        mat.metal=.114+.66*chips;
+        rough=.346+.193*patch-.24*wetLine-.125*chips;
+        rough=clamp(rough,.115,.656);
+    } else if(i.kind==50) {
+        // Calcite on the rim catches more sky than the eroded cone wall.
+        float rim=step(.77,i.color.r);
+        float4 grit=grainAt(i.rest*244.);
+        c=i.color*(.63+grit.r*.41+flake.b*.23);
+        c=lerp(c,c*float3(.52,.61,.39),smoothstep(.56,.81,.64*flake.g+.36*fine.r)*(.83-.61*rim));
+        rough=.27+.42*grit.g;
+        mat.occlusion=.73+.22*rim;
+        mat.normal=normalize(n+.46*(grit.rgb-.5));
+    } else if(i.kind==51) {
+        // Wet fronds fold back on themselves and hold a glossy water film.
+        float4 vein=grain4((p.xz+p.y*.37)*float2(97.,143.));
+        c=i.color*(.64+.45*flake.r+.26*vein.g);
+        c=lerp(c,float3(.17,.151,.047),.27*patch);
+        mat.normal=normalize(n+.058*(vein.rgb-.5)+.136*(flake.gbr-.5));
+        mat.occlusion=.67+.27*smoothstep(.007,.073,p.y);
+        rough=.106+.077*fine.b;
+    } else if(i.kind==52) {
+        float4 yarn=grainAt(i.rest*291.);
+        c=i.color*(.73+.36*flake.b+.29*yarn.g);
+        mat.normal=normalize(n+.42*(yarn.rgb-.5));
+        rough=.36+.26*fine.b;
+    } else if(i.kind==47) {
+        c=bulkheadGlow(p,n,view,fine);
+        rough=.169;emissive=.92;
     } else if(i.kind==1||i.kind==2||i.kind==6||i.kind==13||i.kind==18||i.kind==20||i.kind==3){
         float rust=smoothstep(.55,.758,large*.46+flake.g*.32+fine.b*.22);
         if(i.kind==1) {
@@ -835,6 +874,19 @@ float3 illuminate(Surface i, bool mirror) {
     float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
     float3 linearLight=base*(1.-metal*.64)*(environment*occluded+sunLight)
                      +indirectSpec*occluded+ggx*sunLight;
+    if(i.kind==51) {
+        float3 reflection=skyColor*(.069+.416*fr)*smoothstep(.173,.59,R.y);
+        linearLight+=reflection*occluded*(.46+.54*up);
+    }
+    if(i.kind==0||i.kind==48||i.kind==49||i.kind==53||i.kind==54) {
+        // The top of wet steel picks up a strip of pale sky. The flatter
+        // the reflected angle, the more of the horizon reaches the eye.
+        float gleam=pow(saturate(1.-abs(R.y-.34)),8.4);
+        float damp=saturate(.54+soaked-.76*rough);
+        float exposed=smoothstep(.02,.42,R.y)*(.29+.71*gleam);
+        float coat=i.kind==0?.067:i.kind==54?.087:.172;
+        linearLight+=damp*occluded*(exposed+fr*.6)*float3(.693,.818,.95)*coat;
+    }
     if(item.animation.y==1||item.animation.y==2) {
         // Broad, overcast backlight along wet silhouettes. Softer on fabric
         // than polished nacre. Use the environment in every camera.
@@ -974,8 +1026,17 @@ float3 illuminate(Surface i, bool mirror) {
             surf+=.22*impact*ripple;
         }
     }
+    if(i.kind==0&&up>.93&&(abs(p.y)<.021||abs(p.y-3.60)<.021)) {
+        // Concrete layers 0 and 1 carry the ground contacts generated by
+        // the material cooker. Include them on both sides of the mirror.
+        bool deck=p.y>2.;
+        float2 uv=deck?(p.xz+float2(12,7))/float2(28,10):(p.xz+float2(16,25))/float2(38,46);
+        float mask=reliefMap.SampleLevel(clampSampler,float3(uv,deck?1.:0.),0).a;
+        surfaceAO*=lerp(1.,mask,.79);
+    }
     surf*=surfaceAO;
-    surf+=lamps(p)*(.18+.26*wet)*(.46+c);
+    float3 lampColor=i.kind==0||i.kind>=47?(.041+c)*(1.18+.57*saturate(N.z*n.z)): .46+c;
+    surf+=lamps(p)*(.18+.26*wet)*lampColor;
     if(p.x < -32 && i.kind!=38) {
         float corridor=abs(p.z-6.6);
         float z=abs(corridor-3.03);
