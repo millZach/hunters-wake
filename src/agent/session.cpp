@@ -229,16 +229,6 @@ std::string Session::execute(std::string_view line) {
             const auto old=m;
             step(world,m,commands);
             if(onTick)onTick(m);
-            if(old.phase!=m.phase) {
-                Json event={{"tick",m.tick},{"phase",phase(m.phase)},{"round",m.round}};
-                if(m.phase==Phase::Result) {
-                    event["winner"]=int(m.winner);
-                    event["hunt_ticks"]=m.huntElapsed;
-                    event["score"]=m.score;
-                    event["reason"]=m.winner<0?"timeout":m.players[m.winner].role==Role::Alien?"contact":"focus";
-                }
-                events.push_back(event);
-            }
             // A successful tag clears both focus meters on recall. Report
             // its cause once, before the return, never as a broken track.
             int tagged=-1;
@@ -275,6 +265,17 @@ std::string Session::execute(std::string_view line) {
                 }
                 if(!old.players[i].carrying&&m.players[i].carrying)events.push_back({{"tick",m.tick},{"seat",i},{"action","pickup"}});
                 if(!old.players[i].deployed&&m.players[i].deployed)events.push_back({{"tick",m.tick},{"seat",i},{"action","shelter"}});
+            }
+            // Actions precede their consequences. Clients can stop on the final result event.
+            if(old.phase!=m.phase) {
+                Json event={{"tick",m.tick},{"phase",phase(m.phase)},{"round",m.round}};
+                if(m.phase==Phase::Result) {
+                    event["winner"]=int(m.winner);
+                    event["hunt_ticks"]=m.huntElapsed;
+                    event["score"]=m.score;
+                    event["reason"]=m.winner<0?"timeout":m.players[m.winner].role==Role::Alien?"contact":"focus";
+                }
+                events.push_back(event);
             }
         }
         state=m;out["events"]=events;
