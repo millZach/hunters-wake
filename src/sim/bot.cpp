@@ -192,12 +192,15 @@ bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide,
     const auto start=m.players[seat].feet;
     const auto base=bounds(w);
     const bool exit=purpose==MoveTo::LureExit;
+    // A lure is a place to watch at a distance for Kestrel. Mantle
+    // needs a short crossing from cover to the source of the sound.
+    const bool closeRange=m.players[seat].role==Role::Alien;
     float best=1.e6f;
     for(int i=0;i<16;++i) {
         const float angle=i*std::numbers::pi_v<float>*.125f;
         const float dx=sim::math::sin(angle)*.59f,dz=sim::math::cos(angle)*.59f;
         Vec3 p=start;
-        for(int j=1;j<=12;++j) {
+        for(int j=1;j<=(exit && !closeRange?17:12);++j) {
             p.x+=dx;p.z+=dz;
             const float step=supportOffset(w,m,p);
             // An unsupported point returns the maximum foot drop. Skip
@@ -206,15 +209,15 @@ bool nearbyHide(const World& w,const Match& m,int seat,Vec3 threat,Vec3& hide,
             p.y+=step;
             if(!overlaps(base,p,-radius,-radius) || std::abs(p.y-start.y)>.64f ||
                !fits(w,m,p,standing))break;
-            if(j<(exit?8:2))continue;
+            if(j<(exit?(closeRange?8:11):2))continue;
             const bool exposed=lineOfSight(w,m,above(threat,eyeStanding),above(p,eyeLow));
             const float progress=flatDistance(p,threat)-flatDistance(start,threat);
             if(exit) {
                 // Leave the false footsteps off one shoulder. Prefer cover
                 // and a view back at the bait, even in an empty courtyard.
                 const bool watches=lineOfSight(w,m,above(p,eyeLow),above(start,1.3f));
-                const float cost=(exposed?3.f:0.f)+(watches?0.f:1.f)+
-                    .38f*std::abs(progress)+.13f*std::abs(j-11);
+                const float cost=(exposed?2.5f:0.f)+(watches?0.f:2.f)+
+                    (closeRange?.41f*std::abs(progress):-.29f*progress)+.37f*std::abs(j-(closeRange?9:15));
                 if(cost<best){hide=p;best=cost;}
                 continue;
             }
@@ -429,8 +432,9 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             cmd.buttons&=~Sprint;
         // Commit on an approach to a recent sight or sound. Don't consult
         // the position of a rival who is out of view.
-        if(p.role==Role::Alien && m.phase==Phase::Hunt && stimulus &&
-           m.tick-stimulus<90 && (!heard || m.tick>=notice) && flatDistance(p.feet,memory)<3.6f)
+        if(p.role==Role::Alien && m.phase==Phase::Hunt && !p.escape && !m.players[1-seat].escape &&
+           stimulus && m.tick-stimulus<90 && (!heard || m.tick>=notice) &&
+           flatDistance(p.feet,memory)<3.6f)
             cmd.buttons|=Strike;
         intent=what;previous=cmd;return cmd;
     };
@@ -582,14 +586,6 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             waypoint=yard(p.feet.x<4.f?12.6f:-9.62f,14.7f);
         regroupUntil=m.tick+tickRate*(rushing?10u:stalking?16u:ambush?19u:13u)+key%137;
     }
-    if(p.escape||other.escape) {
-        if(!closeTo(p.feet,waypoint,.57f))steer(w,m,seat,cmd,waypoint);
-        else {
-            cmd.buttons=Crouch;
-            look(cmd,p,above(w.beacon,1.f),float(ticks));
-        }
-        return done(p.escape?"escape":"reposition");
-    }
     const auto rival=bodyOrigin(other);
     const float bearing=angleDelta(yawTo(p.feet,rival)-p.yaw);
     const float range=flatDistance(p.feet,rival);
@@ -606,7 +602,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     const float speed=sim::math::hypot(other.velocity.x,other.velocity.z);
     const float audible=other.splashing?18.f:veiled(other)?14.f:quietWading(m,other)?2.25f:
         (!other.grounded||other.crouched||speed<1.f)?0.f:speed>4.5f?10.f:5.5f;
-    const unsigned reaction=(rookie?(alien?26u:18u):veteran?(alien?8u:11u):13u)+(key>>10)%(rookie?16u:veteran?9u:13u)
+    const unsigned reaction=(rookie?(alien?26u:18u):veteran?8u:(alien?13u:11u))+(key>>10)%(rookie?16u:veteran?9u:13u)
         +(sees && other.crouched && range>7.f ? unsigned(std::min(29.f,.82f*range)):0u);
     if(sees){
         if(!saw)perceived=m.tick;
@@ -618,7 +614,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
             listenUntil=0;
             if(m.tick>=nextScan || seenTicks==reaction || heard || !stimulus) {
                 lastSample=memory=rival;
-                const unsigned cadence=rookie?(alien?6:4):veteran?3:4;
+                const unsigned cadence=rookie?(alien?6:4):veteran?2:3;
                 nextScan=m.tick+cadence+((!alien && range<6.45f)?0:(key>>8)%5);
             }
             stimulus=m.tick;
@@ -655,6 +651,39 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     // A tracking tone can arrive from behind. It gives no bearing. Break
     // away on a late, sustained warning unless a clear reach is imminent.
     const bool identified=sees && seenTicks>=reaction;
+    if(p.escape||other.escape) {
+        // Contest a nearby beacon after a tag. If recalled, start back
+        // once the public score shows that the rival is banking time.
+        const bool secure=!rookie && beaconActive(m) && (other.escape?
+            flatDistance(p.feet,w.beacon)<(alien?5.1f:13.f):m.control[1-seat]>=(alien?3:2)*tickRate);
+        const bool holding=secure && onBeacon(w,p);
+        const bool withdraw=identified && !rookie && !alien && range<9.f && !holding;
+        const bool follow=alien && !rookie && identified && !holding && range<13.f &&
+            std::max(p.escape,other.escape)<3*tickRate/2;
+        if(follow)steer(w,m,seat,cmd,lastSample,range>5.f);
+        else if(withdraw) {
+            cmd.forward=-.85f;
+            cmd.yaw=yawTo(p.feet,lastSample);
+        } else if(secure && !holding)steer(w,m,seat,cmd,w.beacon);
+        else if(!secure && !closeTo(p.feet,waypoint,.57f))steer(w,m,seat,cmd,waypoint);
+        else {
+            cmd.buttons=Crouch;
+            auto watch=w.beacon;
+            if(holding)watch.z+=p.feet.z>w.beacon.z?-5.f:5.f;
+            look(cmd,p,above(watch,.81f),float(ticks));
+        }
+        // A recall cancels a track. A new sight or an audible
+        // footstep can still inform the re-entry during the grace period.
+        if(!approachingLedge && !rookie) {
+            if(identified)look(cmd,p,above(lastSample,1.25f),float(ticks));
+            else if(heard && m.tick>=notice && m.tick-stimulus<81u)
+                look(cmd,p,above(memory,1.21f),float(ticks));
+        }
+        if(follow)return done("follow");
+        if(withdraw)return done("give space");
+        if(secure)return done(p.escape?"return":"secure");
+        return done(p.escape?"escape":"reposition");
+    }
     if(alien && !rookie && !p.pulse && warned>(veteran?30u:39u)+key%9 &&
        (!identified || flatDistance(p.feet,lastSample)>5.2f)) {
         cmd.buttons=Focus|Sprint;
@@ -686,7 +715,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         const auto threat=stimulus?memory:yard(1.8f,-9.f);
         if(!nearbyHide(w,m,seat,threat,refuge,MoveTo::LureExit) &&
            !coverPoint(w,m,p.feet,threat,p.feet,key,6.f,refuge))refuge=w.beacon;
-        lureUntil=m.tick+tickRate*(ambush?5u:3u)+key%44;
+        lureUntil=m.tick+tickRate*(alien?4u:6u)+key%44;
         concealUntil=0;nextPlan=0;
     }
     if((sees && seenTicks>=reaction) || warned || beaconActive(m))lureUntil=0;
@@ -706,12 +735,21 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     const unsigned lead=42u+(key>>13)%86u;
     const bool approachBell=!alien && !rookie && m.remaining<=beaconTicks+lead &&
         (!stimulus || m.tick-stimulus>65);
-    if((beaconActive(m)||approachBell) && (!sees || (atStairs && !identified)) &&
+    // A glimpse isn't a sighting yet. Switching to a stale regroup
+    // waypoint during those frames can strand the pilot on the stairs.
+    if((beaconActive(m)||approachBell) && !identified &&
        m.control[seat]<=m.control[1-seat]+m.remaining) {
         const bool holding=onBeacon(w,p);
         if(holding)cmd.buttons=Crouch;
         else steer(w,m,seat,cmd,w.beacon);
-        if(!atStairs || approachingLedge)return done("beacon");
+        if(!atStairs || approachingLedge) {
+            if(!approachingLedge && !rookie && heard && m.tick>=notice &&
+               m.tick-stimulus<83 && flatDistance(p.feet,memory)<10.f) {
+                look(cmd,p,above(memory,1.21f),float(ticks));
+                return done("check sound");
+            }
+            return done("beacon");
+        }
 
         // A runner climbing the stairs or a lure may be directly behind.
         // Turn toward its coarse sound cell, never the unseen player's pose.
@@ -720,7 +758,9 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         if(recent && (!heard || m.tick>=notice) && flatDistance(p.feet,memory)>.63f) {
             const float dz=memory.z-w.beacon.z;
             if(std::abs(dz)>1.f)watchSide=dz>0?1:-1;
-            switchAt=m.tick+20;
+            // A footfall under the deck precedes the head at the top
+            // of the incline. Keep watching the same side through the climb.
+            switchAt=m.tick+(heard && memory.y<w.beacon.y?68u:27u);
             auto cue=above(memory,1.21f);
             // A sound below the deck does not reveal a precise height.
             // Watch for a head breaking the skyline at the top of the ramp.
@@ -733,7 +773,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
 
         // Face the two stair heads in turn. Dwell on each for a variable
         // time after the turn completes. Check a failed approach first.
-        if(!watchSide)watchSide=breach?breach:(p.feet.z<w.beacon.z?-1:1);
+        if(!watchSide)watchSide=breach?breach:(sim::math::cos(p.yaw)>=0?-1:1);
         if(switchAt && m.tick>=switchAt) {watchSide=-watchSide;switchAt=0;}
         auto stair=w.beacon;
         stair.z+=5.36f*watchSide;
@@ -777,29 +817,38 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         if(!alien) {
             // Preserve separation, particularly from a fast-moving shimmer.
             const float retreat=veiled(other)?(rookie?7.6f:veteran?14.2f:12.4f):
-                                (rushing?6.8f:flanking?8.7f:8.1f);
+                                (rookie?(rushing?6.8f:flanking?8.7f:8.1f):veteran?18.5f:16.8f);
             if(range<retreat && p.grounded) {
-                cmd.forward=rookie?-.81f:-.882f;
+                cmd.forward=rookie?-.81f:-1.f;
                 cmd.strafe=sim::math::sin(.045f*m.tick+routeId)*(flanking?.78f:.52f);
                 if(veiled(other) || range<3.f)cmd.buttons|=Sprint;
-                // Check the next half stride in body space before retreating
-                // into a crate. Prefer a clear shoulder when one is open.
+                // Check the retreat in body space before backing into
+                // a crate. Prefer a clear shoulder when one is open.
                 auto clear=[&](float f,float s) {
                     auto foot=p.feet;
-                    foot.x+=f*sim::math::sin(p.yaw)+s*sim::math::cos(p.yaw);
-                    foot.z+=s*sim::math::sin(p.yaw)-f*sim::math::cos(p.yaw);
-                    foot.y+=supportOffset(w,m,foot);
-                    return fits(w,m,foot,standing);
+                    const int steps=1+int(std::max(std::abs(f),std::abs(s))/.26f);
+                    const float dx=(f*sim::math::sin(p.yaw)+s*sim::math::cos(p.yaw))/steps;
+                    const float dz=(s*sim::math::sin(p.yaw)-f*sim::math::cos(p.yaw))/steps;
+                    const auto floor=bounds(w);
+                    // A single long probe treats the descent of a legal
+                    // stair as a wall. Check tread-sized steps to each side.
+                    for(int n=0;n<steps;++n) {
+                        foot.x+=dx;foot.z+=dz;
+                        if(!overlaps(floor,foot,-radius,-radius))return false;
+                        foot.y+=supportOffset(w,m,foot);
+                        if(!fits(w,m,foot,standing))return false;
+                    }
+                    return true;
                 };
                 // Do not drop a nearly complete track just to dodge. When a
                 // rush can land first, check an entire stride and pass to one
                 // side rather than backing up against cover.
                 if(!rookie && !p.burst && !p.sideHeld && !p.crouched && p.focus<.52f &&
-                   range<2.52f && recovering(other)) {
+                   range<(veteran?2.93f:2.74f)) {
                     const float side=sim::math::sin(p.yaw)*other.velocity.z+sim::math::cos(p.yaw)*other.velocity.x;
                     const float bias=std::abs(side)>.36f?(side<0?1.f:-1.f):(key&128?1.f:-1.f);
                     for(float s:{bias,-bias}) {
-                        if(!clear(0,.65f*s)||!clear(0,1.33f*s)||!clear(0,1.96f*s))continue;
+                        if(!clear(0,1.96f*s))continue;
                         cmd.forward=0;cmd.strafe=dodgeSide=s;
                         cmd.buttons=Sprint;
                         return done("sidestep");
@@ -832,8 +881,8 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         look(cmd,p,aim,float(ticks));
         return done(veiled(p)?"surge":"chase");
     }
-    if(remembered && !closeTo(p.feet,memory,1.0f)) {
-        if(!alien && heard && flatDistance(p.feet,memory)<7.f) {
+    if(remembered && (!heard || m.tick>=notice) && !closeTo(p.feet,memory,1.0f)) {
+        if(!alien && heard && flatDistance(p.feet,memory)<(rookie?7.f:9.f)) {
             // Face a sound from cover before exposing the previous position.
             cmd.buttons=Crouch;
             look(cmd,p,above(memory,1.28f),float(ticks));
@@ -866,7 +915,7 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
     // Sweep from cover before committing to a crossing. Follow the edge on
     // this side of the yard and look inwards at its blind corner.
     if(!stimulus && !rushing && elapsed<tickRate*33) {
-        const auto hold=stalking?4u+(key>>17)%7:ambush?9u+(key>>13)%12:
+        const auto hold=stalking?4u+(key>>17)%7:ambush?(alien || rookie?9u:6u)+(key>>13)%12:
                         flanking?1u+(key>>12)%5:0u;
         if(elapsed<hold*tickRate) {
             const float base=sign<0?std::numbers::pi_v<float>:0.f;
@@ -900,6 +949,13 @@ Input PracticePilot::sample(const World& w,const Match& m,int seat) {
         const auto enemyHome=w.spawns[1-seat].feet;
         const float depth=std::abs(enemyHome.z-w.divideZ)*.717f;
         const auto lane=lanes[routeId];
+        if(stalking && !alien && !rookie && !returned && !lostRival && (routeId==1 || routeId==3)) {
+            // Sweep the upper walkway before dropping to a blind crossing.
+            const float side=routeId==1?1.f:-1.f;
+            if(leg==0)return yard(w.beacon.x,12.51f);
+            if(leg==1)return w.beacon;
+            if(leg==2)return Vec3{w.beacon.x+side*5.51f,w.beacon.y,w.beacon.z};
+        }
         if(leg==0)return routeId==3?w.beacon:yard(lane,-depth*.43f);
         if(leg==1)return yard(flanking?lanes[(routeId+2)%4]:lane,-depth);
         if(leg==2)return enemyHome;

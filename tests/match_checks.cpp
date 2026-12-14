@@ -673,6 +673,64 @@ void beaconGuard() {
     }
     check(checkedRear && tracked,"missed rear stair or failed to reacquire");
 }
+void stairApproach() {
+    auto w=fixture();
+    auto m=live(w);
+    m.remaining=beaconTicks;
+    m.tick=prepTicks+huntTicks-m.remaining;
+    auto& runner=m.players[1];
+    runner.feet={1.8f,1.98f,-9.6f};
+    runner.yaw=pi;
+    runner.recalled=true;
+    runner.grounded=true;
+    PracticePilot pilot;
+    pilot.reset(28,{Tactic::Ambush,Difficulty::Standard});
+    // Alternate a glimpse over the deck with a silent, hidden rival.
+    // Neither observation is enough to abandon the current approach.
+    for(int n=0;n<10;++n) {
+        m.players[0].feet=n%2?Vec3{1.8f,0,-18.f}:w.beacon;
+        auto cmd=pilot.sample(w,m,1);
+        check(std::string_view(pilot.activity())=="beacon" && !(cmd.buttons&Focus),
+              "brief glimpse reversed the stair approach");
+        step(w,m,{Input{},cmd});
+    }
+    check(runner.feet.z>-9.12f,"runner stalled below the beacon");
+    // Once the same rival stays in view the pilot must engage.
+    bool noticed=false;
+    for(int n=0;n<36;++n) {
+        m.players[0].feet=w.beacon;
+        auto cmd=pilot.sample(w,m,1);
+        noticed|=std::string_view(pilot.activity())=="chase";
+        step(w,m,{Input{},cmd});
+    }
+    check(noticed,"stair approach ignored a clear sighting");
+}
+void practiceRecall() {
+    auto w=fixture();
+    auto m=live(w);
+    auto& k=m.players[0];
+    auto& a=m.players[1];
+    m.tick=prepTicks+17*tickRate;
+    m.remaining-=17*tickRate;
+    k.feet={1.8f,3.6f,.7f};k.yaw=0;
+    a.feet={1.8f,3.6f,-4.9f};a.yaw=pi;
+    k.recalled=true;
+    k.grounded=a.grounded=true;
+    std::array<PracticePilot,2> bots;
+    for(auto& pilot:bots)pilot.reset(52,{Tactic::Stalk,Difficulty::Standard});
+    // A fresh sighting during protection allows movement only. Never
+    // infer a new track from the recall, or attack before grace ends.
+    for(int n=0;n<40;++n) {
+        k.escape=79-n;
+        const auto p=bots[0].sample(w,m,0),q=bots[1].sample(w,m,1);
+        check(!((p.buttons|q.buttons)&(Strike|Focus)),"pilot attacked during recall");
+        const bool back=std::string_view(bots[0].activity())=="give space";
+        const bool approach=std::string_view(bots[1].activity())=="follow";
+        if(n<9)check(!back && !approach,"pilot skipped reacquisition after recall");
+        if(n==39)check(back && approach,"pilots ignored each other during recall");
+        ++m.tick;--m.remaining;
+    }
+}
 void clockAndCrossing() {
     const auto w=fixture();
     auto m=live(w);
@@ -721,6 +779,8 @@ void coveredStart(const World& w) {
 void practice(const World& map) {
     practiceSignals();
     beaconGuard();
+    stairApproach();
+    practiceRecall();
     clockAndCrossing();
     coveredStart(map);
     boundedRetreat(fixture());
