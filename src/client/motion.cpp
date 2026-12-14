@@ -64,7 +64,7 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
     const vec3 root=point(skin[i-1],shoulder);
     const vec3 natural=point(skin[i+1],wrist);
     const bool high=side>0;
-    const auto target=high?point(skin[4],{.14f,1.451f,-.055f}):
+    const auto target=high?point(skin[4],{.123f,1.49f,-.216f}):
                            point(skin[2],{-.121f,1.157f,-.246f});
     const vec3 goal=mix(natural,target,lift)+vec3(0,0,-.143f*std::sin(lift*3.14159265f));
     const auto along=normalize(goal-root);
@@ -76,24 +76,30 @@ void scanPose(Pose skin,const BindPose& bind,int i,float side,float lift) {
     const vec3 pole=mix(normal,vec3(side*(high?.15f:.24f),-.335f,high?-.127f:.16f),lift);
     const auto hinge=root+along*planar+normalize(pole-dot(pole,along)*along)*bend;
     const auto end=root+along*length;
-    auto orient=[&](vec3 base,vec3 tip,vec3 to,vec3 tipTo,int bone){
-        const auto previous=skin[bone];
-        skin[bone]=alignBone(point(previous,base),point(previous,tip),to,tipTo)*previous;
-    };
-    orient(shoulder,elbow,root,hinge,i);
-    orient(elbow,wrist,hinge,end,i+1);
-    const vec3 finger{side*.224f,.705f,-.090f};
-    // Orient the palm as well as the fingers. A shortest-arc swing alone
-    // can present the back of the glove to the sensor during a full fold.
-    const auto final=high?point(skin[4],{.069f,1.642f,-.121f}):
-                          point(skin[2],{.065f,1.125f,-.245f});
+    const mat3 neutral=transpose(mat3(skin[i+1]))*mat3(skin[i+2]);
     auto basis=[](vec3 direction,vec3 back) {
         const vec3 y=normalize(direction),z=normalize(cross(back,y));
         return mat3(cross(y,z),y,z);
     };
+    // Share one hinge between the sleeve and the forearm. A shortest
+    // rotation per link can twist the two cuffs in opposite directions.
+    const auto axis=normalize(cross(hinge-root,end-hinge));
+    const auto rest=normalize(cross(elbow-shoulder,wrist-elbow));
+    auto orient=[&](vec3 base,vec3 tip,vec3 to,vec3 tipTo,int bone) {
+        const auto previous=skin[bone];
+        const auto basePose=alignBone(point(previous,base),point(previous,tip),to,tipTo)*previous;
+        const auto frame=basis(tipTo-to,axis)*transpose(basis(tip-base,rest));
+        const auto rotation=slerp(quat_cast(basePose),quat_cast(frame),smoothstep(.0f,.34f,lift));
+        skin[bone]=move(to)*mat4_cast(rotation)*move(-base);
+    };
+    orient(shoulder,elbow,root,hinge,i);
+    orient(elbow,wrist,hinge,end,i+1);
+    const auto finger=high?vec3(.217f,.709f,-.095f):vec3(-.199f,.732f,-.096f);
+    const auto final=high?point(skin[4],{.068f,1.635f,-.110f}):
+                          point(skin[2],{.065f,1.125f,-.245f});
     const auto back=high?mat3(skin[4])*vec3(1,0,0):mat3(skin[2])*vec3(.0f,.08f,-1.f);
     const auto hand=basis(final-end,back)*transpose(basis(finger-wrist,{side,0,0}));
-    const auto q=slerp(quat_cast(skin[i+2]),quat_cast(hand),lift);
+    const auto q=slerp(quat_cast(mat3(skin[i+1])*neutral),quat_cast(hand),lift);
     skin[i+2]=move(end)*mat4_cast(q)*move(-wrist);
 }
 

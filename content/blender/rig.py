@@ -50,12 +50,15 @@ def weights(tag,p,alien):
         # clavicle anchor closer to the torso to avoid folding into the arm.
         side=max(0.,min(1.,(abs(x)-.106)/.131))
         return transition(y,1.483+.18*side,.173-.043*side,4,2)
+    if tag=='cuff':
+        return [(11 if left else 7,1.)]
     if tag in ('arm','glove'):
         i=9 if left else 5
         if y>1.34:return transition(y,1.415,.061,i,i+1)
         if y>(.86 if alien else 1.006):
             return transition(y,1.076 if alien else 1.13,.073,i+1,i+2)
-        return transition(y,.678 if alien else .89,.036,i+2,i+3)
+        if not alien and tag=='arm' and y>.891:return [(i+2,1.)]
+        return transition(y,.678 if alien else .881,.036 if alien else .028,i+2,i+3)
     if tag=='leg':
         i=17 if left else 13
         if y>.763:return transition(y,.866 if alien else .865,.096 if alien else .066,0,i)

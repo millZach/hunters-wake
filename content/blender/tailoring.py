@@ -225,7 +225,58 @@ arm_profile=[
     (1.445,.166,-.016,.035,.042),(1.452,.151,-.017,.007,.011)]
 
 
+def cuff_seal(s):
+    # The ribbed seal is a continuous surface between the glove and the
+    # rain sleeve. Its centre follows the wrist bend, the clamp never bends.
+    rib=[]
+    for j in range(57):
+        u=j/56
+        y=.842+.09*u
+        x=.295-.01*u
+        z=-.081+.036*u
+        r=.033+.0063*u+.0025*sin(9*pi*u)**4
+        rib.append([(s*(x+r*sin(tau*i/36)),y,z-(r+.004)*cos(tau*i/36)) for i in range(36)])
+    panel((22,'282725'),rib,True,s<0)
+    set_group("CYB_cuff")
+    def band(y,width,r,d,mat):
+        rows=[]
+        for h,delta in [(-width/2,-.003),(-width/2+.002,0),(width/2-.002,0),(width/2,-.0025)]:
+            rows.append([(s*(.286+(r+delta)*sin(tau*i/56)),y+h,
+                -.051+.19*h-(d+delta)*cos(tau*i/56)) for i in range(56)])
+        panel(mat,rows,True,s<0)
+    band(.91,.029,.049,.049,(22,'332e2a'))
+    for y in (.899,.92):
+        band(y,.0045,.0499,.0499,(17,'53463b'))
+    # A bevelled ceramic housing, retaining studs, inset glass and a
+    # recessed status slit. Build these rigid parts in forearm coordinates.
+    def bezel(x,w,h,b,mat):
+        pts=[]; faces=[]
+        for depth,r in x:
+            half=w*.5-r
+            high=h*.5-r
+            for u,v in [(-high,-half+b),(-high+b,-half),(high-b,-half),(high,-half+b),
+                        (high,half-b),(high-b,half),(-high+b,half),(-high,half-b)]:
+                pts.append((s*depth,.91+u,-.051+v))
+            if len(pts)>8:
+                k=len(pts)-8
+                for i in range(8):
+                    j=(i+1)%8
+                    faces.append((k+i-8,k+j-8,k+j,k+i))
+        faces.append(tuple(range(k,k+8)))
+        geom(mat,pts,faces if s>0 else [f[::-1] for f in faces])
+    bezel([(.32,0),(.339,0),(.343,.0026)],.058,.034,.005,DARK)
+    bezel([(.342,0),(.344,.001)],.036,.014,.002,(22,'161818'))
+    box((23,'c78c43'),(s*.3445,.91,-.051),(.0011,.0026,.023))
+    for t in (-1,1):
+        for d in (-1,1):
+            p=V((s*.3429,.91+t*.0087,-.051+d*.022))
+            tube(STEEL,p,p+V((s*.0011,0,0)),.00159,9)
+            tube(DARK,p,p+V((s*.00125,0,0)),.00078,6)
+    set_group("CYB_arm")
+
+
 def sleeve(s):
+    cuff_seal(s)
     def arm(a,y,lift=0):
         x,z,w,d=loft(arm_profile,y)
         sa,ca=sin(a),cos(a)
@@ -246,7 +297,8 @@ def sleeve(s):
         delta+=elbow*(.0041*cos(5*a+y*21)+.0022*sin(8*a-y*19))
         delta+=bell((y-1.332)*11.)*.0067*pleat((a-1.71)+3.89*(y-1.316),.162)
         delta+=bell((y-1.351)*13.)*.0042*cos(a*9+21*y)
-        delta*=min(1.,(y-.89)*36,(1.453-y)*26)
+        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.92-.29*elbow)
+        d*=1-.068*bell((y-1.30)/.146)
         return V((s*(x+sa*(w+delta+lift)),y,z-ca*(d+delta+lift)))
     rows=[loop(arm,.891+.561*j/109,60) for j in range(110)]
     panel(CLOTH,rows,True,s<0)

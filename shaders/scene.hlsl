@@ -61,15 +61,18 @@ void bend(inout float3 p,InVertex v) {
 }
 // The lid margins share a curve with the sculpted tear line. Keep each
 // cornea behind the closing lids through a blink or a confirmed flinch.
-void expression(inout float3 p,uint kind) {
+float eyeClosure() {
+    float phase=fmod(f.eyeTime.w+1.751,9.44);
+    float span=min(abs(phase-1.91),abs(phase-6.17));
+    return max(1.-smoothstep(.016,.102,span),saturate(f.kestrel.w));
+}
+void expression(inout float3 p,inout float3 n,uint kind) {
     if(item.animation.y!=1||p.y<1.517||p.z>-.073)return;
     if(kind<24 || kind>26)return;
     const float clock=f.eyeTime.w;
-    float blinkPhase=fmod(clock+1.751,9.44);
-    float span=min(abs(blinkPhase-1.91),abs(blinkPhase-6.17));
     float focus=max(saturate(-f.kestrel.w),smoothstep(.07,.9,f.interaction.x));
     float threat=f.kestrel.z, recoil=saturate(f.kestrel.w);
-    float blink=max(1.-smoothstep(.016,.102,span),recoil);
+    float blink=eyeClosure();
     float side=sign(p.x);
     float x=abs(p.x);
     float y=p.y;
@@ -91,6 +94,16 @@ void expression(inout float3 p,uint kind) {
     float watch=lerp(squint*arch,openness,v)+.0024*f.kestrel.y*arch;
     p.y+=lerp(watch,seam-margin,blink)*falloff*aperture;
     p.z+=(kind==26?.0021:-.00112)*arch*blink*falloff*aperture;
+
+    // The upper lid rolls over the cornea. Its normals unroll with the
+    // skin, or the entire closed lid inherits the shadow of the brow.
+    if(kind==24 && blink>.001 && y>top-.0003 && y<top+.0053) {
+        float t=saturate((y-top)/max(.0001,.00518*sqrt(arch)));
+        float lid=blink*aperture*smoothstep(0.,.45,arch)*(1.-smoothstep(.61,.94,t));
+        float3 bulge=normalize(float3(side*(.19+.47*(2.*across-1.)),-.19+.99*t,-1.));
+        p.z-=.00123*sin(3.14159*t)*lid;
+        n=normalize(lerp(n,bulge,.96*lid));
+    }
 
     // Gather the inner brow at focus and lift it just before contact.
     float ridge=smoothstep(.0064,.0118,eye.y)*(1.-smoothstep(.017,.034,eye.y));
@@ -123,7 +136,7 @@ Surface transformSurface(InVertex v,bool hunter) {
     Surface o;
     float3 p=v.p,n=v.n;
     if(hunter) {
-        expression(p,v.kind);
+        expression(p,n,v.kind);
         skin(p,n,v.joints,v.weights);
     }
     bend(p,v);
@@ -149,7 +162,7 @@ struct ShadowVertex {
 };
 ShadowVertex shadowVS(InVertex v) {
     float3 p=v.p,n=v.n;
-    expression(p,v.kind);
+    expression(p,n,v.kind);
     skin(p,n,v.joints,v.weights);
     bend(p,v);
     ShadowVertex o;
@@ -729,11 +742,16 @@ float3 illuminate(Surface i, bool mirror, bool hunter) {
         float margin=1.63257+.00156*span+.00037*sign(i.rest.x)*span;
         float upper=margin+.00531*vault+.00036*sin(span*6.283185);
         float lower=margin-.00417*vault-.00026*sin(span*6.283185);
-        float topLine=exp(-pow((i.rest.y-upper)*746.,2.));
+        float blink=eyeClosure();
+        float topLine=exp(-pow((i.rest.y-upper)*(746.+947.*blink),2.));
         float under=exp(-pow((i.rest.y-lower)*1084.,2.));
         float crease=exp(-pow((i.rest.y-upper-.00319*vault)*506.,2.));
         float surround=vault*(1.-smoothstep(-.125,-.117,i.rest.z));
-        c*=1.-surround*(.54*topLine+.297*crease+.212*under);
+        float rolled=saturate((i.rest.y-upper)/max(.0001,.00518*sqrt(vault)));
+        float lid=blink*surround*smoothstep(.02,.28,rolled)*(1.-smoothstep(.54,1.,rolled));
+        c=lerp(c,float3(.51,.287,.218)*(.93+.15*pore.y),lid*.52);
+        c*=1.-surround*(.62*topLine+(.297-.16*blink)*crease+.212*under);
+        mat.normal=normalize(lerp(mat.normal,n,.82*lid));
         float shelf=exp(-pow((i.rest.y-lower+.00089)*1064.,2.));
         c*=1.+.142*shelf*surround;
         rough=lerp(rough,.192,surround*(.58*shelf+.34*under));

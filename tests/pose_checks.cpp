@@ -116,6 +116,48 @@ void checkFace(const Scene& scene) {
     if(!brow||!eyes[0]||!eyes[1])throw std::runtime_error("Missing facial surfaces");
 }
 
+void checkSensor(const Scene& scene,const World& w) {
+    View v{};
+    v.seat=1;
+    v.observer=true;
+    v.match.phase=Phase::Hunt;
+    v.match.players[1].role=Role::Alien;
+    auto& k=v.match.players[0];
+    k.active=k.grounded=true;
+    k.role=Role::Cyborg;
+    k.feet={1.8f,3.6f,-2};
+    float miss=0,wrist=0,motion=0;
+    for(float pitch:{-1.4f,0.f,1.4f})for(float speed:{0.f,4.25f})for(float low:{0.f,1.f}) {
+        k.pitch=pitch;k.velocity.z=-speed;
+        k.crouched=low>0;
+        v.remoteLow=low;
+        for(int n=0;n<4;++n) {
+            v.stride=1.5707963f*n;
+            v.gait={};
+            vec3 prior{};
+            for(int j=0;j<=100;++j) {
+                v.remoteAim=j*.01f;
+                advanceStride(v,scene.bind,w,dt);
+                Matrices a{};
+                animate(a,scene.bind,v,w);
+                const vec3 tip(a[12]*glm::vec4(.217f,.709f,-.095f,1));
+                const vec3 target(a[4]*glm::vec4(.068f,1.635f,-.110f,1));
+                if(j==100)miss=std::max(miss,distance(tip,target));
+                if(j)motion=std::max(motion,distance(prior,tip));
+                prior=tip;
+                for(int hand:{8,12}) {
+                    const auto m=transpose(glm::mat3(a[hand-1]))*glm::mat3(a[hand]);
+                    const float turn=.5f*(m[0][0]+m[1][1]+m[2][2]-1);
+                    if(!std::isfinite(turn+tip.x+tip.y+tip.z))throw std::runtime_error("Invalid sensor pose");
+                    wrist=std::max(wrist,std::acos(std::clamp(turn,-1.f,1.f)));
+                }
+            }
+        }
+    }
+    std::cout<<"Sensor gesture, gap "<<miss<<", fingertip step "<<motion<<", wrist radians "<<wrist<<'\n';
+    if(miss>.004f || motion>.05f || wrist>1.82f)throw std::runtime_error("Glove missed sensor or twisted");
+}
+
 void checkContact(const Scene& scene,const World& w) {
     float miss=0,jump=0;
     for(int side:{-1,1})for(int seat:{0,1})for(bool low:{false,true}) {
@@ -200,6 +242,7 @@ int main(int argc,char** argv) try {
     const auto scene=readScene(path,w.fingerprint);
     checkFace(scene);
     checkContact(scene,w);
+    checkSensor(scene,w);
     for(auto role:{Role::Cyborg,Role::Alien}) {
         Stats s;
         for(int leg:{0,1})checkGait(w,scene,role,leg,s);
