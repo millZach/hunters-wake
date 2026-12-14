@@ -1013,7 +1013,7 @@ float3 illuminate(Surface i, bool mirror) {
         surfaceAO*=1-.5*exp(-1.7*length(tunnel));
         float stepBase=length(float2(max(abs(p.x-1.8)-1.88,0),abs(abs(p.z+2)-12.)));
         surfaceAO*=1-.42*exp(-stepBase*3);
-        if(!mirror) {
+        if(!mirror && f.screen.z<p.y+.009) {
             float2 uv=i.h.xy/f.screen.xy;
             float2 cell=p.xz*2.65;
             float4 seed=grain4(floor(cell));

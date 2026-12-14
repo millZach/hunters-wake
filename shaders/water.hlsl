@@ -49,6 +49,21 @@ float3 departure(float2 q,float4 trace) {
     float envelope=exp(-abs(d)*8.4)*(1.-age)*(1.-age);
     return float3(.15*delta/max(.001,radius)*cos(32*d),.36)*envelope;
 }
+// Low contrast refracted light nets on the concrete, locked to the
+// submerged point rather than the camera. Neighbor cells move continuously.
+float lattice(float2 p,float time) {
+    float2 tile=floor(p),uv=frac(p);
+    float2 best=2.;
+    [unroll]for(int y=-1;y<=1;y++)[unroll]for(int x=-1;x<=1;x++) {
+        float2 offset=float2(x,y);
+        float4 seed=grain4(tile+offset);
+        float2 d=offset+.5+.363*sin(6.283*seed.xy+time*(.56+.42*seed.zw))-uv;
+        float h=dot(d,d);
+        best=float2(min(h,best.x),min(best.y,max(h,best.x)));
+    }
+    float diff=(best.y-best.x)/max(.208,sqrt(best.y)+sqrt(best.x));
+    return exp(-diff*24.);
+}
 float4 waterPS(Water i):SV_Target {
     float3 p=i.p, V=normalize(f.eyeTime.xyz-p);
     float dist=length(f.eyeTime.xyz-p);
@@ -72,6 +87,11 @@ float4 waterPS(Water i):SV_Target {
                     +.38*cos(dot(q,float2(-1.4,.41))-1.58*time)*float2(-1.4,.41);
     offset-=gradient*lerp(.017,.15,smoothstep(13.,47.,max(abs(q.x-2),abs(q.y+2))));
     offset+=(small.zy-.5)*.047*rippled*(1.-.61*sheltered);
+    float2 windDir=float2(.8977,.44);
+    float2 angled=float2(dot(q,windDir),dot(q,float2(-.44,.8977)));
+    float4 chop=grain4(angled*float2(6.47,2.42)-float2(2.16,.39)*time+.25*swell.rb);
+    offset+=((chop.xy-.5)*.107+windDir*sin(angled.x*43.-time*9.+waves.r*6.)*.023)
+             *(.23+.77*rippled)*(1.-.67*sheltered);
     float3 N=normalize(float3(offset.x,1,offset.y));
     float angle=saturate(dot(V,N));
     float fres=.039+.91*pow(1.-angle,3.7);
@@ -81,8 +101,8 @@ float4 waterPS(Water i):SV_Target {
     refl=toDisplay(lerp(refl,b,.34));
     float shade=visibility(p,N);
     float crest=smoothstep(.59,.91,.43*waves.y+.57*swell.w);
-    float3 deep=float3(.049,.17,.194);
-    float3 shallows=float3(.094,.344,.351);
+    float3 deep=float3(.036,.12,.145);
+    float3 shallows=float3(.068,.278,.293);
     float nearQuay=smoothstep(-22,-12,p.x)*(1-smoothstep(21,32,abs(p.z)));
     float3 water=lerp(deep,shallows,saturate(.3*waves.w+nearQuay*.53+.13*crest));
     water*=.58+.51*shade-.36*sheltered;
@@ -96,13 +116,28 @@ float4 waterPS(Water i):SV_Target {
     if(d<i.h.z) {warped=uv;d=unwarpedZ;}
     float floorDistance=.045/(1.-d*(1.-.045/392.));
     float thickness=max(0.,floorDistance-rcp(i.h.w));
-    float3 tint=exp(-float3(3.71,1.63,1.32)*thickness);
+    float3 tint=exp(-float3(2.02,.843,.697)*thickness);
     float3 below=toDisplay(bedColor.SampleLevel(clampSampler,warped,0).rgb);
-    water=lerp(water,below,tint);
+    float3 bed=below;
+    if(thickness<2.78 && dist<14. && sheltered<.86) {
+        float4 world=mul(f.invViewProj,float4(warped*2.-1.,d,1.));
+        float3 floor=world.xyz/max(.0001,world.w);
+        float bottom=smoothstep(.11,.38,p.y-floor.y)*(1.-smoothstep(1.3,2.74,thickness));
+        float2 u=floor.xz+float2(.39,-.346)*(p.y-floor.y);
+        float2 slip=grain4(u*4.76+.32*waves.rg+time*float2(.811,.63)).rg;
+        float caustic=lattice(u*2.11+.227*waves.rb+.43*swell.gb+.149*slip,time);
+        float ratio=caustic*bottom*(.23+.77*shade)*smoothstep(.276,.805,swell.b*.62+waves.b*.38)*(1.-sheltered)*(1.-smoothstep(6.,14.,dist));
+        water+=float3(.068,.129,.111)*bottom*(.36+.64*swell.b);
+        bed+=float3(.97,.783,.358)*ratio*(.534+.29*chop.w);
+    }
+    water=lerp(water,bed,tint);
     float contact=saturate(1.-gap*4.7);
-    float3 color=lerp(water,refl,saturate(fres+.086-.084*contact));
+    float3 color=lerp(water,refl,saturate(fres+.111-.103*contact));
     float shine=pow(saturate(dot(normalize(f.sun.xyz+V),N)),134);
-    color+=light*shine*shade*.63+(.008+crest*.023)*small.r;
+    float scatter=pow(saturate(.68*small.g+.32*chop.w),9.);
+    float sparks=length(drops)*rippled;
+    color+=light*shine*shade*.63+(.009+crest*.021)*small.r;
+    color+=float3(.46,.58,.63)*(.46*scatter+1.69*sparks)*(.16+.84*(1.-sheltered));
     // Break foam against real walls, grazing steps and swimmers. Coarse
     // masses turn into individual bubbles near the camera, with dark gaps.
     float2 wash=.26*swell.rg+float2(.63,-.24)*time;
@@ -112,7 +147,7 @@ float4 waterPS(Water i):SV_Target {
     float surge=exp(-13.*gap)*(.32+.62*crest)+.32*contact*waves.y;
     float caps=pow(saturate(crest*1.22-.23),4)*smoothstep(21,43,dist);
     float trail=disturbance.z*smoothstep(.008,.215,gap);
-    float foam=saturate(surge*.72+trail*.83+caps*.81)*bubbles;
+    float foam=saturate(surge*.51+trail*.94+caps*.9)*bubbles;
     color*=1.-.16*exp(-gap*13.);
     color=lerp(color,lerp(float3(.35,.44,.405),float3(.732,.812,.75),shade),foam);
     if(f.contact.w>.5 && abs(p.y-f.contact.y)<1) {
