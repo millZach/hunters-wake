@@ -203,8 +203,26 @@ def rain_hall(center):
     for i in range(6):
         y=4.468+.016*max(0,4-i)
         box((35,'6a6050'),(-43.04-.544*i,y-.204,center),(.55,.408,4.64-.188*i))
-    box(SEAL,(-50.59,3.19,center),(10.91,.37,9.18))
-    box((61,'213f41'),(-50.69,pool-.06,center),(10.04,.12,8.11))
+    # Only the free surface reflects the lightwell. The exposed ends of
+    # the bridge look back at the masonry beneath the pool.
+    box(SEAL,(-50.59,3.28,center),(10.91,.614,9.18))
+    box((35,'625c50'),(-50.69,3.517,center),(10.25,.156,8.30))
+    geom((61,'213f41'),[(x,pool,center+z) for x,z in (
+        (-55.71,4.055),(-45.67,4.055),(-45.67,-4.055),(-55.71,-4.055))],[(0,1,2,3)])
+    # Two returns border the opening at the head of the stair without
+    # intruding on the shared entrance or changing its collision plane.
+    for s in (-1,1):
+        z=center+s*3.113
+        for j in range(7):
+            y=3.62+.039*cos(1.63*j)
+            box((35,'645d4d'),(-45.67,y-.263,z+s*(j-3)*.346),(.34,.526,.339))
+            box((35,'76694e'),(-45.64,y-.046,z+s*(j-3)*.346),(.45,.092,.343))
+        for j in range(22):
+            x=-45.892-.46*j
+            y=3.653+.022*sin(.79*j+1.22*s)
+            box((35,'675f51'),(x,y-.109,center+4.14*s),(.454,.218,.236))
+            if j%4==1:
+                box((35,'514c42'),(x,3.211,center+4.455*s),(.428,.621,.378))
     up=V((0,1,0))
     hub=V((-50.26,7.593,center-.55))
     def rim(a,t=0.):

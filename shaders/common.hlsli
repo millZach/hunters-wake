@@ -242,6 +242,35 @@ float3 lamps(float3 p,float3 n,float3 view,float3 reflectance,float rough) {
     }
     return result;
 }
+// Jitter the centre, size, lifetime and strength on every strike. Keep
+// both rings inside the footprint so a ripple never ends on a tile edge.
+float3 impact(float2 where,float time) {
+    float2 cell=floor(where);
+    float4 seed=grain4(cell);
+    float cycle=time*(1.21+.84*seed.w)+seed.z;
+    float4 storm=grain4(cell+floor(cycle)*float2(59,17));
+    float2 d=frac(where)-lerp(.307,.693,storm.xy);
+    float age=frac(cycle);
+    float r=length(d);
+    float phase=r-(.16+.151*storm.w)*sqrt(age);
+    float amp=smoothstep(.22,.91,storm.z)*(1.-smoothstep(.04,.74,age));
+    float pulse=sin(phase*185.)*exp(-47.*abs(phase));
+    float bead=exp(-41.*r-21.*age);
+    return float3(d*(pulse/max(.05,r)),bead+.078*abs(pulse))*amp;
+}
+float3 waterWake(float2 q,float2 origin,float4 flow,float surface) {
+    float2 d=q-origin;
+    float speed=length(flow.xy);
+    float2 forward=flow.xy/max(.02,speed);
+    float v=-dot(d,forward);
+    float side=abs(dot(d,float2(-forward.y,forward.x)));
+    float dist=length(d);
+    float tail=exp(-.9*abs(v)-9.*abs(side-.32-.38*v))*smoothstep(-.4,.15,v);
+    float crest=sin(dist*22.-f.eyeTime.w*11.)*exp(-1.9*abs(dist-.35));
+    float fade=flow.w*step(flow.z+.013,surface)*saturate(speed*.28);
+    return float3(d/max(.07,dist)*(.066*crest+.24*tail),tail+.31*max(0.,crest))*fade;
+}
+
 float3 sceneTint(float3 col,float2 uv) {
     float2 q=uv-.5;
     col*=1-.39*dot(q,q);

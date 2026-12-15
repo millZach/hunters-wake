@@ -148,7 +148,7 @@ float2 fixation(float3 p) {
     // The arch rises into the outer corner. Keep the pupil centred
     // behind it on a wide turn, even when the head tips down.
     float depression=.0015*smoothstep(.25,.62,abs(f.kestrel.x));
-    return float2(side*.03173,1.63407+.000069*side-depression)+aim;
+    return float2(side*(.03173+.00064*f.field.x),1.63407+.000069*side-depression)+aim;
 }
 void expression(inout float3 p,inout float3 n,uint kind,float2 anchor) {
     if(item.animation.y!=1||p.y<1.517||p.z>-.073)return;
@@ -679,7 +679,6 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
     if(!hunter && i.kind==64)return forestFloor(i,n,eye,depth,mirror);
-    if(!hunter && (i.kind==65||i.kind==66))return headwater(i,n,eye,depth);
     if(!hunter && !mirror && i.kind==61) {
         // The collecting pool and the landing share an elevation. Reuse
         // the upper reflection tile, perturbing it with falling run-off.
@@ -2190,7 +2189,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             float brush=exp(-pow((ry-bar)*249.,2.))*(1.-smoothstep(.016,.028,sx));
             float jawLine=1.543+.013*split+.059*smoothstep(.015,.085,sx);
             float jaw=1.-smoothstep(-.004,.016,ry-jawLine+.004*small.x);
-            float whiskers=max(chin,jaw)*.58+brush*(.51+.47*split);
+            float whiskers=max(chin,jaw)*.618+brush*(.61+.53*split);
             float margin=smoothstep(1.487,1.532,ry)*(1.-smoothstep(-.092,-.023,i.rest.z));
             float salt=smoothstep(.723,.947,seedR.g)*.38;
             float cover=saturate(whiskers*margin*(.46+.55*seedR.x+.34*freckles.b));
@@ -2214,10 +2213,27 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             linearLight*=lerp(float3(.57,.48,.341),float3(1.42,.936,.692),foil);
             linearLight+=float3(.226,.069,.041)*foil*foil*(.28+.77*patina.z)*occluded;
         } else if(i.kind==29) {
-            linearLight*=float3(.658,.604,.45)*(.775+.38*patina.w);
+            float scale=smoothstep(.351,.568,i.color.r)*(1.-smoothstep(1.463,1.575,i.rest.y));
+            float3 shell=lerp(float3(.658,.604,.45),float3(1.21,1.04,.93),scale);
+            linearLight*=shell*(.775+.38*patina.w);
         } else if(i.kind==31) {
-            float lichen=smoothstep(.39,.745,.69*patina.x+.31*grainAt(i.rest*103.).z);
-            linearLight*=lerp(float3(.49,.59,.496),float3(1.55,1.34,.874),lichen);
+            float4 scales=grainAt(i.rest*float3(128.,93.,143.)+.36*patina.agr);
+            float lichen=smoothstep(.31,.764,.72*patina.x+.28*scales.z);
+            float bands=i.rest.y*21.+abs(i.rest.x)*19.+.79*patina.g;
+            float bars=smoothstep(.46,1.08,sin(bands)+.56*(scales.x-.56));
+            float lip=smoothstep(.69,.856,.54*scales.y+.46*patina.x);
+            float3 moss=lerp(float3(.562,.536,.486),float3(1.39,1.19,.84),lichen);
+            moss*=1.-.351*bars;
+            // A pale broken stripe along the folded skin under the shell.
+            float breast=(1.-smoothstep(.038,.177,abs(i.rest.x)))*smoothstep(.927,1.086,i.rest.y);
+            float belly=breast*(1.-smoothstep(-.086,.013,i.rest.z));
+            float throat=smoothstep(1.38,1.497,i.rest.y)*(1.-smoothstep(1.59,1.718,i.rest.y));
+            throat*=belly*(1.-smoothstep(.038,.079,abs(i.rest.x)));
+            float3 ventral=float3(2.17,1.82,1.16)*(.61+.84*patina.z);
+            linearLight*=lerp(moss,ventral,belly);
+            linearLight+=float3(.036,.026,.011)*occluded*lip;
+            linearLight=lerp(linearLight,linearLight*float3(1.59,.75,.62)+
+                              float3(.112,.023,.007)*(.41+scales.x)*occluded,throat);
         }
     }
     if(hunter && item.animation.y==2 && i.kind==27) {
@@ -2341,7 +2357,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         linearLight*=1.-.392*smoothstep(.45,.91,v);
     }
     if(hunter && item.animation.y==1) {
-        if(i.kind==24 && i.rest.y>1.563) {
+        // Only the braided groom uses the baked plait roots. The shorter
+        // cut has a separate cap fitted to its own temples.
+        if(i.kind==24 && i.rest.y>1.563 && f.field.x<.5) {
             float density=undercoat(i.rest);
             float roots=saturate(.71*density+.29*smoothstep(.163,.94,density));
             float3 coat=wetHair(i,n,view,skyColor,occluded,true);
@@ -2695,16 +2713,44 @@ float4 hunterColor(Surface i,bool canDissolve) {
 float4 actorPS(Surface i):SV_Target {
     return hunterColor(i,false);
 }
+// Project the understory onto the outer shell once. Unlike a coverage
+// mask this stays smooth when the silhouette crosses a sunlit branch.
+// Blend with the live water and keep moving ripples behind the hunter.
+[earlydepthstencil]
+float4 mimicPS(Surface i):SV_Target {
+    float3 body=hunterColor(i,false).rgb;
+    float3 toEye=f.eyeTime.xyz-i.pos;
+    float depth=max(.001,length(toEye));
+    float3 n=normalize(i.normal);
+    float edge=1.-abs(dot(n,toEye/depth));
+    float close=1.-smoothstep(1.6,10.,depth);
+    float moving=saturate(length(f.flow.xy)*.49);
+    float4 patch=grainAt(i.rest*float3(9.,13.,15.));
+    float4 fleck=grainAt(i.rest*float3(49.,55.,41.)+patch.zwx*.59);
+    float fold=smoothstep(.22,.78,patch.g*.74+fleck.b*.26);
+    // Pigment gathers along wet folds of the skin. Clamp the offset to
+    // about a centimetre on the body and reject any foreground sample.
+    float2 uv=i.h.xy/f.screen.xy;
+    float2 drift=.0068*n.xz+.01*(patch.xy-.5)+.0043*(fleck.rb-.5);
+    float2 warped=uv+drift*(f.lens.z/depth)/f.screen.xy*(.83+.41*moving);
+    float d=bedDepth.SampleLevel(pointSampler,warped,0);
+    if(d<i.h.z||any(warped<0.)||any(warped>1.))warped=uv;
+    float3 bark=bedColor.SampleLevel(clampSampler,warped,0).rgb;
+    float shadow=.912+.152*fold-.136*edge*edge+.092*(fleck.y-.5);
+    bark*=shadow;
+    // A nearby hunter can still read the turn of an eye, the membrane
+    // and a moving shoulder. At distance the still silhouette dissolves.
+    float tell=i.kind==27?.421:i.kind==30?.061:.0;
+    float shade=f.field.z;
+    float transfer=.971-.404*close-.092*moving-close*tell;
+    transfer+=.108*(fold-.5)-edge*edge*(.056+.056*close);
+    float gathered=saturate(shade*(transfer+.295*(1.-shade)*(fold-.5)));
+    float lens=gathered*lerp(.132,.369,close)*(.69+.49*patch.b);
+    float opacity=1.-gathered+lens;
+    float3 pigment=body*(1.-gathered)+bark*lens;
+    return float4(pigment/max(.001,opacity),opacity);
+}
 float4 scenePS(Surface i):SV_Target {
-    // Punch through garment, eyes and gills at exactly the same sample.
-    // A pre-pass on the fading body would leave an opaque depth silhouette.
-    if(f.field.z>.001 && item.animation.y==2. && item.animation.z>=0. && item.animation.z<=1.5) {
-        float2 xy=floor(i.h.xy);
-        float stipple=frac(52.982*.99999*frac(dot(xy,float2(.06711056,.00583715))));
-        float range=length(i.pos-f.eyeTime.xyz);
-        float cover=lerp(.57,.969,smoothstep(1.5,10.,range));
-        clip(stipple-cover*f.field.z);
-    }
     if(item.animation.z<0 && item.animation.z>-1.5 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
     return hunterColor(i,true);
 }

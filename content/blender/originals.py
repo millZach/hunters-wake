@@ -33,9 +33,9 @@ def palette(ob,person):
         color=(l*.66,l*.676,l*.629)
     else:
         if kind==29:
-            color=(l*.568,l*.55,l*.436)
+            color=(l*.568,l*.55,l*.436) if l<113 else (l*.981,l*.934,l*.789)
         elif kind==31 and not ob.name.startswith(('ALI_gular','ALI_head')):
-            color=(l*1.36+4,l*1.49+7,l*1.09)
+            color=(l*1.395+6,l*1.414+8,l*1.19)
         elif kind==17:
             color=(l*1.04,l,l*.81)
         else:return

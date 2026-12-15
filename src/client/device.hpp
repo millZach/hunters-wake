@@ -62,7 +62,7 @@ struct PresentImage : Image {
 };
 enum Pipeline {
     Terrain, Actor, Hands, BodyDepth, HandDepth, Reflected, Scenery, MirrorScenery,
-    Foliage, MirrorFoliage, Prime, Sun, SolidSun, Sky, Water, Rain, Temporal, Resolve, Hud, PipelineCount
+    Foliage, MirrorFoliage, Prime, Sun, SolidSun, Sky, Water, Stream, Mimic, Rain, Temporal, Resolve, Hud, PipelineCount
 };
 
 struct Renderer::Impl {
@@ -113,6 +113,7 @@ struct Renderer::Impl {
     std::vector<Draw> visibleBody;
     Visibility::Surfaces visibleStation;
     std::array<Draw,AssetCount> draws{};
+    Draw tributary{};
     std::array<Vec3,supplyCount> pickups{};
     std::array<BindPose,2> bind{};
     World footing;

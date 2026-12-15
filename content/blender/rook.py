@@ -22,7 +22,7 @@ def crop(skin):
     rand=Random(315644)
     origin=V((0,1.644,-.046))
     def hairline(a):
-        return edge(a)-.015-.149*bell((abs(a)-.586)/.226)+.047*bell(a/.173)
+        return edge(a)-.027-.106*bell((abs(a)-.586)/.262)+.024*bell(a/.201)+.02*sin(4*a)
     def at(a,t,above=0.):
         d=V((sin(t)*sin(a),cos(t),-sin(t)*cos(a)))
         p=skin.ray_cast(origin,d,.22)[0]
@@ -33,54 +33,65 @@ def crop(skin):
         for i in range(165):
             a=-pi+tau*i/165
             u=j/37
-            grow=.00128+.00237*window(.83,.16,u)+.00054*sin(27*a+6*u)
+            grow=.00101+.00209*window(.83,.16,u)+.00054*sin(27*a+6*u)
             row.append(at(a,max(.0005,u*hairline(a)),grow-.00272*window(.934,1.,u))[0])
         cap.append(row)
     panel((25,'221e19'),cap,True)
-    colors=('281e18','201915','322923','43362d','1b1816','282523','372b21')
-    for k in range(1970):
+    # Damped locks share a root direction. A short inner layer follows the
+    # scalp and a finer, irregular second strand splits near each free end.
+    colors=('221e19','1b1715','302522','352f29','171413','24201c','2b251f')
+    for k in range(3026):
         a=rand.uniform(-pi,pi)
-        u=rand.uniform(.015,1.08)**.753
-        t=min(1.017,u)*hairline(a)
-        root,n=at(a,t,.00032)
-        # The direction combs back from the temples and tips forward at the part.
-        wave=.61*sin(a*11+t*4.9)+.18*sin(a*28.2-t*9.4)
-        crown=window(1.4,.59,t)*window(1.02,.645,u)
-        top=window(1.69,.42,abs(a))*window(1.06,.591,u)
-        flow=V((-.655+.37*wave,-.34,1.-1.94*top))
+        u=rand.uniform(.015,1.046)**.779
+        t=min(1.014,u)*hairline(a)
+        root,n=at(a,t,.00011)
+        wave=.50*sin(a*10.6+t*4.7)+.32*sin(a*17.3-t*9.4)
+        crown=window(1.53,.56,t)*window(1.04,.646,u)
+        top=window(1.65,.45,abs(a))*window(1.07,.507,u)
+        # At the temples the crop tapers. The longer locks part towards
+        # the right, bending up and then settling over the occiput.
+        flow=V((-.64*top+.217*wave-.25,-.57+.97*top,.81+.186*wave))
         side=n.cross(flow)
-        if side.length<.041:continue
+        if side.length<.035:continue
         side.normalize()
-        length=(.007+.016*crown+.009*top)*rand.uniform(.73,1.46)
         flow=side.cross(n).normalized()
-        lift=length*(.285+.083*wave+rand.uniform(.0,.239))
-        curl=rand.uniform(-.24,.36)+wave*.31
-        count=2 if crown>.18 or k%3==0 else 1
+        length=(.0065+.013*crown+.016*top)*rand.uniform(.74,1.266)
+        lift=length*(.116+.079*wave+rand.uniform(.079,.247))
+        curl=.31*wave+rand.uniform(-.194,.176)
+        phase=rand.uniform(.22,1.12)
+        count=2 if crown>.23 or k%4==0 else 1
+        # The last few millimetres lie tangent to the scalp instead of
+        # pointing into the air. Hide the other end beneath the cap.
         for j in range(count):
-            thick=(.0003+length*.019)*(1. if j==0 else .34)
-            start=root+side*rand.uniform(-.0013,.0013)
-            col=rand.choice(colors) if k%31 else '71675a'
-            strand((25,col),[start+flow*length*t+side*length*(curl*t+.122*sin(4.46*t+j*.49)*t)
-                           +n*(lift*sin(t*(2.96-.35*j))+.0016*t) for t in (0,.28,.55,.83,1.)],
-                   [thick*.43,thick,thick*.83,thick*.41,.000048],4)
+            width=(.00017+length*.0103)*(1. if j==0 else .44)
+            start=root+side*rand.uniform(-.00066,.00066)
+            col=rand.choice(colors) if k%63 else '5b5046'
+            points=[]
+            for i in range(7):
+                v=i/6
+                across=length*(curl*v+.084*sin(v*5.38+phase+j*.6)*v)
+                rise=lift*sin(v*2.85)+.00055*v-.00037*(1.-v)
+                rise+=.00133*top*window(0.,.54,v)+.00062*wave*v
+                points.append(start+flow*length*v+side*across+n*rise)
+            strand((25,col),points,[width*.36,width*.88,width,width*.79,width*.63,width*.27,.000033],4)
     # Stubble follows the jaw and upper lip. Leave a gap around the lip seam.
-    for k in range(10760):
+    for k in range(15600):
         x=rand.uniform(-.075,.075)
         y=rand.uniform(1.514,1.621)
         wide=abs(x)
         lip=1.569-.005*window(.016,.026,wide)
-        if wide<.024 and abs(y-lip)<.0061:continue
+        if wide<.024 and abs(y-lip)<.0048:continue
         if wide<.018 and y>1.583:continue
         if y>1.583-.0038*bell((wide-.026)/.012)+.036*window(.038,.071,wide):continue
         q,normal,_,_=skin.ray_cast((x,y,-.345),(0,0,1),.302)
         if q is None or q.z>-.055:continue
         if normal.z>0:normal=-normal
-        if wide<.024 and 1.575<y<1.584:weight=1.31
-        else:weight=.5+.49*bell((y-1.546)/.012)
+        if wide<.024 and 1.574<y<1.584:weight=1.56
+        else:weight=.421+.54*bell((y-1.546)/.014)
         if rand.random()>weight:continue
-        d=V((rand.uniform(-.33,.33)+x*6,-.91,.087))+normal*.45
-        length=rand.uniform(.00099,.00428)*weight
-        width=rand.uniform(.000107,.000235)
+        d=V((rand.uniform(-.26,.26)+x*8,-.91,.107))+normal*.56
+        length=rand.uniform(.00147,.00569)*weight
+        width=rand.uniform(.000081,.000177)
         strand((25,rand.choice(colors) if k%17 else '867361'),
                [q-normal*.00018,q+d*length*.47+normal*.00018,q+d*length],
                [width,width*.82,.000025],3)
@@ -107,19 +118,31 @@ def crop(skin):
 
 
 def profile(x,y,z):
-    """Give the shared facial loops a wider jaw and deeper, firmer features."""
+    """Shape a mature face around the rig's fixed cornea and jaw pivots."""
     front=window(-.044,-.114,z)
     a=abs(x)
-    jaw=bell((y-1.552)/.037)
-    chin=bell((y-1.54)/.018)*bell(x/.026)
-    brow=bell((y-1.648)/.009)*bell((a-.029)/.027)
-    bridge=bell(x/.0129)*bell((y-1.617)/.029)
-    lip=bell(x/.028)*bell((y-1.57)/.012)
+    jaw=bell((y-1.554)/.031)
+    chin=bell((y-1.541)/.018)*bell(x/.029)
+    brow=bell((y-1.649)/.008)*bell((a-.029)/.028)
+    root=bell(x/.010)*bell((y-1.638)/.012)
+    bridge=bell((x+.0018*bell((y-1.611)/.014))/.0139)*bell((y-1.617)/.028)
+    tip=bell((y-1.599)/.009)*bell(x/.015)
+    malar=bell((a-.047)/.017)*bell((y-1.609)/.014)
+    hollow=bell((a-.047)/.02)*bell((y-1.584)/.014)
+    mouth=bell(x/.029)*bell((y-1.57)/.014)
     neck=1.-window(1.493,1.53,y)
-    x*=1.+.017+.164*jaw+.125*neck+.109*bridge
-    z+=front*(.0052*lip-.0051*brow-.0085*chin-.0067*bridge
-              +.00186*bell((a-.039)/.017)*bell((y-1.586)/.015))
-    y-=front*(.0086*chin+.0021*bridge+.00199*brow)
+    # A shallow unilateral notch at the left brow, prominent nasal
+    # bridge and squarer chin. Keep the eyelids aligned across a blink.
+    lower=window(1.627,1.596,y)
+    x*=1.+.022*lower+.134*jaw+.081*neck+.116*bridge+.068*tip+.047*mouth+.051*malar
+    z+=front*(.0043*mouth-.0079*brow-.0125*chin-.0071*bridge-.0027*tip-.0025*root
+              -.0039*malar+.0048*hollow+.00165*bell((x+.035)/.003)*brow)
+    # Compress the lip loop around the actual meeting line, leaving
+    # corners creased and the lower lip free to move on a breath.
+    seam=1.5694+.0011*bell((a-.013)/.01)
+    y-=front*(.706*(y-seam)*bell((y-seam)/.0096)*window(.031,.018,a)
+             +.0017*bell((a-.022)/.008)*mouth+.0022*bridge+.0018*tip+.0013*brow
+             +.0041*chin)
     z-=.014*neck
     return x,y,z
 

@@ -34,12 +34,15 @@ inline void survey(Scene& scene,const World& w) {
         auto a=old+std::uint32_t(j*I::nx+i);
         next.insert(next.end(),{a,a+I::nx,a+1,a+1,a+I::nx,a+I::nx+1});
     }
-    streams(scene,next);
     shingle(scene,l,next);
     const auto count=std::uint32_t(next.size());
     next.insert(next.end(),scene.indices.begin()+site.count,scene.indices.end());
     for(std::size_t i=1;i<AssetCount;++i)scene.draws[i].first=scene.draws[i].first-site.count+count;
     site.count=count;
+    // Append after the packed assets, outside the opaque and shadow batches.
+    scene.tributary.first=std::uint32_t(next.size());
+    streams(scene,next);
+    scene.tributary.count=std::uint32_t(next.size())-scene.tributary.first;
     scene.indices.swap(next);
 }
 template<class Draw>

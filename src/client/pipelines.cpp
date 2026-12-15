@@ -29,8 +29,8 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     if(frag)shader(1,frag,VK_SHADER_STAGE_FRAGMENT_BIT);
     const bool sun=pass==Sun || pass==SolidSun;
     const bool mesh=pass==Terrain || pass==Actor || pass==Hands || pass==Reflected || pass==Scenery || pass==MirrorScenery ||
-                    pass==Foliage || pass==MirrorFoliage || sun || pass==Prime;
-    const bool blended=pass==Rain || pass==Hud;
+                    pass==Mimic || pass==Foliage || pass==MirrorFoliage || pass==Stream || sun || pass==Prime;
+    const bool blended=pass==Rain || pass==Mimic || pass==Hud;
     VkVertexInputBindingDescription binding{0,pass==Hud?uint32_t(sizeof(UiVertex)):uint32_t(sizeof(Vertex)),VK_VERTEX_INPUT_RATE_VERTEX};
     const VkVertexInputAttributeDescription geo[]={
         {0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,position)},
@@ -102,6 +102,7 @@ void Renderer::Impl::makePipelines() {
     pipes[SolidSun]=makePipeline(SolidSun,"solidSunVS",nullptr);
     pipes[Terrain]=makePipeline(Terrain,"sceneVS","scenePS");
     pipes[Actor]=makePipeline(Actor,"sceneVS","actorPS");
+    pipes[Mimic]=makePipeline(Mimic,"sceneVS","mimicPS");
     if(clipWater)pipes[Hands]=makePipeline(Hands,"handsVS","actorPS");
     pipes[BodyDepth]=makePipeline(Prime,"sceneVS",nullptr);
     if(clipWater)pipes[HandDepth]=makePipeline(Prime,"handsVS",nullptr);
@@ -115,6 +116,7 @@ void Renderer::Impl::makePipelines() {
                                 makePipeline(Reflected,"sceneVS","mirrorPS");
     pipes[Sky]=makePipeline(Sky,"skyVS","skyPS");
     pipes[Water]=makePipeline(Water,"waterVS","waterPS");
+    pipes[Stream]=makePipeline(Stream,"sceneryVS","streamPS");
     pipes[Rain]=makePipeline(Rain,"rainVS","rainPS");
     pipes[Temporal]=makePipeline(Temporal,"resolveVS","temporalPS");
     pipes[Resolve]=makePipeline(Resolve,"resolveVS","resolvePS");

@@ -158,7 +158,8 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
     if(w.land && (name==L"south" || name==L"north" || name==L"valley" || name==L"river" ||
                   name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" || name==L"bower" ||
                   name==L"shorebear" || name==L"bear-bank" || name==L"bear-warning" || name==L"bear-head" ||
-                  name==L"bear-step" || name==L"wood-bundle" || name==L"timber" || name==L"hidden" || name==L"kit" || name==L"kit-alien" ||
+                  name==L"bear-step" || name==L"wood-bundle" || name==L"timber" || name==L"hidden" ||
+                  name==L"blending" || name==L"hidden-near" || name==L"kit" || name==L"kit-alien" ||
                   name==L"bond" || name==L"bond-alien" || name==L"bond-locked" ||
                   name==L"narrows" || name==L"moss" || name==L"fork" || name==L"ravine" ||
                   name==L"divide" || name==L"cascade" || name==L"creek" || name==L"upland" || name==L"ridge" ||
@@ -220,15 +221,19 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
                 v.yaw=-.866f;v.pitch=warning?-.044f:-.03f;v.fov=warning?18.f:12.f;
                 v.fNumber=4.5f;v.focusDistance=3.138f;
             }
-        } else if(name==L"timber"||name==L"hidden") {
+        } else if(name==L"timber"||name==L"hidden"||name==L"blending"||name==L"hidden-near") {
             const auto p=w.spawns[0].feet;
             auto& a=m.players[1];v.seat=0;
             v.showRemote=true;m.roster.sail=true;
             a.feet={p.x-4.7f,0,p.z-12.7f};
             a.feet.y=w.land->elevation(a.feet.x,a.feet.z);a.crouched=true;
-            a.yaw=2.54f;a.pack.shade=name==L"hidden"?98:0;
+            a.yaw=2.54f;a.pack.shade=name==L"timber"?0:name==L"blending"?52:98;
             v.remoteLow=1;
-            stance(p.x-2.85f,p.z-6.50f,1.42f,-.29f,-.109f,35);
+            if(name==L"hidden-near") {
+                v.eye=xyz(a.feet)+glm::vec3(.85f,1.26f,2.64f);
+                v.yaw=-.31f;v.pitch=-.18f;v.fov=39.f;
+            }
+            else stance(p.x-2.85f,p.z-6.50f,1.42f,-.29f,-.109f,35);
         }
         if(name==L"rainbreak"||name==L"fieldcraft") {
             const auto camp=w.spawns[0].feet;

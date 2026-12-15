@@ -295,6 +295,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(d),&d);
     };
     const auto upper=frame.viewProj*glm::scale(moveTo({0,2*frame.beacon.y,0}),vec3(1,-1,1));
+    Draw mimic{};
+    DrawData mimicPose{};
     VkDeviceSize batchOffset=0;
     std::uint32_t planted=0;
     auto geometry=[&](Pipeline pass,bool nearTile=false,bool deck=false,TideRows rows=TideRows{}){
@@ -367,14 +369,20 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 const float nearSide=glm::distance(v.eye,at)-1.03f;
                 const float focal=.5f*float(size.height)/std::tan(glm::radians(v.lensAngle())*.5f);
                 const bool echo=speed>1.5f;
-                const bool blending=rig==1&&speed>=0.f&&frame.field.z>.001f;
                 auto range=draws[a];
                 if(nearSide>std::max(8.5f,1.27f*focal*Visibility::mediumCell))range=visibility.midDetail[role];
                 else if(nearSide>std::max(3.85f,1.27f*focal*Visibility::nearCell))range=visibility.nearDetail[role];
-                else if(!echo&&!blending) {
+                if(rig==1 && speed>=0.f && !echo && frame.field.z>.001f) {
+                    // Save one transform for the concealed rival. The
+                    // material needs the scene behind it, including foliage.
+                    mimic=range;
+                    mimicPose=d;
+                    return;
+                }
+                if(!echo && range.first==draws[a].first) {
                     hunterPass(BodyDepth);issue(range);
                 }
-                hunterPass(echo||blending?Terrain:Actor);
+                hunterPass(echo?Terrain:Actor);
                 issue(range);
             }
         };
@@ -623,6 +631,24 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     preserve(slot.depth,slot.bedDepth,depthAspect,depthTarget);
     beginPass(cmd,size,&slot.depth,slot.sceneColor.view,true);
     pipeline(Water);vkCmdDraw(cmd,6*160*160,1,0,0);
+    // The tributary follows a sloping bed well above the tide. Its
+    // refraction reads the same untouched terrain as the tidal plane.
+    if(tributary.count && mainView.sees({-46.f,45.f,72.f},{91.f,48.f,26.f})) {
+        pipeline(Stream);
+        push({mat4(1),{0.f,float(Station),0.f,0.f}});
+        vkCmdDrawIndexed(cmd,tributary.count,1,tributary.first,0,0);
+        if(report)report->triangles[2].back()+=float(tributary.count/3);
+    }
+    if(mimic.count) {
+        // Writing the depth silhouette first prevents internal layers
+        // from revealing the camouflaged hunter through overlapping skin.
+        push(mimicPose);
+        pipeline(BodyDepth);
+        vkCmdDrawIndexed(cmd,mimic.count,1,mimic.first,0,0);
+        pipeline(Mimic);
+        vkCmdDrawIndexed(cmd,mimic.count,1,mimic.first,0,0);
+        if(report)report->triangles[2].back()+=2.f*float(mimic.count/3);
+    }
     pipeline(Rain);vkCmdDraw(cmd,6*(24200+4*64),1,0,0);
     vkCmdEndRendering(cmd);
     stamp(4);

@@ -49,8 +49,8 @@ inline void shingle(Scene& scene,const Island& land,std::vector<std::uint32_t>& 
     }
 }
 
-// Append a strip to the same spatial batches as the local terrain. Both
-// sides of a seam share position and velocity, even where the bed bends.
+// Carry the downstream coordinate continuously through turns. The strip
+// draws over a copy of the terrain so submerged stones remain visible.
 inline void streams(Scene& scene,std::vector<std::uint32_t>& ids) {
     using glm::vec3;
     auto strip=[&](unsigned kind,int length,int across,auto point) {

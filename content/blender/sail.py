@@ -2,9 +2,8 @@
 from geometry import V, Random, set_group, strand, ellipsoid, bead, sin, cos, pi, tau, math
 from actors import contour
 from casque import casque
-from gular import trunk
+from gular import trunk, trunk_site
 from palms import grasp
-from rigging import sling
 from shell import lace, soles, backplate
 from sinew import forelimb, haunch
 from tailoring import panel
@@ -115,6 +114,121 @@ def nape():
             strand((29,'726451'),[row[0] for row in plate],.00212,6)
 
 
+def carina(s):
+    """Nested ridges come down the ribs from behind the throat pouch."""
+    rng=Random(645+s)
+    for k in range(7):
+        angle=.14+.09*(k/6)
+        outer=1.043+.14*sin(.84*k)+.42*(k/6)
+        base=1.381-.0582*k
+        width=.112-.042*k/6
+        rows=[]
+        for j in range(14):
+            t=j/13
+            row=[]
+            for i in range(25):
+                u=i/24
+                a=angle+u*(outer-angle)+.114*(1.-t)-.032*cos(u*pi)+.01*s
+                y=base+(.114-.078*k/6)*u-.029*u*u-width*t+.031*sin(pi*u)
+                y+=.0048*sin(18*u+1.9*k+.9*t+s*.29)*t*t
+                mass=sin(pi*u)**.48
+                depth=(.015+.007*(1.-u))*sin(pi*t*.898)**.76
+                # A growth line travels the full sweep of each scale.
+                depth+=.0031*sin(5.3*t-1.)+.0013*sin(16*t+.77*cos(u*12))
+                depth+=.00091*sin(39*u+2.*t+s)+.0022*t**13
+                v=trunk_site(s*a,y)
+                v+=V((s*sin(a),.035,-cos(a)))*(mass*depth-.00072)
+                row.append(v)
+            rows.append(row)
+        shell=('847453','a5996e','89775d')[k%3]
+        panel((29,shell),rows,False,s>0)
+        strand((29,'caba85'),rows[-1],[.00015+.00194*sin(i*pi/24)**.76 for i in range(25)],5)
+        # The medial edge continues down the sternum into smaller scutes.
+        for j in (4,9):
+            guide=rows[j]
+            strand((29,'9b916a'),guide,[.0001+.00092*sin(i*pi/24) for i in range(25)],4)
+        for j in range(8):
+            i=rng.randrange(6,21)
+            a=rng.randrange(7,13)
+            r=rng.uniform(.00061,.00155)
+            ellipsoid((29,'baae84'),rows[a][i],(r,r*.88,r),5,3)
+    # Keels with a narrow dark recess between, rather than a single
+    # painted stripe on a cylindrical trunk.
+    for j in range(3):
+        line=[];radii=[]
+        for i in range(44):
+            t=i/43
+            a=.038+.046*j+.18*t**3+.011*sin(19*t+.2*s)
+            y=.936+.437*t
+            line.append(trunk_site(s*a,y)+V((0,0,-.0044*sin(t*pi))))
+            radii.append(.00017+(.0069-.0013*j)*sin(t*pi)**.61)
+        strand((29,'bda771' if j==1 else '8d7959'),line,radii,7)
+
+
+def torc(s,site):
+    """A double rolled rim and interrupted inlay move with the upper arm."""
+    def arc(u,t,k=0.):
+        a=t*tau
+        y=1.244+.046*u-.022*sin(a-.31)+.007*sin(a*2)
+        extra=.0043+.0026*sin(pi*u)+k+.0017*sin(3*a+.31*s)
+        return site(a,y)+V((s*sin(a),.107,-cos(a)))*extra
+    rows=[[arc(j/12,i/80)for i in range(80)]for j in range(13)]
+    panel((6,'716454'),rows,True,s<0)
+    for j in (0,2,10,12):
+        strand((6,'c4b08b' if j in (0,12) else '786246'),rows[j]+[rows[j][0]],.00264 if j in (0,12) else .00108,6)
+    for i in range(32):
+        path=[arc(.24+.52*j/6,(i+.22+.416*j/6)/32,.00047)for j in range(7)]
+        strand((6,'9a8a66' if i%4 else '383937'),path,.00146,4)
+    for i in range(6):
+        v=arc(.48,i/6,.00183)
+        ellipsoid((6,'ba9b67'),v,(.0067,.00695,.00675),9,5)
+
+
+def shawl():
+    """Three overlapping pieces under tension from an offset waist clasp."""
+    set_group('ALI_belt')
+    def cloth_site(a,t,layer):
+        back=abs(a)>pi/2
+        u=sin(a)
+        v=cos(a)
+        drop=.112+.157*v*v+.117*max(0.,-v)+.054*sin(a*2+.72)
+        drop+=.038*sin(3*a-.88)+.018*cos(8*a+.7)+.01*sin(15*a+1.8)
+        drop*=1. if layer==0 else .45 if layer==1 else .241
+        hem=sin(23*a+1.21*t)*.009+sin(44*a-3*t)*.0041
+        y=.982+.033*u-.027*v+.024*sin(2*a+.62)-drop*t+hem*t*t
+        y-=.043*(1.-t) if layer==0 else .026 if layer==1 else 0
+        p=13*a-3*t+1.28*sin(5*a+1.*t)
+        crease=(.0112*cos(p)+.004*cos(2*p+.68)+.0026*cos(4*p+.97))
+        r=crease+.0138*layer+.013*sin(3*a+3.7*t)
+        # The trailing panel flares away from the digitigrade hips.
+        x=u*(.214+.062*t+r+.046*sin(pi*t))
+        z=.065-v*(.161+.099*t+.043*sin(t*pi)+r+(.058 if back else .044)*t)
+        return V((x,y,z))
+    for layer,dye in enumerate(('483f39','5b5147','61584a')):
+        n=144
+        m=30 if not layer else 18
+        rows=[[cloth_site(tau*i/n,j/m,layer)for i in range(n)]for j in range(m+1)]
+        panel((17,dye),rows,True,True)
+        strand((17,'81715c'),rows[-1]+[rows[-1][0]],.0023,5)
+        if layer==0:
+            rng=Random(29184)
+            for i in range(n):
+                if rng.random()<.48:continue
+                p=rows[-1][i]
+                q=p+V((rng.uniform(-.01,.01),-rng.uniform(.005,.028),.004))
+                strand((17,'62524a'),[p,p.lerp(q,.42)+V((0,0,.003)),q],[.00182,.00124,.00026],4)
+        else:
+            strand((17,'433b38'),rows[1]+[rows[1][0]],.00266,6)
+    v=cloth_site(-.678,.63,2)+V((-.011,0,-.022))
+    for j in range(4):
+        p=v+V((-.003*j,0,-.004*j))
+        r=.058-.0082*j
+        strand((6,'c3ad89' if j%2==0 else '695949'),
+               [p+V((.77*r*cos(tau*i/48),r*sin(tau*i/48),-.68*r*cos(tau*i/48)))for i in range(49)],.0044,8)
+    ellipsoid((6,'7f7458'),v,(.041,.041,.029),24,14)
+    ellipsoid((29,'a6885e'),v+V((-.016,.004,-.018)),(.024,.026,.019),17,11)
+
+
 def sail():
     set_group('ALI_body')
     trunk()
@@ -128,14 +242,14 @@ def sail():
     for s in (-1,1):
         fin(s)
         set_group('ALI_arm')
-        forelimb(s)
+        torc(s,forelimb(s))
         grasp(s)
         set_group('ALI_leg')
         haunch(s)
         soles(s)
         set_group('ALI_body')
+        carina(s)
         backplate(s,0)
         backplate(s,1)
     nape()
-    set_group('ALI_belt')
-    sling()
+    shawl()

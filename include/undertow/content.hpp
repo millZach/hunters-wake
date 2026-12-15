@@ -38,6 +38,7 @@ struct Scene {
     std::vector<std::uint32_t> indices;
     std::array<Draw, AssetCount> draws{};
     std::array<BindPose,2> bind{};
+    Draw tributary{}; // Derived on load for the island. No entry in the station asset table.
     std::uint32_t stationCore{}; // index count before the practice-only horizon
 };
 std::uint64_t writeContent(const std::filesystem::path& path, const World&, const Scene&);

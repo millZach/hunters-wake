@@ -331,6 +331,7 @@ void Renderer::Impl::loadSurfaces() {
 
 void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,const Scene& scene,bool sync) {
     window=win;data=root;vsync=sync;draws=scene.draws;bind=scene.bind;
+    tributary=scene.tributary;
     initDevice();
     initDescriptors();
     vertices=upload(std::as_bytes(std::span(scene.vertices)),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
