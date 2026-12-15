@@ -288,7 +288,7 @@ class Mixer {
                 tone(pack.event==FieldEvent::Glass?1142.f:573.f,.153f,.046f,177);
             } else if(pack.crafted>was.pack.crafted) {
                 play(Grate+3,local,.294f,.71f);play(Servo+1,local,.363f,1.13f);
-                if(!was.pack.evolved&&pack.evolved){tone(513,.74f,.081f,82);tone(768,.94f,.056f,127);}
+                if(!was.pack.bonded()&&pack.bonded()){tone(513,.74f,.081f,82);tone(768,.94f,.056f,127);}
             } else if(pack.event==FieldEvent::Shortage||pack.event==FieldEvent::Empty||
                       pack.event==FieldEvent::Blocked||pack.event==FieldEvent::Full)tone(161,.106f,.046f,-18);
         }
@@ -305,7 +305,7 @@ class Mixer {
                     play(Boot+4,source,.52f,.589f);
                     play(Sweep,source,.286f,1.19f);
                 } else {
-                    play(Resonate,source,.358f,p.pack.evolved?1.311f:1.093f);
+                    play(Resonate,source,.358f,p.pack.empowered()?1.311f:1.093f);
                     play(Servo+2,source,.322f,.769f);
                 }
                 if(v.seat==i)tone(p.role==Role::Alien?112.f:561.f,.173f,.061f,-142.f);
@@ -489,7 +489,8 @@ class Mixer {
             atFeet.origin=xyz(p.feet)+glm::vec3(0,.094f,0);
             // The seals soften wading. Landing, breathing, pulse and the
             // sound of nearby equipment keep their normal volume.
-            const float level=quietWading(m,p)&&!landed?.134f*weight:weight;
+            const bool wrapped=p.pack.hushed()&&p.role==Role::Cyborg&&!landed&&!p.splashing;
+            const float level=weight*(quietWading(m,p)&&!landed?.134f:wrapped?.37f:1.f);
             if(m.wild&&floor==Boot&&p.feet.y>.16f) {
                 play(Bough,atFeet,.421f*level,.87f+.06f*(foot[i]%5));
                 step(v,atFeet,p.role,floor,level*.59f,foot[i]++,i,false,i==v.seat);

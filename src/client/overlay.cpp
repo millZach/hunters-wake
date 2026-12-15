@@ -155,8 +155,8 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
     char buf[128];
     const bool kit=m.wild&&v.kit&&!v.help&&!result&&!waiting;
     if(kit&&world) {
-        const float u=std::min({width/536.f,height/581.f,std::clamp(std::min(width/1130.f,height/694.f),.9f,2.35f)});
-        const float left=std::min(width*.06f,83*u),top=middle.y-226*u,right=left+397*u;
+        const float u=std::min({width/536.f,height/587.f,std::clamp(std::min(width/1130.f,height/694.f),.9f,2.35f)});
+        const float left=std::min(width*.06f,83*u),top=middle.y-254*u,right=left+397*u;
         auto tint=vec4(.009,.048,.058,v.contrast?.99f:.918f);
         const float edge=std::min(float(width),right+39*u);
         quad({0,0},{edge,height},tint);
@@ -168,6 +168,9 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
             text(value,{left,top+u*y},size*u,ink,0,track*u);
         };
         auto& bag=me.pack;
+        const auto equipped=[&](const Recipe& recipe) {
+            return (recipe.action==Evolve&&bag.empowered())||(recipe.action==Shroud&&bag.hushed());
+        };
         const auto tone=vec4(.73f,.819f,.806f,.99f);
         std::snprintf(buf,sizeof buf,"FIELD KIT    /    %s",m.roster.name(me.role));
         label(buf,0,14,color,1.84f);
@@ -178,10 +181,11 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         line({left,top+64*u},{right,top+64*u},vec4(tone.r,tone.g,tone.b,.28f),u);
         const int pick=std::clamp(v.recipe,0,int(recipes.size()-1));
         const auto& selected=recipes[pick];
+        label(bag.bonded()?"TIDEGLASS    /    BOUND":"TIDEGLASS    /    CHOOSE ONE",261,13,color,1.38f);
         for(unsigned i=0;i<recipes.size();++i) {
             const auto& r=recipes[i];Vec3 site;
             const auto reason=craftCheck(*world,m,v.seat,r,site);
-            const float y=96.f+35*i;
+            const float y=96.f+31*i+(r.atCamp?44.f:0.f);
             const bool active=pick==int(i);
             if(active)line({left-11*u,top+(y-9)*u},{left-11*u,top+(y+10)*u},color,2*u);
             label(craftLabel(r,me.role),y,18.f,active?color:white);
@@ -191,26 +195,30 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                 if(!cost.empty())cost+="   ";
                 cost+=std::to_string(r.cost[j])+" "+names[j];
             }
-            text(cost,{right,top+u*y},16*u,reason==FieldEvent::None?white:tone,1);
+            if(equipped(r))cost="Equipped";
+            text(cost,{right,top+u*y},16*u,equipped(r)?color:reason==FieldEvent::None?white:tone,1);
         }
-        constexpr std::array info{"One return here if your health reaches zero.",
+        const std::array info{"One return here if your health reaches zero.",
             "Block movement and sight. Two per hunter.",
             "Slow a rival or shorebear. One trigger per ring.",
             "Recover 48 health once the wound settles.",
             "Leave a trail of false footsteps for eight seconds.",
-            "Bind glass at your camp or a recall shelter."};
-        label(info[pick],319,16,white);
+            synth?"Focus faster and reach farther.":"Reach farther and strike harder.",
+            synth?"Muffle steps and move faster while crouched.":"Keep camouflage briefly between bushes."};
+        label(info[pick],372,16,white);
         Vec3 site;
         const auto why=craftCheck(*world,m,v.seat,selected,site);
         const bool enabled=why==FieldEvent::None;
         if(enabled) {
-            auto hint=selected.action==Evolve?(synth?"Longer range and faster focus.":"Longer reach and stronger contact."):
+            auto hint=selected.atCamp?"Choose one bond for this hunt.":
                       (selected.action&(Bind|Ward|Shelter))?"Placement clear":"Ready";
-            label(hint,346,16,color);
-        } else label(eventName(why),346,16,amber);
-        quad({left,top+379*u},{left+153*u,top+423*u},enabled?color:vec4(.235f,.32f,.328f,.78f));
-        text(v.pad?"A    Craft":"Enter    Craft",{left+76*u,top+400*u},17*u,enabled?tint:tone);
-        label(v.pad?"D-pad   Choose       RB   Close":"Up / Down   Choose       Tab   Close",459,15,tone);
+            label(hint,397,16,color);
+        } else if(equipped(selected))label("Equipped for this hunt.",397,16,color);
+        else label(eventName(why),397,16,amber);
+        quad({left,top+427*u},{left+153*u,top+471*u},enabled?color:vec4(.235f,.32f,.328f,.78f));
+        const char* action=selected.atCamp?(v.pad?"A    Bind":"Enter    Bind"):(v.pad?"A    Craft":"Enter    Craft");
+        text(action,{left+76*u,top+448*u},17*u,enabled?tint:tone);
+        label(v.pad?"D-pad   Choose       RB   Close":"Up / Down   Choose       Tab   Close",506,15,tone);
         return verts;
     }
     if(v.help) {
@@ -245,14 +253,14 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                 {v.pad?"Left stick":v.keys[0]+" "+v.keys[2]+" "+v.keys[1]+" "+v.keys[3],
                   v.pad?"LB run    B crouch    A jump":v.keys[4]+" run    "+v.keys[5]+" crouch    "+v.keys[6]+" jump"},
                 {v.pad?"X":v.keys[7],"Gather nearby wood, fibre or tideglass"},
-                {v.pad?"RB":"Tab","Field kit, defenses and recovery"},
+                {v.pad?"RB":"Tab","Craft defenses, snares, lures or a dressing"},
                 {v.pad?"Y":v.keys[8],"Quick build a one-use recall shelter"},
                 {v.pad?"Back":v.keys[9],"Toggle senses and health"},
                 {v.pad?"D-pad up":"Enter","Start early after both build shelters"}}};
             float y=181;
             for(auto& [a,b]:rows){row(a,0,y,16,color,.31f);row(b,108,y,b.size()>39?15.f:16.f,white);y+=27.f;}
             row("Shorebears hunt during preparation. Gather on your side.",0,360,15,white);
-            row("The centre opens with the hunt. Its glass upgrades gear.",0,384,15,white);
+            row("Find glass at the centre. Choose one bond at camp.",0,384,15,white);
             row("In the last 75 s, hold the upper beacon alone for 7 s to win.",0,408,15,white);
         } else if(!v.options) {
             if(synth) {
@@ -457,7 +465,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                     hint=me.ready?"Ready    /    Waiting for rival":v.pad?"D-pad up    Ready to hunt":"Enter    Ready to hunt";
                 else if(!me.deployed&&!me.recalled&&v.placeable) {
                     std::snprintf(buf,sizeof buf,"%s    Build recall shelter",v.pad?"Y":v.keys[8].c_str());hint=buf;
-                } else if(k.goods[2]>=2&&!k.evolved)hint="Bind tideglass at camp or shelter";
+                } else if(k.goods[2]>=2&&!k.bonded())hint="Bind tideglass at camp or shelter";
                 else if(prep&&k.harvests==0)hint="Look for bound wood and tall fibre stalks";
                 else if(synth||(!recovering(me)&&!rival.focus))hint=nullptr;
             }

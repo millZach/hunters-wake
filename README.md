@@ -34,7 +34,10 @@ Press **Tab** or the right shoulder button to check supplies, see costs and choo
 | Tide snare | 1 wood, 1 fibre | Briefly slow a rival or stop a shorebear. Two active per hunter, each spent on first contact. |
 | Field dressing | 2 fibre | Restore up to 48 health after the wound settles. |
 | Echo lure | 1 fibre | Leave eight seconds of false footsteps. |
-| Orison prism or Undertide spurs | 2 fibre, 2 glass | At your camp or recall shelter, improve the range and timing of focus or the reach and strength of contact. |
+| Orison prism or Undertide spurs | 2 fibre, 2 glass | Orison extends focus range and charges faster. Undertide gives the alien more reach and a stronger hit. |
+| Stillwake or Brineveil | 2 fibre, 2 glass | Stillwake muffles the cyborg's steps and speeds up crouched movement. Brineveil helps the alien carry camouflage across gaps in cover. |
+
+Choose **one tideglass bond per hunt** at your starting camp or your recall shelter. Returning after a defeat keeps the bond. Starting a new round clears it. Brineveil needs nearby foliage to build up colour. Stay crouched as you leave the brush. Attacking, jumping and taking a hit still break concealment.
 
 ## Tide Station practice
 

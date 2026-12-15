@@ -25,7 +25,7 @@ Pass `--island` to `sim`, `mcp`, `play`, `check`, `freeze`, `sweep`, `bench`, `g
 python tools/uw.py sim --island --describe
 python tools/uw.py check --island --file scenarios/island/camp.jsonl
 python tools/uw.py sweep --island --pairs 2 --seed 251 --jsonl
-python tools/uw.py gallery --island camp river fieldcraft timber hidden --output out/woods
+python tools/uw.py gallery --island camp river fieldcraft timber hidden bond bond-alien bond-locked --output out/woods
 ```
 
 ```python
@@ -48,7 +48,8 @@ with Session(island=True) as match:
 
 - `sweep --island` runs both seats of every pairing for each seed. Compare `by_roster`, `seat_wins`, `upgrades` and `hunt_seconds`. `bench --island --duel --impaired` measures the real server with two local clients.
 - Roster order is always cyborg then alien. Swap seats independently. The five-minute preparation ends early only when both hunters ready up with shelters. The hunt lasts up to fifteen minutes. All timers use 60 Hz.
-- Run `describe` and read `capabilities.recipes`. Use a recipe's `action` in the input buttons array. Check `players[i].craft[action]` for costs already met, placement and any blocker. Buttons `interact`, `shelter`, `mend`, `ward`, `bind`, `decoy` and `evolve` pulse once per step. Hold `scope` to magnify. The alien uses `focus` for a pulse and `strike` for contact.
+- Run `describe` and read `capabilities.recipes`. Use a recipe's `action` in the input buttons array. Check `players[i].craft[action]` for costs already met, placement and any blocker. Buttons `interact`, `shelter`, `mend`, `ward`, `bind`, `decoy`, `evolve` and `shroud` pulse once per step. Hold `scope` to magnify. The alien uses `focus` for a pulse and `strike` for contact.
+- The two camp recipes are mutually exclusive. Both cost two fibre and two tideglass. Read `field.bond` for `none`, `evolve` or `shroud`. The role-specific names are in `capabilities.recipes`. A failed payment leaves inventory unchanged. Rematches clear the bond and exchange player seats.
 - `map.caches` contains 112 sites. The five station cases start at 112. A downed shorebear yields fibre at ID 117 plus its patrol index. Shared changes appear in `state.island`. The omniscient debugging state includes both hunters, so use `field.sees_rival` and sound cues when implementing a fair observer.
 - Game code for this area lives in [terrain](src/sim/island.cpp), [supplies and recipes](src/sim/field.cpp), [wildlife and combat](src/sim/wildlife.cpp) and [practice navigation](src/sim/ranger.cpp). Island geometry is generated once from the same survey in simulation and rendering. Edit [the Blender scene](content/blender/wilds.py) and its modules to change the wild assets.
 

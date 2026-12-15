@@ -9,14 +9,19 @@ inline constexpr unsigned bagLimit=16;
 enum class FieldEvent : std::uint8_t {
     None, Wood, Fibre, Glass, Shelter, Ward, Bind, Mended, Lured, Evolved,
     Shortage, NeedCamp, Blocked, Full, Snared, Freed, Wildlife, Guarded,
-    Wounded, Landed, Returned, Empty, Protected, Pulse, Tripped, Defeated
+    Wounded, Landed, Returned, Empty, Protected, Pulse, Tripped, Defeated, Bound
 };
+enum class Bond : std::uint8_t { None, Power, Stealth };
 struct Pack {
     std::array<std::uint8_t,3> goods{};
     std::uint8_t health{100},shade{},cooldown{},wound{},hit{},snared{};
     std::uint8_t eventTime{},serial{},harvests{},crafted{},defeated{};
     FieldEvent event{};
-    bool evolved{},scoped{};
+    Bond bond{};
+    bool scoped{};
+    bool bonded() const {return bond!=Bond::None;}
+    bool empowered() const {return bond==Bond::Power;}
+    bool hushed() const {return bond==Bond::Stealth;}
     // A partially charged focus belongs to one target. A switch always
     // breaks the track, including between two different shorebears.
     std::int8_t target{-1};

@@ -10,12 +10,14 @@ const char* eventName(FieldEvent e) {
         "Recall shelter built","Barricade built","Snare set","Health restored","Echo released",
         "Tideglass bound","More supplies needed","Return to camp or shelter","Find clear, level ground",
         "Already full","Caught in a snare","Snare released","Shorebear struck","Still recovering",
-        "Wounded","Hit","Recalled","Nothing in reach","Protected until the hunt","Pulse","Snare triggered","Shorebear down"};
-    static_assert(names.size()==unsigned(E::Defeated)+1);
+        "Wounded","Hit","Recalled","Nothing in reach","Protected until the hunt","Pulse","Snare triggered","Shorebear down",
+        "Already bound for this hunt"};
+    static_assert(names.size()==unsigned(E::Bound)+1);
     return unsigned(e)<names.size()?names[unsigned(e)]:"";
 }
 const char* craftLabel(const Recipe& item,Role role) {
     if(item.action==Evolve)return role==Role::Cyborg?"Orison prism":"Undertide spurs";
+    if(item.action==Shroud)return role==Role::Cyborg?"Stillwake":"Brineveil";
     return item.title;
 }
 void sim::report(Hunter& p,E e) {
@@ -103,7 +105,8 @@ E craftCheck(const World& w,const Match& m,int seat,const Recipe& r,Vec3& at) {
     if(!w.land||seat<0||seat>1||(m.phase!=Phase::Prepare&&m.phase!=Phase::Hunt))return E::Blocked;
     auto& p=m.players[seat];
     if(!p.active||p.vault||!p.grounded||p.pack.snared)return E::Blocked;
-    if((r.action==Shelter&&(p.deployed||p.recalled))||(r.action==Evolve&&p.pack.evolved)||
+    if((r.action==Evolve||r.action==Shroud)&&p.pack.bonded())return E::Bound;
+    if((r.action==Shelter&&(p.deployed||p.recalled))||
         (r.action==Mend&&p.pack.health>=100)||(r.action==Decoy&&p.lure))return E::Full;
     if(r.action==Mend&&p.pack.wound)return E::Guarded;
     if(r.action==Ward||r.action==Bind) {
@@ -148,7 +151,9 @@ void sim::salvage(const World& w,Match& m,int seat,std::uint16_t buttons) {
                 report(p,r.action==Ward?E::Ward:E::Bind);break;
             }
             case Mend:bag.health=std::uint8_t(std::min(100,bag.health+48));report(p,E::Mended);break;
-            case Evolve:bag.evolved=true;report(p,E::Evolved);break;
+            case Evolve:case Shroud:
+                bag.bond=r.action==Evolve?Bond::Power:Bond::Stealth;
+                report(p,E::Evolved);break;
             case Decoy:p.lureOrigin=p.feet;p.lure=lureTicks;p.spare=Spare::Lure;report(p,E::Lured);break;
             default:break;
         }

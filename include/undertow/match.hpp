@@ -40,9 +40,9 @@ struct Roster {
 enum class Phase : std::uint8_t { Waiting, Prepare, Hunt, Result };
 enum Action : std::uint16_t {
     Sprint = 1, Crouch = 2, Interact = 4, Shelter = 8, Focus = 16, Jump = 32, Ready = 64, Strike = 128,
-    Mend = 256, Bind = 512, Ward = 1024, Decoy = 2048, Evolve = 4096, Scope = 8192
+    Mend = 256, Bind = 512, Ward = 1024, Decoy = 2048, Evolve = 4096, Scope = 8192, Shroud = 16384
 };
-inline constexpr std::uint16_t craftMask=Shelter|Mend|Bind|Ward|Decoy|Evolve;
+inline constexpr std::uint16_t craftMask=Shelter|Mend|Bind|Ward|Decoy|Evolve|Shroud;
 inline constexpr std::uint16_t onceMask=Interact|Jump|Ready|craftMask;
 inline constexpr std::uint16_t actionMask=onceMask|Sprint|Crouch|Focus|Strike|Scope;
 struct Input {

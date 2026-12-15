@@ -663,15 +663,16 @@ void checkIslandGear(const Scene& scene,const World& world) {
     v.match.wild=true;
     for(auto& p:v.match.players)p.active=true;
     float miss=0;
-    for(bool evolved:{false,true})for(int eye:{0,1})for(float lift:{0.f,1.f})
+    for(auto bond:{Bond::None,Bond::Power,Bond::Stealth})for(int eye:{0,1})for(float lift:{0.f,1.f})
     for(float pitch:{-.69f,0.f,.74f})for(float room:{1.f,.4f}) {
         v.seat=eye;
         v.localAim=v.remoteAim=lift;
         for(int i:{0,1}) {
             v.match.players[i].pitch=pitch;
-            v.match.players[i].pack.evolved=evolved;
+            v.match.players[i].pack.bond=bond;
             v.gait[i].armRoom=room;
         }
+        const bool evolved=bond==Bond::Power,hushed=bond==Bond::Stealth;
         Matrices pose{};
         animate(pose,scene.bind,v,world);
         for(int i:{0,1}) {
@@ -680,18 +681,28 @@ void checkIslandGear(const Scene& scene,const World& world) {
             auto joint=[&](int j){return vec3(matrix[j]*glm::vec4(xyz(bind[j]),1));};
             std::array<int,AssetCount> count{};
             gear::carried(v,i,bind,matrix,glm::mat4(1),[&](Asset part,const glm::mat4& m,float,float) {
-                if(!scene.draws[part].count||!std::isfinite(glm::determinant(m))||glm::length(vec3(m[2]))<.66f)
-                    throw std::runtime_error("Missing or collapsed island equipment");
+                float expected=1.f;
+                if(part==Sundial&&count[Sundial])expected=.782f;
+                if(part==Spur||part==Undertide)expected=count[part]?.877f:.841f;
+                if(part==Nacre) {
+                    const int perHand=hushed?3:2;
+                    const int order=count[Nacre]%perHand;
+                    const float wrist=count[Nacre]<perHand?.841f:.877f;
+                    expected=wrist*(hushed&&order==0?.73f:order==perHand-1?1.f:.86f);
+                }
+                if(!scene.draws[part].count||!std::isfinite(glm::determinant(m))||
+                   std::abs(glm::determinant(m)-expected*expected*expected)>.0005f)
+                    throw std::runtime_error("Island equipment changed scale");
                 if(part==Ravel && distance(vec3(m[3]),joint(count[Ravel]?12:8))>.003f)
                     throw std::runtime_error("Detached shell plate");
                 ++count[part];
             });
             if(i==0) {
-                if(count[Orrery]!=1||count[Sundial]!=1||count[Corolla]!=int(evolved))
+                if(count[Orrery]!=1||count[Sundial]!=1+int(hushed)||count[Corolla]!=int(evolved))
                     throw std::runtime_error("Incomplete prism assembly");
                 const auto offset=gear::orreryPose(v,0).offset(-.146f,.026f,.215f);
                 miss=std::max(miss,distance(joint(12)+offset,joint(8)));
-            } else if(count[Nacre]!=4||count[Ravel]!=2||count[evolved?Undertide:Spur]!=2)
+            } else if(count[Nacre]!=(hushed?6:4)||count[Ravel]!=2||count[evolved?Undertide:Spur]!=2)
                 throw std::runtime_error("Incomplete spur assembly");
         }
     }

@@ -68,9 +68,12 @@ void workshop(const World& w) {
         std::array<Input,2> in{};in[0].buttons=button;in[0].yaw=p.yaw;step(w,m,in);
     };
     auto start=p.feet;p.feet=ground(w,start.x+5,start.z-8);
-    craft(Evolve);check(!p.pack.evolved&&p.pack.goods[2]==2&&p.pack.event==FieldEvent::NeedCamp,"upgrade out of camp");
+    craft(Evolve);check(!p.pack.empowered()&&p.pack.goods[2]==2&&p.pack.event==FieldEvent::NeedCamp,"upgrade out of camp");
     p.feet=start;craft(Evolve);
-    check(p.pack.evolved&&p.pack.goods[2]==0&&p.pack.goods[1]==6,"tideglass payment");
+    check(p.pack.empowered()&&p.pack.goods[2]==0&&p.pack.goods[1]==6,"tideglass payment");
+    auto paid=p.pack.goods;
+    craft(Shroud);
+    check(p.pack.event==FieldEvent::Bound&&p.pack.empowered()&&p.pack.goods==paid,"rebind spent glass");
     craft(Mend);check(p.pack.health==92&&p.pack.goods[1]==4,"dressing");
     craft(Decoy);check(p.lure&&p.pack.goods[1]==3,"decoy");
     p.yaw=3.14159265f;
@@ -91,10 +94,36 @@ void workshop(const World& w) {
     auto bytes=net::encode(m,0);Snapshot back{};
     check(bytes.used<1100&&net::decode({{bytes.bytes.data(),bytes.used}},back),"island packet round trip");
     const auto& state=back.match;
-    check(state.wild&&state.players[0].pack.goods==p.pack.goods&&state.players[0].pack.evolved&&
+    check(state.wild&&state.players[0].pack.goods==p.pack.goods&&state.players[0].pack.empowered()&&
           state.field.walls[0][0].active&&!state.field.rings[0][0].active&&
           state.field.bears[9].feet.z==m.field.bears[9].feet.z,"island packet data");
     check(!net::decode({{bytes.bytes.data(),bytes.used-1}},back),"truncated packet accepted");
+}
+void bindings(const World& w) {
+    auto m=alive(w);
+    for(auto& p:m.players)p.pack.goods={0,6,6};
+    std::array<Input,2> in{};
+    in[0].buttons=Evolve|Shroud;
+    step(w,m,in);
+    check(!m.players[0].pack.bonded()&&m.players[0].pack.goods[2]==6,"ambiguous craft paid");
+    for(auto& key:in)key.buttons=Shroud;
+    step(w,m,in);
+    for(auto& key:in)key.buttons=Evolve;
+    step(w,m,in);
+    for(const auto& p:m.players)
+        check(p.pack.hushed()&&p.pack.goods[2]==4&&p.pack.goods[1]==4&&p.pack.crafted==1,
+              "power stacked on stealth");
+    auto bytes=net::encode(m,0); Snapshot read{};
+    check(net::decode({{bytes.bytes.data(),bytes.used}},read)&&read.match.players[1].pack.hushed(),"bond wire");
+    auto control=m;control.players[0].pack.bond=Bond::None;
+    in={};in[0].buttons=Crouch;in[0].forward=1;in[1].buttons=Crouch;
+    m.players[1].pack.shade=80;
+    for(int i=0;i<24;++i) {step(w,m,in);step(w,control,in);}
+    check(m.players[0].velocity.z<control.players[0].velocity.z-.38f,"Stillwake speed");
+    check(m.players[1].pack.shade>=56&&control.players[1].pack.shade==0,"Brineveil needs prior cover");
+    in[1].buttons=Strike;
+    step(w,m,in);
+    check(!m.players[1].pack.shade,"Brineveil survived commitment");
 }
 void threats(const World& w) {
     auto m=alive(w);auto& p=m.players[0];auto& b=m.field.bears[0];
@@ -143,7 +172,7 @@ void duel(const World& w) {
     m=face(1.47f);input={};input[0].buttons=Focus|Scope;
     for(int i=0;i<35;++i)step(w,m,input);
     check(m.players[1].pack.health==65&&m.players[0].pack.cooldown,"Mantle armor");
-    m=face(1.47f);m.roster.sail=true;m.players[0].pack.evolved=true;
+    m=face(1.47f);m.roster.sail=true;m.players[0].pack.bond=Bond::Power;
     for(int i=0;i<30;++i)step(w,m,input);
     check(m.players[1].pack.health==53&&m.players[0].pack.cooldown,"tideglass bond");
 }
@@ -174,7 +203,7 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        prepare(w);workshop(w);threats(w);cover(w);duel(w);
+        prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);
         std::cout<<"Island opening, split, contested supply, build, craft, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

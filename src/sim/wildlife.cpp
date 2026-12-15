@@ -15,10 +15,10 @@ float rainfall(const Match& m) {
 }
 float sightRange(const Match& m,const Hunter& c) {
     if(!m.wild)return focusRange;
-    return ((c.pack.scoped?(m.roster.rook?158.f:128.f):54.f)+(c.pack.evolved?23.f:0.f))*(1.086f-.204f*rainfall(m));
+    return ((c.pack.scoped?(m.roster.rook?158.f:128.f):54.f)+(c.pack.empowered()?23.f:0.f))*(1.086f-.204f*rainfall(m));
 }
 float clawReach(const Match& m,const Hunter& a) {
-    return m.wild?(m.roster.sail?1.73f:1.98f)+(a.pack.evolved?.32f:0.f):contactRange;
+    return m.wild?(m.roster.sail?1.73f:1.98f)+(a.pack.empowered()?.32f:0.f):contactRange;
 }
 float concealment(const Hunter& p) {return p.role==Role::Alien?float(p.pack.shade)/shadeLimit:0.f;}
 
@@ -44,7 +44,11 @@ void sim::conceal(const World& w,const Match& m,Hunter& p,const Input& in) {
     const float motion=math::hypot(p.velocity.x,p.velocity.z);
     const float blend=std::clamp((falloff-.085f)*1.62f,0.f,1.f);
     int goal=int(shadeLimit*blend*(motion<.52f?1.f:m.roster.sail?.95f:.79f));
-    int next=std::clamp(goal,int(k.shade)-5,int(k.shade)+(m.roster.sail?3:2));
+    // Brineveil carries a gathered colour across a small gap in cover.
+    // Starting in the open grants no pigment. Standing still out of cover
+    // bleeds it off as well, and the same revealing actions still break it.
+    const bool held=k.hushed()&&p.grounded&&p.crouched;
+    int next=std::clamp(goal,int(k.shade)-(held?1:5),int(k.shade)+(m.roster.sail?3:2));
     k.shade=std::uint8_t(next);
 }
 
@@ -150,7 +154,7 @@ void attack(const World& w,Match& m,int seat,const Input& input) {
         // The prism is strongest at distance. Reduce its tracking rate
         // smoothly inside ten metres without changing its wildlife response.
         const float nearCost=target.id==rivalId?9.f*std::clamp((10.f-target.quality)/7.f,0.f,1.f):0.f;
-        const float duration=(k.scoped?26.f:34.f)-(k.evolved?5.f:0.f)+nearCost;
+        const float duration=(k.scoped?26.f:34.f)-(k.empowered()?5.f:0.f)+nearCost;
         p.focus=std::min(1.f,p.focus+1.f/duration);
         if(p.focus<1.f-eps)return;
     } else {
@@ -159,16 +163,16 @@ void attack(const World& w,Match& m,int seat,const Input& input) {
         if(p.reachAge<reachTicks||target.quality>clawReach(m,p))return;
     }
     clear();
-    k.cooldown=std::uint8_t(longRange?(k.evolved?26:32):m.roster.sail?32:36);
+    k.cooldown=std::uint8_t(longRange?(k.empowered()?26:32):m.roster.sail?32:36);
     k.hit=23;k.shade=0;
     report(p,E::Landed);
     if(target.id==rivalId) {
         int value=longRange?(k.scoped?38:34):m.roster.sail?39:46;
-        if(k.evolved)value+=longRange?9:12;
+        if(k.empowered())value+=longRange?9:12;
         hurt(m,1-seat,value,false);
     } else {
         auto& b=m.field.bears[target.id];
-        b.health=std::uint8_t(std::max(0,int(b.health)-(k.evolved?58:longRange?40:51)));
+        b.health=std::uint8_t(std::max(0,int(b.health)-(k.empowered()?58:longRange?40:51)));
         b.recoil=14;b.target=std::int8_t(seat);
         if(!b.health){b.warn=b.bound=b.rest=0;b.target=-1;++k.defeated;report(p,E::Defeated);}
     }
@@ -218,7 +222,8 @@ void beast(const World& w,Match& m,unsigned id) {
         }
         if(p.escape||flatDistance(home,p.feet)>range+21)continue;
         const float d=flatDistance(p.feet,b.feet);
-        const float noise=p.crouched?.42f:p.splashing?1.31f:1.f;
+        const float muffled=p.pack.hushed()&&p.role==Role::Cyborg&&!p.splashing?.57f:1.f;
+        const float noise=(p.crouched?.42f:p.splashing?1.31f:1.f)*muffled;
         const float detect=std::max(2.4f,range*(b.target==i?1.3f:noise)*(1-.91f*concealment(p)));
         if(d>detect||d>=best||(!canSee(p)&&d>4.f))continue;
         best=d;tracked=i;goal=p.feet;

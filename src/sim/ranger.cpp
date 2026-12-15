@@ -179,7 +179,8 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     } else {
         seenTicks=0;
         const bool noisy=rival.splashing||math::hypot(rival.velocity.x,rival.velocity.z)>5.3f;
-        if(m.phase==Phase::Hunt&&noisy&&other<(rival.splashing?23.f:15.f)&&!rival.escape) {
+        const bool muffled=rival.role==Role::Cyborg&&rival.pack.hushed();
+        if(m.phase==Phase::Hunt&&noisy&&other<(rival.splashing?23.f:muffled?7.f:15.f)&&!rival.escape) {
             memory=rival.feet;stimulus=m.tick;
         } else if(m.phase==Phase::Hunt&&lureBeat(rival)>=0&&flatDistance(rival.lureOrigin,feet)<24.f) {
             memory=rival.lureOrigin;stimulus=m.tick;
@@ -209,7 +210,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             float arc=std::abs(std::remainder(bearing(feet,target)-cmd.yaw,tau));
             if(arc<1.02f&&alert&&gap<clawReach(m,p)+.63f)cmd.buttons|=Strike;
             if(duel&&!p.pulse&&gap>7&&gap<21&&alert)cmd.buttons|=Focus;
-            else if(duel&&gap>16&&!recovering(p)&&!k.wound&&s.canopy(feet)>.56f&&tactic!=Tactic::Rush)
+            else if(duel&&gap>16&&!recovering(p)&&!k.wound&&(s.canopy(feet)>.56f||(k.hushed()&&k.shade>25))&&tactic!=Tactic::Rush)
                 cmd.buttons|=Crouch;
         } else {
             face(target,true);
@@ -247,9 +248,11 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     // A recall consumes the original workbench. A hunter carrying glass
     // still has to move the last few metres back to the starting camp.
     const auto home=w.spawns[seat].feet;
-    const bool upgrade=!start&&!k.evolved&&k.goods[1]>=2&&k.goods[2]>=2;
+    const bool upgrade=!start&&!k.bonded()&&k.goods[1]>=2&&k.goods[2]>=2;
     if(upgrade) {
-        if(craft(5))return done("bond");
+        const bool quiet=(tactic==Tactic::Stalk||tactic==Tactic::Ambush)&&
+                         !(key&64u)&&!p.recalled;
+        if(craft(quiet?6:5))return done(quiet?"shroud":"bond");
         if(p.escape||flatDistance(feet,home)<19.f) {
             walk(home,false);
             return done("resupply");
@@ -308,7 +311,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         walk(home);
         return done("return with glass");
     }
-    if(k.goods[2]<2&&!k.evolved&&m.huntElapsed<83*tickRate) {
+    if(k.goods[2]<2&&!k.bonded()&&m.huntElapsed<83*tickRate) {
         float best=1e5f;Vec3 target{};
         for(unsigned j=cacheCount-20;j<cacheCount;++j) {
             if(m.field.collected(j))continue;

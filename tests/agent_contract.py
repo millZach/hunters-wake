@@ -13,7 +13,8 @@ def island():
     with Session(island=True) as match:
         info = match.request("describe")["capabilities"]
         assert info["prepare_ticks"] == 18000 and info["hunt_ticks"] == 54000
-        assert [r["action"] for r in info["recipes"]] == ["shelter", "ward", "bind", "mend", "decoy", "evolve"]
+        assert [r["action"] for r in info["recipes"]] == ["shelter", "ward", "bind", "mend", "decoy", "evolve", "shroud"]
+        assert info["recipes"][-1]["alien"] == "Brineveil" and info["recipes"][-1]["cyborg"] == "Stillwake"
         site = match.request("map")["map"]
         assert site["bounds_m"] == [600, 800] and site["trees"] > 7000
         assert len(site["caches"]) == 112 and len(site["dens"]) == 10
@@ -22,6 +23,7 @@ def island():
         state = match.reset(seed=78, swapped=True, roster=["rook", "sail"])
         assert [p["hunter"] for p in state["players"]] == ["sail", "rook"]
         assert not any(p["field"]["sees_rival"] for p in state["players"])
+        assert all(not p["craft"]["shroud"]["available"] for p in state["players"])
         state = match.step(750, p0=bot, p1=bot)
         for p in state["players"]:
             assert p["shelter"] and p["field"]["gathered"] >= 6
@@ -38,6 +40,7 @@ def island():
         assert state["phase"] == "prepare" and state["remaining"] == 18000
         assert [p["hunter"] for p in state["players"]] == ["rook", "sail"]
         assert all(p["health"] == 100 and not any(p["satchel"].values()) for p in state["players"])
+        assert all(p["field"]["bond"] == "none" for p in state["players"])
         assert not any(state["island"][k] for k in ("depleted", "barricades", "snares"))
         assert all(b["health"] == 100 for b in state["island"]["shorebears"])
     print("Wild Island / camps, paired crafting, autonomous hunt and a clean rematch passed")

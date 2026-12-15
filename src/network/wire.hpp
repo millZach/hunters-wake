@@ -9,10 +9,10 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x10575455; // UTW, revision 16
+constexpr std::uint32_t protocol = 0x11575455; // UTW, revision 17
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
-constexpr std::array<std::uint16_t,11> pulse{Jump,Interact,Shelter,Ready,Strike,Focus,Mend,Bind,Ward,Decoy,Evolve};
+constexpr std::array<std::uint16_t,12> pulse{Jump,Interact,Shelter,Ready,Strike,Focus,Mend,Bind,Ward,Decoy,Evolve,Shroud};
 using Presses=std::array<std::uint32_t,pulse.size()>;
 constexpr std::uint16_t held = Sprint|Crouch|Focus|Strike|Scope;
 struct Command {
@@ -141,8 +141,8 @@ template<class Stream,class M> bool islandState(Stream& s,M& m) {
         for(auto& n:k.goods){field(n);if(n>bagLimit)return false;}
         field(k.health);field(k.shade);field(k.cooldown);field(k.wound);field(k.hit);field(k.snared);
         field(k.eventTime);field(k.serial);field(k.harvests);field(k.crafted);field(k.defeated);
-        field(k.event);field(k.evolved);field(k.scoped);field(k.target);
-        if(k.health>100||k.shade>100||k.event>FieldEvent::Defeated||int(k.target)<-1||
+        field(k.event);field(k.bond);field(k.scoped);field(k.target);
+        if(k.health>100||k.shade>100||k.bond>Bond::Stealth||k.event>FieldEvent::Bound||int(k.target)<-1||
            int(k.target)>int(herdSize)||k.defeated>herdSize)return false;
     }
     for(auto& n:m.field.taken)field(n);

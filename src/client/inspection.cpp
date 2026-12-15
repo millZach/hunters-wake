@@ -158,6 +158,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
     if(w.land && (name==L"south" || name==L"north" || name==L"valley" || name==L"river" ||
                   name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" ||
                   name==L"shorebear" || name==L"bear-bank" || name==L"timber" || name==L"hidden" || name==L"kit" || name==L"kit-alien" ||
+                  name==L"bond" || name==L"bond-alien" || name==L"bond-locked" ||
                   name==L"rainbreak" || name==L"fieldcraft")) {
         const bool north=name==L"north" || name==L"camp-north";
         auto stance=[&](float x,float z,float dy,float turn,float angle,float lens) {
@@ -202,10 +203,15 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             stance(camp.x+1.7f,camp.z-4.87f,1.32f,-2.40f,-.119f,42);
             if(name==L"fieldcraft")stance(camp.x-4.07f,camp.z-7.7f,1.55f,2.66f,-.142f,51);
         }
-        if(name==L"kit"||name==L"kit-alien") {
-            v.seat=name==L"kit"?0:1;v.kit=true;v.recipe=v.seat?5:0;
+        if(name==L"kit"||name==L"kit-alien"||name.starts_with(L"bond")) {
+            v.seat=int(name.ends_with(L"-alien"));v.kit=true;
+            v.recipe=name.starts_with(L"bond")?6:v.seat?5:0;
             m.roster={true,true};auto& player=m.players[v.seat];
             player.pack.goods={4,3,2};player.pack.health=69;
+            if(name==L"bond-locked") {
+                player.pack.bond=Bond::Power;
+                player.pack.goods={4,1,0};
+            }
             auto at=player.feet;
             stance(at.x,at.z,eyeStanding,player.yaw,-.065f,64);
         }
@@ -251,7 +257,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         const bool alien=name.starts_with(L"spur")||name.starts_with(L"undertide");
         const bool first=name.ends_with(L"-first");
         const int i=alien?1:0;
-        m.players[i].pack.evolved=name.starts_with(L"orison")||name.starts_with(L"undertide");
+        m.players[i].pack.bond=(name.starts_with(L"orison")||name.starts_with(L"undertide"))?Bond::Power:Bond::None;
         v.seat=first?i:1-i;v.body=first;v.showRemote=!first;
         m.water=.745f;m.phase=Phase::Hunt;m.huntElapsed=1400;m.remaining=huntTicks-1400;v.hunt=1;
         auto& p=m.players[i];p.feet={-2.93f,0,7.82f};p.yaw=0.f;

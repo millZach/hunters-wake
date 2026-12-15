@@ -64,7 +64,7 @@ Json actions() {
     return {{"sprint",int(Sprint)},{"crouch",int(Crouch)},{"interact",int(Interact)},
         {"shelter",int(Shelter)},{"focus",int(Focus)},{"jump",int(Jump)},{"ready",int(Ready)},{"strike",int(Strike)},
         {"scope",int(Scope)},{"mend",int(Mend)},{"ward",int(Ward)},{"bind",int(Bind)},
-        {"decoy",int(Decoy)},{"evolve",int(Evolve)}};
+        {"decoy",int(Decoy)},{"evolve",int(Evolve)},{"shroud",int(Shroud)}};
 }
 struct Controls { Input input;bool automatic{}; };
 Controls controls(const Json& s,const Hunter& p) {
@@ -125,7 +125,8 @@ void fieldState(const World& w,const Match& m,Json& result) {
         out["satchel"]={{"wood",k.goods[0]},{"fibre",k.goods[1]},{"glass",k.goods[2]}};
         out["field"]={{"shade",k.shade},{"cover",w.land->canopy(p.feet)},{"cooldown",k.cooldown},
             {"wound",k.wound},{"hit",k.hit},{"snared",k.snared},{"scoped",k.scoped},
-            {"upgraded",k.evolved},{"event",eventName(k.event)},{"event_ticks",k.eventTime},
+            {"upgraded",k.bonded()},{"bond",k.empowered()?"evolve":k.hushed()?"shroud":"none"},
+            {"event",eventName(k.event)},{"event_ticks",k.eventTime},
             {"event_id",k.serial},{"gathered",k.harvests},{"crafted",k.crafted},{"bears_defeated",k.defeated},
             {"target",int(k.target)},{"camp",atCamp(w,m,i)},{"sees_rival",visible},
             {"range_m",alien?clawReach(m,p):sightRange(m,p)}};
@@ -294,6 +295,7 @@ Json info(const World& world){
         options["step"]="1 to 18000 ticks. until=result stops on the first result. Craft, interact, jump and ready pulse once per step.";
         rules["cyborg"]="Hold focus to charge. Scope extends range. Each hit has a cooldown. Rook projects farther. Kestrel sidesteps sooner.";
         rules["alien"]="Strike at close range, focus pulses. Crouch in foliage for camouflage. Sail blends sooner and creeps faster. Mantle has more reach and resists damage.";
+        rules["bonds"]="At camp or shelter choose one bond for this hunt. Evolve improves reach and power. Shroud gives the cyborg quieter travel and a faster crouch or preserves alien camouflage between bushes.";
         rules["shelter"]="One reserve life at a crafted shelter. Open the hunt early by readying after both hunters have built one.";
         rules["lure"]="Decoy spends one fibre to draw nearby shorebears away.";
         rules["beacon"]="The centre deck opens for control in the final 75 seconds. Hold for seven uncontested seconds.";
@@ -301,9 +303,10 @@ Json info(const World& world){
         rules["harvest"]="Use interact once per pickup. Map cache IDs 0..111, station glass 112..116, shorebears 117..126. Hand actions pulse once per step.";
         options["recipes"]=Json::array();
         for(auto& r:recipes)options["recipes"].push_back({{"action",r.id},{"camp",r.atCamp},
-            {"wood",r.cost[0]},{"fibre",r.cost[1]},{"glass",r.cost[2]}});
+            {"wood",r.cost[0]},{"fibre",r.cost[1]},{"glass",r.cost[2]},
+            {"cyborg",craftLabel(r,Role::Cyborg)},{"alien",craftLabel(r,Role::Alien)}});
         options["expect"]={{"op","expect"},{"path","/players/0/health"},{"equals",100}};
-    } else for(auto name:{"scope","mend","ward","bind","decoy","evolve"})options["inputs"]["buttons"].erase(name);
+    } else for(auto name:{"scope","mend","ward","bind","decoy","evolve","shroud"})options["inputs"]["buttons"].erase(name);
     return options;
 }
 } // namespace

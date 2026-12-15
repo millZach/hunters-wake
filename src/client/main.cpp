@@ -139,7 +139,7 @@ int run(Options opt) {
             "         shelter-alien|decoy|decoy-alien|spent|latch|latch-alien|shelter-top|shelter-top-alien\n"
             "         temple|nape|crest|gills|blink-alien|profile|profile-alien|back|back-alien|sensor|sensor-front|sensor-left\n"
             "         front|front-alien|jacket|face|blink|boots|chest-alien|stride-alien|gate|gate-sharp|hall|hall-sharp\n"
-            "  Island views: south|north|camp|camp-north|river|wood|rise|valley|island|kit|kit-alien|timber|hidden\n"
+            "  Island views: south|north|camp|camp-north|river|wood|rise|valley|island|kit|kit-alien|bond|bond-alien|bond-locked|timber|hidden\n"
             "         shorebear|bear-bank|rainbreak|fieldcraft|orison|undertide|orison-first|undertide-first\n"
             "  --role kestrel|rook|mantle|sail --opponent NAME  One cyborg and one alien\n"
             "  --difficulty relaxed|standard|veteran --seed N  Practice settings\n"

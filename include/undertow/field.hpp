@@ -10,13 +10,14 @@ struct Recipe {
     std::array<std::uint8_t,3> cost;
     bool atCamp{};
 };
-inline constexpr std::array<Recipe,6> recipes{{
+inline constexpr std::array<Recipe,7> recipes{{
     {Shelter,"shelter","Recall shelter",{2,1,0}},
     {Ward,"ward","Barricade",{2,0,0}},
     {Bind,"bind","Tide snare",{1,1,0}},
     {Mend,"mend","Field dressing",{0,2,0}},
     {Decoy,"decoy","Echo lure",{0,1,0}},
-    {Evolve,"evolve","Tideglass bond",{0,2,2},true}
+    {Evolve,"evolve","Tideglass bond",{0,2,2},true},
+    {Shroud,"shroud","Stealth bond",{0,2,2},true}
 }};
 inline constexpr int noCache=-1;
 inline constexpr unsigned bearOffset=cacheCount+supplyCount;

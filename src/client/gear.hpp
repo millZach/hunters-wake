@@ -105,7 +105,11 @@ void fieldPrism(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,
     draw(Orrery,base,pose.lift,light);
     auto orbit=base*at({0,.024f,-.343f-.034f*light});
     draw(Sundial,glm::rotate(orbit,spin,vec3(0,0,1)),pose.lift,light);
-    if(p.pack.evolved)draw(Corolla,base,pose.lift,.4f+.6f*light);
+    if(p.pack.empowered())draw(Corolla,base,pose.lift,.4f+.6f*light);
+    if(p.pack.hushed()) {
+        const auto echo=glm::rotate(base*at({0,.023f,-.238f}),-spin,vec3(0,0,1));
+        draw(Sundial,glm::scale(echo,vec3(.782f)),0.f,light);
+    }
 }
 
 template <class DrawItem>
@@ -137,7 +141,7 @@ void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,con
         auto part=model*at(origin)*glm::scale(frame,vec3(size*weight));
         const float signal=alien?std::max(attack,veiled(p)?.75f:.0f):v.focusLight;
         const float lift=i==v.seat?v.localAim:v.remoteAim;
-        const auto item=p.pack.evolved?(alien?Undertide:Orison):(alien?Spur:Prism);
+        const auto item=p.pack.empowered()?(alien?Undertide:Orison):(alien?Spur:Prism);
         draw(item,part,alien?attack:lift,signal);
         if(alien&&v.match.wild) {
             // Anchor the overlapping shell to the forearm. The wrist can
@@ -150,7 +154,11 @@ void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,con
                  attack,signal);
             const float swing=std::clamp(v.hands[i].swipeFor/(swipeTicks*dt),0.f,1.f);
             const float spread=std::max(attack,h?std::sin(swing*3.14159f):0.f);
-            const float open=.12f+.42f*spread+(p.pack.evolved?.095f:0.f);
+            const float open=.12f+.42f*spread+(p.pack.empowered()?.095f:0.f);
+            if(p.pack.hushed()) {
+                auto crest=glm::rotate(part*at({0,.071f,-.052f}),.38f+spread*.23f,across);
+                draw(Nacre,glm::scale(crest,vec3(.73f)),spread,signal);
+            }
             for(int wing:{-1,1}) {
                 auto limb=part*at({wing*.021f,.049f,-.121f});
                 limb=glm::rotate(limb,-wing*open,up);

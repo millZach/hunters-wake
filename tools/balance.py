@@ -83,7 +83,7 @@ def island_pairs(start, pairs, details, policies, levels, stream, delay):
                        ticks=state["tick"], digest=state["digest"], prepare_s=round(release/rate, 3),
                        hunt_s=round((state["tick"]-release)/rate, 3),
                        recalled=[p["recalled"] for p in hunters],
-                       **{k: [field[k] for field in uses] for k in ("crafted", "gathered", "upgraded", "bears_defeated")})
+                       **{k: [field[k] for field in uses] for k in ("crafted", "gathered", "upgraded", "bond", "bears_defeated")})
             rows.append(row)
             by_roster["/".join(roster)].append(row)
             by_tactic["/".join(row["tactics"])].append(row)
@@ -93,6 +93,7 @@ def island_pairs(start, pairs, details, policies, levels, stream, delay):
     def stats(items):
         return dict(**outcome(items), cyborg_seed_interval_95=seed_stats(items),
                     upgrades=[sum(r["upgraded"][j] for r in items) for j in range(2)],
+                    bonds=[Counter(r["bond"][j] for r in items) for j in range(2)],
                     reasons=Counter(r["reason"] for r in items),
                     hunt_seconds=percentiles([r["hunt_s"] for r in items]))
     result = dict(**group, **stats(rows), pairs=len(rows)//2,

@@ -281,7 +281,8 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     const float lateral=evading?8.72f:running?5.45f:4.02f;
     const float directional=heading>=0?sim::math::lerp(lateral,pace,heading):
                                          sim::math::lerp(lateral,3.10f,-heading);
-    const float creep=m.wild&&p.role==Role::Alien?(m.roster.sail?3.61f:2.88f):2.25f;
+    const float creep=!m.wild?2.25f:p.role==Role::Alien?(m.roster.sail?3.61f:2.88f):
+                      p.pack.hushed()?3.23f:2.25f;
     const float speed=(p.crouched?creep:p.aiming?std::min(directional,3.16f):directional)*(1-drag)*
                       (p.pack.snared?.082f:1.f);
     const float scale = speed/std::max(1.f,length);

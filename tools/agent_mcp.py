@@ -22,7 +22,7 @@ class Input(BaseModel):
     yaw: float | None = Field(None, ge=-360, le=360, description="Absolute degrees, positive right")
     pitch: float | None = Field(None, ge=-89, le=89, description="Absolute degrees, positive up")
     buttons: list[Literal["interact", "shelter", "sprint", "jump", "crouch", "focus", "ready", "strike",
-                           "scope", "mend", "ward", "bind", "decoy", "evolve"]] | None = None
+                           "scope", "mend", "ward", "bind", "decoy", "evolve", "shroud"]] | None = None
     bot: bool | None = Field(None, description="Use the practice policy. Omit manual controls when true.")
 
 
