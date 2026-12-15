@@ -183,7 +183,7 @@ struct Gorge {
         }
         return stones;
     }
-    static void stack(Scene& scene,const Fragment& f,std::vector<std::uint32_t>& ids) {
+    static void stack(Scene& scene,const Fragment& f,std::vector<std::uint32_t>& ids,const Plant* river=nullptr) {
         using glm::vec3;
         constexpr unsigned steps=13,layers=6;
         unsigned state=f.seed;
@@ -194,8 +194,12 @@ struct Gorge {
         const float skew=rnd()*.382f-.14f;
         const bool talus=f.root.x> -126.3f;
         const float embed=talus?.19f*f.span.x:std::min(1.82f,.37f+.66f*f.span.y);
+        const bool broken=!river&&f.root.x>-132.f&&f.root.y<65.f;
         const float dip=talus?rnd()*.7f-.35f:.261f;
         const float pitch=talus?rnd()*.51f-.255f:-.174f;
+        const float wear=broken?rnd():0.f;
+        const float joint=broken?rnd()*.7f-.35f:0.f;
+        const float lean=broken?rnd()*.5f-.25f:0.f;
         for(unsigned j=0;j<steps;++j) {
             float a=(j+rnd()*.39f)*(6.2831853f/steps);
             float x=std::cos(a),z=std::sin(a);
@@ -204,8 +208,29 @@ struct Gorge {
                 float h=std::array{-1.53f,-.85f,.34f,.727f,.882f,1.f}[i]+.149f*(rnd()-.5f);
                 float w=std::array{.81f,.952f,1.f,.918f,.764f,.31f}[i]*r*(.89f+.18f*rnd());
                 float u=f.span.x*(x*w+h*skew),v=f.span.z*(z*w+h*.06f);
-                ring[i*steps+j]=f.root+vec3(ca*u+sa*v-embed*std::max(0.f,.29f-h),
-                    (h+dip*x+pitch*z)*f.span.y,ca*v-sa*u);
+                // The toe has collapsed into overlapping splinters. Keep
+                // the buried part broad and taper the exposed joint.
+                float top=h+dip*x+pitch*z;
+                if(broken) {
+                    float face=glm::smoothstep(-.41f,.91f,h);
+                    u*=1.f-.37f*wear*face;
+                    v+=face*f.span.z*lean;
+                    top+=face*(.416f*(wear-.47f)+joint*z+.173f*std::abs(x));
+                }
+                auto p=f.root+vec3(ca*u+sa*v-embed*std::max(0.f,.29f-h),top*f.span.y,ca*v-sa*u);
+                if(river) {
+                    // Round the outside of the buttress back into the
+                    // boulder's collision box without flattening its face.
+                    auto inset=[](float offset,float radius) {
+                        float excess=std::max(0.f,std::abs(offset)-.82f*radius);
+                        return offset-std::copysign(excess*excess/(.18f*radius+excess),offset);
+                    };
+                    auto [rx,ry,rz]=river->base;
+                    p.x=rx+inset(p.x-rx,.76f*river->scale);
+                    p.z=rz+inset(p.z-rz,.76f*river->scale);
+                    if(p.y>ry)p.y=ry+inset(p.y-ry,.96f*river->scale);
+                }
+                ring[i*steps+j]=p;
             }
         }
         for(unsigned i=0;i<layers;++i)for(unsigned j=0;j<steps;++j) {
@@ -214,7 +239,7 @@ struct Gorge {
             vec3 vertical=ring[k+(i+1<layers?steps:0)]-ring[k-(i?steps:0)];
             vec3 n=glm::normalize(glm::cross(vertical,side));
             if(i==layers-1)n=glm::normalize(n+vec3(0,2,0));
-            scene.vertices.push_back({{p.x,p.y,p.z},{n.x,n.y,n.z},0xe45b5841u,64});
+            scene.vertices.push_back({{p.x,p.y,p.z},{n.x,n.y,n.z},river?0xf7696861u:0xe45b5841u,river?4u:64u});
             unsigned u=start+k,v=start+a;
             if(i+1<layers)ids.insert(ids.end(),{u,u+steps,v,v,u+steps,v+steps});
             if(i==layers-1&&j>0&&j+1<steps)ids.insert(ids.end(),{start+i*steps,v,u});
@@ -247,6 +272,14 @@ struct Gorge {
         }
     }
 };
+
+// The raised creek has its own waterline. Use the same cross section
+// for the visible stone, its wash and the gravel trapped in its lee.
+inline bool streamStone(const Plant& p,Island::Creek& bed) {
+    if(p.kind!=Growth::Boulder||p.base.x< -131||p.base.x>43||p.base.z<47||p.base.z>98)return false;
+    bed=Island::runoff(p.base.x);
+    return std::abs(p.base.z-bed.z)<=bed.half+1.7f && std::abs(p.base.y-bed.level)<=1.34f;
+}
 
 // Erosion leaves flattened stones in drifts, with the larger pieces at
 // the water's edge. They sit on the bed itself, below the motor step.
@@ -290,6 +323,46 @@ inline void shingle(Scene& scene,const Island& land,std::vector<std::uint32_t>& 
             pebble({px,h-w*.19f,pz},w,std::min(.22f,w*(.31f+.45f*rnd())));
         }
     }
+    // A water-worn foundation for each outcrop. The stones break off in
+    // pairs on the steep reaches. Finer gravel settles behind them farther
+    // down the valley. Keep deposits below the walkable step height.
+    const auto beachSeed=seed;
+    for(const auto& p:land.plants) {
+        Island::Creek bed;
+        if(!streamStone(p,bed))continue;
+        const auto base=p.base;
+        const float bank=(base.z-bed.z)/bed.half;
+        const float ledge=1.f-glm::smoothstep(-111.f,-54.f,base.x);
+        const float span=p.scale;
+        // The scanned winding and the fracture direction are independent.
+        // Grow short buttresses inside the surveyed solid. Water can split
+        // around several faces before rejoining in the lee of the rock.
+        const float direction=p.yaw+2.52f*rnd();
+        const int ribs=2+int(rnd()*2.4f+ledge);
+        for(int j=0;j<ribs;++j) {
+            const float turn=direction+6.2831853f*(j+.34f*rnd())/ribs;
+            const float offset=(.343f+.145f*rnd())*span;
+            const vec3 foot(base.x+offset*std::cos(turn),base.y-.051f*span,base.z+offset*std::sin(turn));
+            const float height=(.363f+.271f*rnd()+.079f*ledge)*span;
+            const float width=(.246f+.168f*rnd())*span;
+            const vec3 shape(width,height,span*(.182f+.166f*rnd()));
+            Gorge::stack(scene,{foot,shape,direction+.53f*rnd(),seed},ids,&p);
+        }
+        const int pieces=int(7.f+4.f*rnd()+4.f*ledge);
+        for(int j=0;j<pieces;++j) {
+            const float drift=j<6?0.f:rnd()*rnd();
+            const float yaw=6.2831853f*rnd();
+            const float offset=(.39f+.44f*rnd())*span;
+            const float x=base.x+std::cos(yaw)*offset+drift*(.94f+1.41f*span);
+            const float z=base.z+std::sin(yaw)*offset+drift*bank*.43f;
+            const float y=land.soil(x,z);
+            const float width=(j<6?.29f+.39f*rnd():.053f+.23f*rnd())*std::min(1.3f,span);
+            const float h=std::min(.195f,width*(.34f+.23f*rnd()+.19f*ledge));
+            if(y+h<bed.level-.46f||width<.036f||land.cliff(x,z))continue;
+            pebble({x,y-.21f*h,z},width,h);
+        }
+    }
+    seed=beachSeed;
     // Follow the low-tide contour with patches of smooth beach stones.
     // Gaps leave black gravel exposed at the ends of each drift. Keep
     // this litter below step height. Larger erratics are in the survey.
@@ -348,10 +421,9 @@ inline void rapids(Scene& scene,const Island& land,std::vector<std::uint32_t>& i
     struct Bar {float x,z,r,crest;};
     std::vector<Bar> bars;
     for(const auto& p:land.plants) {
-        if(p.kind!=Growth::Boulder||p.base.x< -131||p.base.x>43)continue;
-        const auto [z,y,half]=Island::runoff(p.base.x);
-        if(std::abs(p.base.z-z)>half+1.7f||std::abs(p.base.y-y)>1.34f)continue;
-        bars.push_back({p.base.x,p.base.z-z,p.scale*.914f,p.base.y-y+.948f*p.scale});
+        Island::Creek bed;
+        if(!streamStone(p,bed))continue;
+        bars.push_back({p.base.x,p.base.z-bed.z,p.scale*.826f,p.base.y-bed.level+.948f*p.scale});
     }
     auto byte=[](float x){return unsigned(std::clamp(x*255.f+.5f,0.f,255.f));};
     auto sq=[](float a){return a*a;};

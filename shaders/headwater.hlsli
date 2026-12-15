@@ -48,6 +48,18 @@ Surface streamVS(InVertex v) {
     float u=dot(a,p.xz)-clock*6.18+sin(p.z*3.1);
     float w=dot(b,p.xz)-clock*10.2+.56*cos(p.z+p.x*.51);
     float amount=open*(.004+.011*flow.x+.01*flow.z);
+    // Break up the long standing waves where a constriction accelerates
+    // the flow. Carry their slopes into reflection and refraction.
+    if(v.kind==65) {
+        // A constant phase speed keeps neighbouring vertices in sync
+        // even late in a match. Local flow offsets never grow with time.
+        float2 dir=float2(7.21,-4.12),curl=float2(1.4,.67);
+        float bend=dot(curl,p.xz)+2.34*flow.y;
+        float t=dot(p.xz,dir)-clock*9.16+1.92*flow.x+1.63*sin(bend);
+        float weight=open*(.002+.012*flow.x+.026*flow.z);
+        p.y+=weight*sin(t);
+        n.xz-=weight*cos(t)*(dir+1.63*cos(bend)*curl);
+    }
     p.y+=amount*(sin(u)+.61*sin(w));
     n.xz-=amount*(cos(u)*a+.61*cos(w)*b);
     // An impact locally depresses the surface. The displaced water rolls
@@ -110,6 +122,17 @@ float3 headwater(Surface i,float3 eye,float depth) {
     float3 wake=waterWake(p.xz,f.localPosition.xz,f.localFlow,p.y)*f.localPosition.w+
                 waterWake(p.xz,f.contact.xz,f.flow,p.y)*f.contact.w;
     micro+=wake.xy+.139*rain.xy*detail*f.sun.w;
+    float rush=(i.kind==65?smoothstep(.16,.76,speed+.47*white):0.)*(1.-saturate(i.uv.y));
+    float4 slip=0.;
+    [branch]if(rush>.002) {
+        // Independent eddies slide down the sides of fast water. Distort
+        // the capillary waves before the sky and bed are sampled.
+        float2 curl=.034*(cap.bg-.5)+.086*(wave.ga-.5);
+        slip=currentDetail(st+curl+.045*(mass.yx-.5),drift*.415,2.154*clock,float2(24.3,39.1));
+        float2 child=(slip.rg-.5)+.54*(bead.ba-.5);
+        float weight=(.098+.226*fineRange+.196*detail)*rush;
+        micro+=weight*child;
+    }
     float3 N=normalize(i.normal+float3(micro.x,0.,micro.y));
     float3 R=reflect(-view,N);
     float face=saturate(dot(N,view));
@@ -139,7 +162,9 @@ float3 headwater(Surface i,float3 eye,float depth) {
     float3 canopy=lerp(float3(.032,.062,.051),float3(.201,.271,.217),mass.y);
     float3 vault=lerp(canopy,toDisplay(radiance(R)),smoothstep(-.112,.612,R.y));
     float3 reflected=creekReflection(p,R,depth,vault);
-    float3 base=lerp(body,toLinear(reflected),saturate(fres+.025+.017*speed));
+    float gloss=1.-rush*(.17+.215*white+.116*slip.y);
+    float3 base=lerp(body,toLinear(reflected),saturate(fres+.025+.017*speed)*gloss);
+    base*=lerp(1.,float3(.715,.986,1.011),rush);
     float chop=dot(i.normal.xz,float2(-.773,.443));
     float trough=smoothstep(.031,.37,chop)*smoothstep(.12,.76,speed);
     base*=1.-.332*trough;
@@ -147,7 +172,7 @@ float3 headwater(Surface i,float3 eye,float depth) {
     float spec=(pow(sun,112.)*.635+pow(sun,828.)*1.36)*(.39+.61*shade);
     float flicker=pow(saturate(.78*cap.g+.66*bead.w-.316),12.)*detail;
     spec+=.92*pow(saturate(dot(R,normalize(float3(.58,.41,-.73)))),725.)*fineRange;
-    base+=float3(1.,.816,.557)*(spec+flicker*(.37+.6*white));
+    base+=float3(1.,.816,.557)*(spec*gloss+flicker*(.37+.6*white));
     // Foam lives in filaments on the leading edge of a wake. A shallow
     // pool under a fall also carries dark, clear return channels between
     // air pockets. Keep the coarse and fine coverage separate so neither
@@ -178,8 +203,13 @@ float3 headwater(Surface i,float3 eye,float depth) {
         float pressure=saturate(white*(.80+.34*speed+.321*ridge));
         float cresting=smoothstep(.461,.843,.59*white+.228*wave.a+.147*cap.a+.215*ridge);
         float coverage=lerp(.146,.984,air)*(.239+.761*cresting);
-        foam=lerp(foam,.916*foam*coverage+.364*edge*gather*pressure+.209*cresting*air,
-                  smoothstep(.038,.491,white)*(1.-.733*jet));
+        float holes=smoothstep(.335,.742,.371*cap.a+.38*slip.z+.249*bead.g);
+        float pocket=air*(.35+.85*holes);
+        float froth=.73*foam*coverage+.39*edge*gather*pressure+.215*cresting*pocket;
+        // Air survives in fine trailing chains downstream of the bow.
+        float thread=smoothstep(.569,.792,.46*ropes.b+.22*whorl.x+.32*slip.r);
+        froth+=thread*pressure*(.45+.37*holes);
+        foam=lerp(foam,froth,smoothstep(.038,.491,white)*(1.-.733*jet));
     }
     float crest=0.,flurry=0.;
     [branch]if(jet>.002 || i.kind>65) {
@@ -213,13 +243,21 @@ float3 headwater(Surface i,float3 eye,float depth) {
         }
     }
     foam+=.814*wake.z+.204*rain.z+.184*fringe*lace;
+    float broken=smoothstep(.606,.846,.357*slip.z+.283*cap.a+.36*bead.y);
+    foam+=rush*broken*saturate(.21*ridge+.53*white+.36*fringe);
     float3 froth=lerp(float3(.145,.214,.216),float3(.842,.92,.918),.48*shade+.331*boil+.189*ridge);
     float3 color=lerp(base,froth,saturate(foam));
     color+=flurry*float3(.373,.423,.421);
     color*=1.-.39*fringe*saturate(.491+.31*boil+trough);
     color*=(.789+.374*mass.a)*(.93+.126*bead.w+.198*crest);
     float wet=smoothstep(.001,.046+.039*bead.r,film);
-    if(i.kind==65)wet*=smoothstep(0.,.029,min(i.uv.x,1.-i.uv.x));
+    float bank=min(i.uv.x,1.-i.uv.x);
+    if(i.kind==65)wet*=smoothstep(0.,.029,bank);
+    else {
+        // Taper the sides of the ledge pools into the irregular rock face.
+        float rim=.064+.074*mass.g+.029*wave.a;
+        wet*=smoothstep(.008,rim,bank);
+    }
     float3 visible=fogAt(p,toDisplay(max(color,0.)),depth);
     return toDisplay(lerp(bedColor.Load(int3(i.h.xy,0)).rgb,toLinear(visible),wet));
 }

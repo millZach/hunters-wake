@@ -376,7 +376,9 @@ float4 fallsPS(Spray i):SV_Target {
         float head=smoothstep(.006,.061,age)*(1.-smoothstep(.819,1.012,age));
         float thick=linearDepth(bedDepth.Load(int3(i.h.xy,0)))-rcp(i.h.w);
         float shear=smoothstep(.07,.86,age+.36*(.53-lace)+.064*fold.w);
-        float body=lerp(.898+.065*lace,.028+.707*broken,shear);
+        float vein=smoothstep(.263,.647,.54*thin+.22*fold.g+.24*lace);
+        float body=lerp(.693+.163*vein+.125*lace,.013+.742*broken,shear);
+        body*=lerp(1.,.45+.65*vein,smoothstep(.037,.38,age));
         float densityWave=smoothstep(.247,.641,.57*thin+.232*lace+.198*stream.b);
         body*=lerp(1.,.133+1.022*densityWave,smoothstep(.13,.84,age));
         float range=length(f.eyeTime.xyz-p);
@@ -386,7 +388,8 @@ float4 fallsPS(Spray i):SV_Target {
         float approach=(1.-.927*open)*smoothstep(.37,1.46,range);
         float opacity=fuel*head*body*smoothstep(0.,.15,thick)*approach;
         float lip=smoothstep(.017,.231,age+.093*chute);
-        float lum=.115+.478*lace+.126*thread.y+.139*bead.g+.119*lip+.135*chute+.136*(thin-.5);
+        float lum=.043+.558*lace+.126*thread.y+.142*bead.g+.123*lip+.149*chute+.18*(thin-.44);
+        lum+=.159*(vein-.5)*(1.-smoothstep(.386,.881,age));
         float3 water=lerp(float3(.067,.245,.25),float3(.939,.978,.959),saturate(.514*lip+.931*lace));
         float3 color=water*lum*float3(.934,1.,1.024);
         return float4(toLinear(fogAt(p,color,length(f.eyeTime.xyz-p))),opacity);

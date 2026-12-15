@@ -315,6 +315,24 @@ float3 growAt(inout float3 p,inout float3 n,uint id) {
     if(item.animation.y>=0.)return 1.;
     Planted tree=forest[id];
     float2x2 spin=float2x2(tree.turn.x,tree.turn.y,-tree.turn.y,tree.turn.x);
+    bool river=tree.turn.w<0. && tree.grade.x>0.;
+    if(river) {
+        // The centre of the scanned stone sits behind its apron. Narrow
+        // the foot and spread the upper bedding on the steeper reaches.
+        float shelf=tree.grade.y;
+        float2 size=float2(tree.grade.x+.058*shelf,1.68-.83*tree.grade.x);
+        p.xz=(p.xz+float2(.103,.165))*size;
+        n.xz/=size;
+        float shoulder=smoothstep(.06,.49,p.y);
+        p.xz*=lerp(.8,1.,shoulder);
+        float fall=1.-shoulder;
+        p.y-=fall*(.18+.32*shelf);
+        // A dipped plane truncates the upstream face, as on the ledges.
+        float plane=.965+.108*tree.turn.y+.213*p.x-.176*p.z;
+        float cut=shelf*smoothstep(-.11,.11,p.y-plane);
+        p.y-=max(0.,p.y-plane)*cut;
+        n=lerp(n,float3(-.213,1.,.176),cut*.84);
+    }
     p.xz=mul(spin,p.xz);
     if(tree.turn.w>0.) {
         // Leave each trunk upright and the crown clear of the ground.
@@ -340,6 +358,7 @@ float3 growAt(inout float3 p,inout float3 n,uint id) {
         // Change the tilt of the upper bedding without moving the stone's
         // footing. Apply the same shear to the shadow, inverse to normals.
         float2 tilt=.143*tree.turn.xy+float2(.041,-.026);
+        if(river)tilt=float2(-.054-.126*tree.grade.y,.184*tree.turn.y);
         float lift=-tree.turn.w;
         p.y=p.y*lift+dot(tilt,p.xz);
         n.y/=lift;
@@ -354,6 +373,13 @@ Surface woodlandVS(InVertex v,uint id) {
     float3 shade=growAt(v.p,v.n,id);
     Surface s=transformSurface(v,false);
     s.color*=shade;
+    // A scanned rock has its own albedo map. Keep its UVs intact and
+    // use the free tint channels for the shoreline and bedding.
+    if(v.kind==43 && item.animation.y<0. && forest[id].grade.x>0.) {
+        Planted rock=forest[id];
+        float water=rock.grade.z+(v.p.x-rock.root.x)*rock.grade.w;
+        s.color=float3(v.p.y-water,rock.grade.y,-1.);
+    }
     return s;
 }
 Surface sceneryVS(InVertex v,uint id:SV_InstanceID) {return woodlandVS(v,id);}
@@ -1156,7 +1182,20 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         rough=lerp(rough,.284+.395*turf,.681*wild);
         // The mineral tide line stays fixed on the stone. Only the fresh
         // wetting front travels up the exposed rock as the water rises.
+        bool brook=i.kind==43 && i.color.z<0.;
         float waterMark=smoothstep(-.09,1.11,p.y-f.screen.z+cut*.36);
+        if(brook) {
+            float ledge=i.color.y;
+            float level=i.color.x+.086*(tm-.57)+.113*(grit-.46);
+            waterMark=smoothstep(.027,.477,level);
+            float seams=grain4(float2(p.x*.28+p.z*.13,4.17*p.y-.891*p.z+tm*2.4)).b;
+            float gritLine=smoothstep(.527,.861,.43*bands+.57*seams);
+            float3 basalt=lerp(float3(.258,.279,.283),float3(.158,.172,.178),ledge);
+            float3 wetStone=c*(.93+.282*gritLine)+basalt*(.217+.314*tm+.223*gritLine);
+            float coverMoss=smoothstep(.374,.759,cut*.49+tm*.31+bands*.24+up*.18);
+            float growth=coverMoss*smoothstep(.015,.37,level)*(.963-.783*ledge)*smoothstep(.04,.72,up);
+            c=lerp(wetStone,float3(.204,.263,.097)*(.49+tm+.56*grit),growth);
+        }
         c*=.664+.336*waterMark;
         rough=lerp(.177,rough,waterMark);
         [branch] if(depth<28. && i.kind!=15) {

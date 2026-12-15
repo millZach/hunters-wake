@@ -252,7 +252,18 @@ struct Stands {
                     // profile independently of the canopy transform.
                     instance.root.y-=s*.089f;
                     instance.turn.w=-.79f-.262f*scatter;
-                    add(dist<36.f?Crag:CragFar,instance);
+                    Island::Creek bed;
+                    if(streamStone(p,bed)) {
+                        // The creek descends by several metres through a
+                        // reach. Tilt the wet edge with the current.
+                        const float rise=Island::runoff(at.x+.5f).level-Island::runoff(at.x-.5f).level;
+                        const float ledge=1.f-glm::smoothstep(-111.f,-54.f,at.x);
+                        const float split=foliage::variation(id*397u+83u);
+                        instance.root.y=at.y-.135f*s;
+                        instance.turn.w=-.951f-.083f*scatter;
+                        instance.grade={.798f+.331f*split,.47f*ledge+.53f*scatter,bed.level,rise};
+                    }
+                    add(dist<(instance.grade.x>0?62.f:36.f)?Crag:CragFar,instance);
                 }
                 else if(p.kind==Growth::Fern)add(id&1?BrackenA:BrackenB,instance);
                 else if(p.kind==Growth::Brush)add(id&1?BrushA:BrushB,instance);
