@@ -25,7 +25,7 @@ namespace fs=std::filesystem;
 constexpr int rate=48000;
 constexpr float tau=6.28318531f;
 using Samples=std::vector<float>;
-enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Bellow=29,Bough=30,Rasp=Bough+5,Hurt,ClipCount=Hurt+6};
+enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Rattle=29,Bough=30,Rasp=Bough+5,Clicks,Hurt,ClipCount=Hurt+6};
 // Air over a moving crest. The short, band-limited rush peaks as the
 // empty hand crosses the body. No contact transient on this sound.
 Samples swipeSound() {
@@ -75,6 +75,39 @@ Samples wildSound(bool growl,unsigned take=0) {
             const float pressure=(start+.57f*toe)*(1.f-u*u);
             out[i]=pressure*(low*.316f+(r-low)*(.032f+crackle*.387f)+mid*.569f);
         }
+    }
+    return out;
+}
+// Tension in the shoulder catches in a run of short, uneven clicks.
+// The warning releases a second, faster train over a rising throat sound.
+// Use dry sources here. All distance, masking and stereo cues are applied
+// later at the same position as the animal's stride.
+Samples ratchetCall(bool warning) {
+    auto out=wildSound(true);
+    if(!warning)out.resize(std::size_t(rate*.578f));
+    const float calls[]{.012f,.075f,.156f,.287f,.347f,.401f,.443f,.482f,.516f};
+    unsigned seed=warning?0xc4f92aa1u:0x52c42717u;
+    float low=0,high=0;
+    for(unsigned i=0;i<out.size();++i) {
+        const float t=float(i)/rate,u=float(i)/out.size();
+        seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+        const float air=float(seed>>8)*(2.f/16777216.f)-1.f;
+        low+=(air-low)*.103f;
+        high+=(air-high)*.53f;
+        float tap=0;
+        for(int j=0;j<(warning?9:4);++j) {
+            const float age=t-calls[j];
+            if(age<=0.f||age>.124f)continue;
+            const float a=age*tau*(1.f-.046f*j);
+            const float bone=std::sin(a*(717.f+28.f*std::sin(j*22.71f)))+.57f*std::sin(a*1346.f)+.25f*std::sin(a*1963.f);
+            const float onset=std::min(1.f,age*1640.f)*std::exp(-age*91.f);
+            const float ring=std::exp(-age*54.f)*std::min(1.f,age*1103.f);
+            tap+=(.91f+.24f*std::sin(float(j)*7.24f))*
+                 (onset*(.446f*(air-high)+.464f*(high-low))+.243f*ring*bone);
+        }
+        const float flutter=.59f+.41f*std::cos(154.f*t+7.f*std::sin(9.45f*t));
+        const float airValve=(high-low)*flutter*std::sin(u*tau*.5f);
+        out[i]=std::min(1.f,4.1f*(1.f-u))*((warning?1.114f:.591f)*out[i]+tap+.161f*airValve);
     }
     return out;
 }
@@ -374,21 +407,23 @@ class Mixer {
             if(!prior.health||std::abs(b.feet.x-self.feet.x)>27||std::abs(b.feet.z-self.feet.z)>27)continue;
             const auto source=spatial(v,b.feet);
             const bool cat=isGloam(i);
-            const int call=cat?Rasp:Bellow;
+            const int call=cat?Rasp:Rattle;
             if(b.warn&&!prior.warn) {
-                play(call,source,cat?.745f:.82f,.914f+.041f*float(i%4));
+                const float level=cat?.745f:.82f;
+                play(call,source,level,.914f+.041f*float(i%4));
                 play(cat?Servo+2:Strain,source,cat?.151f:.173f,.68f);
-                caption(v,cat?"Gloam growl":"Shorebear growl",5,source,.8f);
+                caption(v,cat?"Gloam growl":"Ratchet rattle",5,source,level);
             } else if(b.health<prior.health) {
                 play(call,source,.51f,b.health?1.28f:.672f);
                 if(!b.health)play(Boot+3,source,.56f,.57f);
             } else if(b.target>=0&&prior.target!=b.target) {
-                play(call,source,cat?.46f:.63f,cat?1.237f:.818f);
-                caption(v,cat?"Gloam rasp":"Shorebear huff",3,source,.62f);
+                const float level=cat?.46f:.728f;
+                play(cat?Rasp:Clicks,source,level,cat?1.237f:1.06f);
+                caption(v,cat?"Gloam rasp":"Ratchet clicks",3,source,level);
             }
             if((b.stride<3.141593f)!=(prior.stride<3.141593f)&&!b.bound&&b.health) {
-                play(Boot+int(i%5),source,cat?.24f:.42f,.576f+.046f*float(i%3));
-                play(Bough+int((i+m.tick)%5),source,cat?.289f:.399f,.704f+.026f*float(i%4));
+                play(Boot+int(i%5),source,cat?.24f:.341f,.576f+.046f*float(i%3));
+                play(Bough+int((i+m.tick)%5),source,cat?.289f:.337f,.704f+.026f*float(i%4));
                 if(cat&&b.stride<3.141593f)play(Servo+1,source,.112f,.762f);
                 caption(v,cat?"Soft steps":"Heavy steps",1,source,.34f);
             }
@@ -679,7 +714,8 @@ public:
         if(world.land) {
             falls.sound=readClip(root/"falls.wav",2);
             creek.sound=readClip(root/"creek.wav",2);
-            clips[Bellow]=wildSound(true);
+            clips[Rattle]=ratchetCall(true);
+            clips[Clicks]=ratchetCall(false);
             clips[Rasp]=gloamRasp();
             for(int j=0;j<5;++j)clips[Bough+j]=wildSound(false,j);
         }

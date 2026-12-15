@@ -239,7 +239,10 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             const auto& b=v.match.field.bears[den];
             const float range=glm::distance(xyz(b.feet)+vec3(0,.74f,0),v.eye);
             if(b.claimed||range>192.f)continue;
-            woodland::animal(*footing.land,b,isGloam(den),v.seconds,animals[den]);
+            using woodland::AnimalModel;
+            const auto model=isGloam(den)?AnimalModel::Gloam:
+                v.shorebearStudy?AnimalModel::Shorebear:AnimalModel::Ratchet;
+            woodland::animal(*footing.land,b,model,v.seconds,animals[den]);
             const int next=nearest[0]>nearest[1]?0:1;
             if(!b.health||range>=nearest[next])continue;
             nearest[next]=range;
@@ -356,6 +359,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             const int rig=rigIndex(a);
             const float material=(a==Orison || (a>=Orrery&&a<=Corolla))?float(Prism):
                 (a==Undertide||a==Nacre||a==Ravel)?float(Spur):
+                a>=RatchetBody&&a<=RatchetBR?.25f:
                 a>=GloamBody&&a<=GloamBR?.375f:
                 a>=BearBody&&a<=BearBR?.5f:a==Rainbreak?.75f:a==Wood?.875f:a==Bower?.625f:
                 a>=Fir0B?0.f:float(a);
@@ -468,7 +472,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 const bool cat=isGloam(den);
                 auto center=xyz(b.feet)+vec3(0,.74f,0);
                 if(!animals[den].count ||
-                   !frustum.sees(center,cat?vec3(2.38f):vec3(1.66f,1.44f,1.66f)))continue;
+                   !frustum.sees(center,cat?vec3(2.38f):vec3(1.89f,1.51f,1.89f)))continue;
                 animals[den].submit(draw);
             }
             for(int j=0;j<2;++j) {

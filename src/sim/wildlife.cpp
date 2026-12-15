@@ -303,7 +303,7 @@ void beast(const World& w,Match& m,unsigned id) {
         Vec3 next{b.feet.x+dx*move,b.feet.y,b.feet.z+dz*move};
         if(!valid(next))continue;
         b.feet=next;b.yaw=turn(previous,angle,tracked==-1?.055f:.15f);
-        b.stride+=move*(tracked==-1?4.91f:3.76f);
+        b.stride+=move*predatorStride(tracked);
         if(b.stride>6.2831853f)b.stride-=6.2831853f;
         return;
     }

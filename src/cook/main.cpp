@@ -187,6 +187,13 @@ Asset group(std::string_view s) {
     if(s.starts_with("GLOAM_FR_"))return GloamFR;
     if(s.starts_with("GLOAM_BL_"))return GloamBL;
     if(s.starts_with("GLOAM_BR_"))return GloamBR;
+    if(s.starts_with("RATCHET_body_"))return RatchetBody;
+    if(s.starts_with("RATCHET_head_"))return RatchetHead;
+    if(s.starts_with("RATCHET_jaw_"))return RatchetJaw;
+    if(s.starts_with("RATCHET_FL_"))return RatchetFL;
+    if(s.starts_with("RATCHET_FR_"))return RatchetFR;
+    if(s.starts_with("RATCHET_BL_"))return RatchetBL;
+    if(s.starts_with("RATCHET_BR_"))return RatchetBR;
     if(s.starts_with("BEAR_body_"))return BearBody;
     if(s.starts_with("BEAR_head_"))return BearHead;
     if(s.starts_with("BEAR_jaw_"))return BearJaw;

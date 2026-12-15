@@ -244,7 +244,8 @@ void expression(inout float3 p,inout float3 n,uint kind,float2 anchor) {
 // These angles are also used for the depth-only sun and reflection passes.
 void flexLimb(inout float3 p,inout float3 n) {
     bool cat=item.animation.y==.375;
-    if((item.animation.y!=.5&&!cat) || all(item.animation.zw==0.))return;
+    bool ratchet=item.animation.y==.25;
+    if((item.animation.y!=.5&&!cat&&!ratchet) || all(item.animation.zw==0.))return;
     if(cat && item.animation.z>1.5) {
         if(item.animation.z>3.) {
             // Weight the tip more heavily than the base so its turn trails
@@ -261,12 +262,27 @@ void flexLimb(inout float3 p,inout float3 n) {
         return;
     }
     bool fore=p.z<0.;
-    float2 elbow=cat?(fore?float2(.510,-.369):float2(.503,.496)):
+    float2 elbow=ratchet?(fore?float2(.467,-.177):float2(.513,.731)):
+                 cat?(fore?float2(.510,-.369):float2(.503,.496)):
                      (fore?float2(.531,-.380):float2(.55,.528));
-    float2 wrist=cat?(fore?float2(.162,-.649):float2(.164,.847)):
+    float2 wrist=ratchet?(fore?float2(.219,-.594):float2(.337,1.153)):
+                 cat?(fore?float2(.162,-.649):float2(.164,.847)):
                      (fore?float2(.160,-.514):float2(.186,.687));
     float2 bend=item.animation.zw*(1.-smoothstep(float2(elbow.x-.094,wrist.x-.052),
                                                  float2(elbow.x+.105,wrist.x+.057),p.yy));
+    if(ratchet) {
+        // The heavy wrist and elbow turn as rigid bearings. Blend over
+        // the flexible coupling beside the bearing, not across its face.
+        if(fore) {
+            bend.x=item.animation.z*smoothstep(.015,.118,elbow.y-p.z+1.16*(elbow.x-p.y));
+            bend.y=item.animation.w*smoothstep(.041,.119,wrist.y-p.z+1.05*(wrist.x-p.y));
+        } else {
+            // On a folded rear leg much of the shank is at hock height.
+            // It follows the knee until the foot actually turns downward.
+            bend.x=item.animation.z*smoothstep(-.085,.107,elbow.x-p.y+.33*(p.z-elbow.y));
+            bend.y=item.animation.w*smoothstep(-.037,.074,wrist.x-p.y-.35*max(0.,wrist.y-p.z-.056));
+        }
+    }
     float2 sn,cs;sincos(bend,sn,cs);
     float2x2 wristTurn=float2x2(cs.y,-sn.y,sn.y,cs.y);
     float2x2 elbowTurn=float2x2(cs.x,-sn.x,sn.x,cs.x);
@@ -521,7 +537,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
         stone.metal=0.;
         return stone;
     }
-    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63||item.animation.y==.375||item.animation.y==.5||item.animation.y==.625||item.animation.y>=13.))) {
+    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63||item.animation.y==.25||item.animation.y==.375||item.animation.y==.5||item.animation.y==.625||item.animation.y>=13.))) {
         Finish tissue;
         tissue.normal=n;tissue.color=i.color;tissue.metal=0;
         tissue.occlusion=1.;tissue.roughness=.4;
@@ -951,7 +967,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 c=mat.color;
     float emissive=0,surfaceAO=1;
     float rough=mat.roughness;
-    if(!hunter&&item.animation.y==.375) {
+    if(!hunter&&item.animation.y==.25) {
+        ratchetFinish(i,n,soaked,depth,mat,c,rough,emissive);
+    } else if(!hunter&&item.animation.y==.375) {
         pantherFinish(i,n,soaked,depth,mat,c,rough,emissive);
     } else if(!hunter&&item.animation.y==.5&&i.kind==17) {
         // Guard hair runs down the flank but fans out from the short,
@@ -1967,7 +1985,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             mat.normal=unitOr(mat.normal+.182*grain,n);
             rough=.37+.34*grit+.16*scrub-.141*soaked;
         }
-    } else if(i.kind==17 && item.animation.y!=.5 && item.animation.y!=.375) {
+    } else if(i.kind==17 && item.animation.y!=.5 && item.animation.y!=.375 && item.animation.y!=.25) {
         float rib=bandNoise(plane*float2(9.5,37.5));
         float4 micro=grain4(plane*672.);
         c*=.57+.57*rib+.22*micro.x+.14*patch;
@@ -2025,7 +2043,8 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         mat.normal=normalize(lerp(mat.normal,bead,.558*rain)+.341*smudge*tangent);
         c*=1.-rain*(.091+.243*edge)-.21*smudge;
         rough=lerp(rough,.076,saturate(rain+.42*smudge));
-    } else if(!hunter && depth<3.6 && (i.kind==54||i.kind==48||i.kind==49||i.kind==53)){
+    } else if(!hunter && depth<3.6 && (i.kind==54||i.kind==48||i.kind==49||i.kind==53||
+                                      (item.animation.y==.25&&i.kind==6))){
         // Surface tension on the coating beads the film. Stretch the lower
         // half of each drop on a vertical face; leave the polished lip bare.
         float3 a=abs(normalize(i.restNormal));
@@ -2038,7 +2057,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         v.y*=lerp(.57+.14*step(0.,v.y),1.,up);
         v/=max(.05,.053+.119*seed.w*seed.w);
         float d=dot(v,v);
-        float amount=step(.493,seed.z)*smoothstep(.923,.994,max(a.y,max(a.x,a.z)));
+        float amount=step(.493,seed.z)*smoothstep(item.animation.y==.25?.73:.923,.994,max(a.y,max(a.x,a.z)));
         amount*=(1.-smoothstep(.028,.183,pixel))*smoothstep(.03,.18,rain);
         float drop=(1.-smoothstep(.724,1.42,d))*amount;
         float3 right=a.y>max(a.x,a.z)||a.x<a.z?float3(1,0,0):float3(0,0,1);
@@ -2124,6 +2143,24 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
     float3 linearLight=base*(1.-metal*.64)*(environment*occluded+bounce+sunLight)
                      +indirectSpec*occluded+ggx*sunLight+bounce*F0*(1.-.64*rough);
+    if(!hunter&&item.animation.y==.25&&i.kind!=23) {
+        // A film of rain connects the irregular hide to the smoother cowl.
+        // The narrow lobe moves across the shell as the animal turns.
+        bool hood=i.kind==6 && i.rest.z<-1.;
+        float gloss=smoothstep(.11,.62,1.-rough);
+        float3 opening=normalize(float3(-.42,.726,-.38));
+        float highlight=pow(saturate(dot(R,opening)),hood?31.:19.);
+        float window=pow(saturate(1.-abs(R.y-.552)),5.4);
+        float skyStrip=smoothstep(.18,.89,R.y)*(.166+.49*window);
+        float coat=hood?.241:i.kind==6?.123:i.kind==17?.042:.077;
+        float film=(.17+.83*gloss)*(.62+.38*soaked);
+        float lightCatch=coat*film*(skyStrip+highlight+.44*fr);
+        linearLight+=occluded*(lightCatch+1.3*rainSpec)*float3(.836,.9,.998);
+        if(hood) {
+            float3 delta=(i.rest-float3(0.,.652,-1.468))*float3(74.,35.,52.);
+            linearLight+=float3(.322,.071,.009)*exp(-dot(delta,delta));
+        }
+    }
     if(!hunter&&item.animation.y==.375&&i.kind==17) {
         float3 axis=mul((float3x3)item.model,normalize(float3(.18*i.rest.x,-.7,.88)));
         float3 hair=unitOr(axis-N*dot(axis,N),axis);

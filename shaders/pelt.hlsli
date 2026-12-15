@@ -72,3 +72,61 @@ void pantherFinish(Surface i,float3 n,float wet,float depth,inout Finish mat,
         rough=.399+.21*pores.r-.13*wet;
     }
 }
+
+// Rain opens the valleys between the sinews and beads on the smooth
+// forelimb housings. The finish stays in bind space when the joints move.
+void ratchetFinish(Surface i,float3 n,float wet,float depth,inout Finish mat,
+                   out float3 dye,out float rough,out float glow) {
+    float3 q=i.rest;
+    float nearDetail=1.-smoothstep(2.6,13.,depth);
+    float4 grain=grainAt(q*float3(19.,23.,16.));
+    float4 pits=grainAt(q*float3(91.,115.,100.)+1.97*grain.agr);
+    float4 pores=grainAt(q*458.+.897*pits.rgb);
+    float3 slope=.095*(grain.bgr-.5)+.136*(pits.arg-.5);
+    float pitsWet=smoothstep(.511,.793,.59*pits.w+.411*pores.r);
+    mat.metal=0.;
+    mat.occlusion=1.;
+    glow=0.;
+    if(i.kind==17) {
+        float back=smoothstep(.47,1.08,q.y);
+        // Flow along the muscles on the flanks. Project along the trunk
+        // instead of rotating the texture by the per-vertex normal.
+        float2 st=float2(q.y+.17*q.x+.049*sin(q.z*8.12-.37*q.x),q.z+.324*q.x);
+        float2 warp=1.43*grain.ga+.61*pits.gr;
+        float4 folds=grain4(st*float2(122.,37.)+warp);
+        float4 fibre=grain4(st*float2(345.,109.)+1.61*warp+.516*folds.ga);
+        float joint=1.-smoothstep(.014,.086,abs(.517*grain.a+.39*folds.b+.1*pits.r-.413));
+        float chafe=smoothstep(.531,.751,.316*pits.z+.443*folds.g+.257*fibre.a);
+        float vein=1.-smoothstep(.008,.034,abs(.727*grain.x+.248*pits.y+.056*folds.z-.468));
+        float scale=.769+.233*grain.x+.22*pits.x+.31*(folds.a-.5)+nearDetail*.241*(fibre.x-.5);
+        dye=lerp(i.color,float3(.307,.218,.188),.236*back+.171*joint);
+        dye=lerp(dye,float3(.707,.625,.548),chafe*.402);
+        dye*=scale*(1.-.268*joint);
+        dye*=1.-vein*nearDetail*float3(.267,.176,.215);
+        slope+=.226*(folds.rbg-.5)+nearDetail*(.254*(fibre.rgb-.5)+.173*(pores.agr-.5));
+        rough=clamp(.48+.186*pits.b-.18*wet-.17*pitsWet,.199,.77);
+        mat.occlusion=.791+.209*back-.192*joint;
+    } else if(i.kind==6) {
+        bool hood=q.z<-1.;
+        float2 st=float2(q.x+.343*q.y,q.z+.728*q.y);
+        float4 gouge=grain4(st*float2(487.,76.)+1.28*grain.ag);
+        float wear=smoothstep(.564,.782,.38*gouge.x+.443*pits.z+.21*pores.b);
+        float rust=smoothstep(.487,.741,.66*grain.z+.342*pits.a+.079*pores.w);
+        dye=i.color*(.63+.428*pits.y+.263*grain.g+.21*(pores.b-.5));
+        dye=lerp(dye,float3(.397,.24,.148),rust*(hood?.19:.543));
+        dye=lerp(dye,float3(.67,.603,.521),wear*(hood?.46:.58));
+        mat.metal=.872-.28*wear-.395*rust;
+        slope*=hood?.47:.81;
+        slope+=nearDetail*(.087+.161*wear)*(pores.gbr-.5);
+        rough=clamp((hood?.217:.362)+.202*rust-.148*wet+.13*(pits.y-.5)-.127*pitsWet,.118,.74);
+    } else if(i.kind==23) {
+        dye=i.color;
+        glow=1.21;
+        rough=.18;
+    } else {
+        dye=i.color*(.68+.32*grain.r+.271*pits.z+.187*nearDetail*(pores.z-.5));
+        slope+=.124*nearDetail*(pores.gbr-.5);
+        rough=.334+.161*pits.g-.142*wet;
+    }
+    mat.normal=normalize(n+slope-n*dot(n,slope));
+}

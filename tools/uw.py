@@ -23,6 +23,7 @@ VIEWS = ("south", "north", "camp", "camp-north", "bower", "causeway", "aisle", "
          "waterfall", "lip", "gorge", "spray", "surf", "inlet", "foreshore", "shallows", "ford", "riffle", "plunge", "outflow",
          "narrows", "moss", "fork", "ravine", "divide", "cascade", "creek", "upland", "ridge", "river", "wood", "rise", "valley", "island",
          "rainbreak", "fieldcraft", "shorebear", "bear-bank", "bear-warning", "bear-step", "bear-head",
+         "ratchet", "ratchet-front", "ratchet-side", "ratchet-top", "ratchet-head", "ratchet-stride", "ratchet-warn",
          "gloam", "gloam-front", "gloam-side", "gloam-top", "gloam-head", "gloam-stride", "gloam-warn", "gloam-hide",
          "wood-bundle", "timber", "blending", "hidden", "hidden-near", "kit", "kit-alien", "bond", "bond-alien", "bond-locked", "orison", "undertide",
          "orison-first", "undertide-first", "low", "high", "quay", "pier", "strand", "pumps", "operations", "receiver", "quayside", "tunnel", "passage", "sluice", "bridge", "roost", "oculus", "cyborg", "alien", "prism", "spur", "prism-first", "spur-first", "kestrel", "mantle", "encounter",

@@ -259,7 +259,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                 {v.pad?"D-pad up":"Enter","Start early after both build shelters"}}};
             float y=181;
             for(auto& [a,b]:rows){row(a,0,y,16,color,.31f);row(b,108,y,b.size()>39?15.f:16.f,white);y+=27.f;}
-            row("Shorebears hunt during preparation. Gather on your side.",0,360,15,white);
+            row("Ratchets hunt during preparation. Gather on your side.",0,360,15,white);
             row("Bind glass at camp, your shelter or Rain Hall.",0,384,15,white);
             row("In the last 75 s, hold the upper beacon alone for 7 s to win.",0,408,15,white);
         } else if(!v.options) {

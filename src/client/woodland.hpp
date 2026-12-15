@@ -63,9 +63,32 @@ struct AnimalPose {
         }
     }
 };
+// Solve in the limb's sagittal plane. The toes have an independent roll,
+// so the wrist target is one rotated pad length behind the contact point.
+// The sign of the rest bend chooses opposite knee solutions fore and aft.
+struct LimbAngles {float shoulder,knee,toe;};
+inline LimbAngles reachPad(vec3 hip,vec3 elbow,vec3 wrist,vec3 pad,vec3 target,float roll) {
+    using glm::vec2;
+    auto yz=[](vec3 v) {return vec2(v.y,v.z);};
+    auto angle=[](vec2 a,vec2 b) {return std::atan2(a.x*b.y-a.y*b.x,glm::dot(a,b));};
+    auto turn=[](vec2 v,float a) {
+        const float c=std::cos(a),s=std::sin(a);
+        return vec2(c*v.x-s*v.y,s*v.x+c*v.y);
+    };
+    const vec2 u=yz(elbow-hip),v=yz(wrist-elbow);
+    const vec2 aim=yz(target-hip)-turn(yz(pad-wrist),roll);
+    const float cosBend=(glm::dot(aim,aim)-glm::dot(u,u)-glm::dot(v,v))/(2.f*glm::length(u)*glm::length(v));
+    const float bind=angle(u,v);
+    const float knee=std::copysign(std::acos(std::clamp(cosBend,-.963f,.972f)),bind)-bind;
+    const float shoulder=angle(u+turn(v,knee),aim);
+    return {shoulder,knee,roll-shoulder-knee};
+}
+enum class AnimalModel { Shorebear, Gloam, Ratchet };
 // Calculate each pose once, including the actual pad centres after terrain
 // correction. Reflection, contact, sun and camera passes consume the same pose.
-inline void animal(const Island& island,const Shorebear& bear,bool cat,float clock,AnimalPose& pose) {
+inline void animal(const Island& island,const Shorebear& bear,AnimalModel model,float clock,AnimalPose& pose) {
+    const bool cat=model==AnimalModel::Gloam;
+    const bool ratchet=model==AnimalModel::Ratchet;
     pose.count=0;
     pose.paws.fill(vec4(0));
     const vec3 root(bear.feet.x,bear.feet.y,bear.feet.z);
@@ -79,10 +102,10 @@ inline void animal(const Island& island,const Shorebear& bear,bool cat,float clo
     };
     // The long rear stride spans steeper banks than the outer patrols.
     // Express the cross slope in the already pitched longitudinal plane.
-    const float limit=cat?.737f:.618f;
-    const float along=std::clamp(slope(axis,cat?.783f:.629f),-limit,limit);
+    const float limit=cat||ratchet?.737f:.618f;
+    const float along=std::clamp(slope(axis,ratchet?.877f:cat?.783f:.629f),-limit,limit);
     const float lateral=slope(side,.38f);
-    const float across=cat?std::clamp(std::atan(std::tan(lateral)*std::cos(along)),-.528f,.528f):
+    const float across=cat||ratchet?std::clamp(std::atan(std::tan(lateral)*std::cos(along)),-.528f,.528f):
                             std::clamp(lateral,-.45f,.45f);
     const float wave=up?bear.stride:0.f;
     const float warning=std::sin(3.141593f*bear.warn/(cat?33.f:41.f));
@@ -90,7 +113,9 @@ inline void animal(const Island& island,const Shorebear& bear,bool cat,float clo
                       bear.rest>61?-.67f*std::sin((bear.rest-61)*.15708f):0;
     const float hurt=std::sin(bear.recoil*.2244f);
     const float breath=up?.0072f*std::sin(clock*2.64f+root.z):0;
-    const float stoop=up&&bear.bound?.177f:0;
+    const float tether=glm::smoothstep(0.f,8.f,float(bear.bound))-
+                       glm::smoothstep(211.f,219.f,float(bear.bound));
+    const float stoop=up?.177f*tether:0.f;
     const float fall=up?0.f:1.f-glm::smoothstep(.0f,14.f,float(bear.recoil));
     auto base=glm::rotate(glm::translate(glm::mat4(1.f),root),yaw,vec3(0,1,0));
     base=glm::rotate(base,along,vec3(1,0,0));
@@ -116,6 +141,15 @@ inline void animal(const Island& island,const Shorebear& bear,bool cat,float clo
         pose.add(GloamJaw,pivot(head,{0,.564f,-1.064f},-.81f*gape,{1,0,0}));
         const float swish=up?clock*1.68f+.23f*std::sin(wave)+root.z:0.f;
         pose.add(GloamTail,torso,up?4.f:0.f,swish);
+    } else if(ratchet) {
+        // The collar carries the shoulder housings. The jaw opens about
+        // the hinge behind the last tooth, independent of the low head roll.
+        torso=pivot(torso,{0,.753f,-.214f},.028f*std::sin(wave),{0,1,0});
+        pose.add(RatchetBody,torso);
+        auto head=pivot(torso,{0,.753f,-.825f},.066f+.084f*lurch+.13f*hurt+.026f*std::cos(wave*2),{1,0,0});
+        head=pivot(head,{0,.753f,-.825f},up?.052f*std::sin(1.43f*clock+root.x):0.f,{0,1,0});
+        pose.add(RatchetHead,head);
+        pose.add(RatchetJaw,pivot(head,{0,.631f,-1.063f},-.77f*gape,{1,0,0}));
     } else {
         pose.add(BearBody,torso);
         auto head=pivot(torso,{0,.883f,-.683f},.196f*lurch+.16f*hurt+.041f*std::sin(wave*2)-.07f,{1,0,0});
@@ -126,38 +160,80 @@ inline void animal(const Island& island,const Shorebear& bear,bool cat,float clo
     // Follow the ground at each paw, not just the centre of the animal.
     // Opposite knee and wrist rotations keep the pads flat in stance.
     // The rigid upper joint advances by the amount lost to lower flexion.
-    const float walk=up&&!bear.bound&&!bear.warn&&bear.rest<=55?1.f:0.f;
+    // A warning or a snare can interrupt a chase at any point in its
+    // stride. Settle the legs over several ticks instead of cutting directly
+    // to a four-paw stance, then ease into the first step after recovery.
+    float walk=up?1.f:0.f;
+    if(bear.warn)walk*=glm::smoothstep(cat?24.f:32.f,cat?32.f:40.f,float(bear.warn));
+    walk*=1.f-tether;
+    if(bear.rest>55)walk*=1.f-glm::smoothstep(55.f,63.f,float(bear.rest));
     for(unsigned j=0;j<4;++j) {
         const bool fore=j<2;
         const float sign=(j%2)?1.f:-1.f;
-        const auto hinge=cat?(fore?vec3(.198f*sign,.824f,-.53f):vec3(.174f*sign,.753f,.614f)):
+        const auto hinge=ratchet?(fore?vec3(.267f*sign,.758f,-.339f):vec3(.168f*sign,.781f,.829f)):
+                         cat?(fore?vec3(.198f*sign,.824f,-.53f):vec3(.174f*sign,.753f,.614f)):
                              (fore?vec3(.205f*sign,.865f,-.464f):vec3(.194f*sign,.863f,.602f));
-        const auto elbow=cat?(fore?vec3(hinge.x,.510f,-.369f):vec3(hinge.x,.503f,.496f)):
+        const auto elbow=ratchet?(fore?vec3(.396f*sign,.467f,-.177f):vec3(.194f*sign,.513f,.731f)):
+                         cat?(fore?vec3(hinge.x,.510f,-.369f):vec3(hinge.x,.503f,.496f)):
                              (fore?vec3(hinge.x,.531f,-.380f):vec3(hinge.x,.55f,.528f));
-        const auto wrist=cat?(fore?vec3(hinge.x,.162f,-.649f):vec3(hinge.x,.164f,.847f)):
+        const auto wrist=ratchet?(fore?vec3(.46f*sign,.219f,-.594f):vec3(.209f*sign,.337f,1.153f)):
+                         cat?(fore?vec3(hinge.x,.162f,-.649f):vec3(hinge.x,.164f,.847f)):
                              (fore?vec3(hinge.x,.16f,-.514f):vec3(hinge.x,.186f,.687f));
-        const auto pad=cat?(fore?vec3(.232f*sign,0,-.791f):vec3(.191f*sign,0,.703f)):
+        const auto pad=ratchet?(fore?vec3(.463f*sign,0,-.849f):vec3(.211f*sign,0,.915f)):
+                       cat?(fore?vec3(.232f*sign,0,-.791f):vec3(.191f*sign,0,.703f)):
                            (fore?vec3(hinge.x,0,-.573f):vec3(hinge.x,0,.618f));
-        const float a=wave+(fore?0.f:(cat?2.96f:2.57f))+(j%2?3.141593f:0.f);
-        const float forward=std::sin(a);
-        const float swing=walk*std::max(0.f,std::cos(a));
-        const float flex=fore?.39f:-.47f;
-        const float knee=flex*swing+.08f*forward*walk;
-        const float arc=walk*(.351f*forward-.036f*forward*forward*forward)-.49f*knee+
-                        (fore?.083f*lurch:-.026f*lurch);
-        const float toe=-arc-knee-.42f*swing*(1.f-forward);
-        auto leg=pivot(cat?torso:base,hinge,arc,{1,0,0});
-        if(up) {
-            const auto ankle=pivot(pivot(leg,elbow,knee,{1,0,0}),wrist,toe,{1,0,0});
-            const vec3 foot=vec3(ankle*vec4(pad,1));
-            float floor=island.elevation(foot.x,foot.z);
-            const float lift=(fore?.135f:.108f)*swing;
-            // Limit correction at breakwaters and on the edges of ledges.
-            const float correction=std::clamp(floor+lift-.008f-foot.y,-.185f,.199f);
-            leg[3].y+=correction;
-            pose.paws[j]=vec4(foot.x,foot.y+correction,foot.z,cat?.112f:.151f);
+        const float a=wave+(fore?0.f:(ratchet?2.87f:cat?2.96f:2.57f))+(j%2?3.141593f:0.f);
+        // Advance a stance paw backward at exactly the travelled distance.
+        // During swing it returns to the next print with continuous speed.
+        const bool chase=bear.target!=-1;
+        const float step=chase?1.067f:1.42f;
+        const float radians=predatorStride(bear.target);
+        const float cycle=glm::fract((a-3.141593f+step)/6.2831853f)*6.2831853f;
+        const float t=glm::clamp((cycle-2.f*step)/(6.2831853f-2.f*step),0.f,1.f);
+        const float swing=std::sin(t*3.141593f);
+        const float flight=walk*swing*swing;
+        const float travel=walk*(cycle-step-6.2831853f*t*t*(3.f-2.f*t))/radians;
+        const auto mesh=Asset((ratchet?RatchetFL:cat?GloamFL:BearFL)+j);
+        if(!up) {
+            pose.add(mesh,torso);
+            continue;
         }
-        pose.add(Asset((cat?GloamFL:BearFL)+j),leg,knee,toe);
+        const float offsetX=pad.x*std::cos(across);
+        const float depth=(pad.z+travel)*std::cos(along)+pad.x*std::sin(across)*std::sin(along);
+        auto pin=root+side*offsetX-axis*depth;
+        const auto ground=[&](vec3 p) {return island.elevation(p.x,p.z);};
+        const float floor=ground(pin);
+        const float ahead=ground(pin+axis*.101f),behind=ground(pin-axis*.101f);
+        const float grade=std::atan2(ahead-behind,.202f);
+        const float roll=std::clamp(grade-along,-.293f,.293f)-flight*(.55f-.49f*t);
+        pin.y=floor+(fore?.147f:.129f)*flight-.0054f;
+        // Let the shoulder blade glide over the ribs. Keep the solved paw
+        // on the ground even while the spine turns and breathes above it.
+        vec3 aim=glm::transpose(glm::mat3(torso))*(pin-vec3(torso[3]));
+        aim.z-=travel*(fore?.155f:.192f);
+        const auto bend=reachPad(hinge,elbow,wrist,pad,aim,roll);
+        auto leg=pivot(torso,hinge,bend.shoulder,{1,0,0});
+        const auto ankle=pivot(pivot(leg,elbow,bend.knee,{1,0,0}),wrist,bend.toe,{1,0,0});
+        const vec3 foot=vec3(ankle*vec4(pad,1));
+        const vec3 shift=pin-foot;
+        // A paw reaching over a ledge cannot pull the limb out of its socket.
+        vec3 correction=shift*std::min(1.f,.144f/std::max(.001f,glm::length(shift)));
+        // Probe the ends of the actual tilted pads. A seam in the ground
+        // can touch one toe before the middle, especially on a cross slope.
+        const vec3 at=foot+correction;
+        auto contact=[&](float x,float z) {
+            const auto d=glm::mat3(ankle)*vec3(x,0,z);
+            return ground(at+d)-d.y;
+        };
+        const float half=cat?.091f:fore?.131f:.098f;
+        const float tips=cat?-.077f:fore?-.126f:-.099f;
+        const float toe=std::max(contact(half,tips),contact(-half,tips));
+        const float rear=std::max(contact(half,.006f),contact(-half,.006f));
+        const float support=std::max({ground(at),toe,rear,contact(0,.072f)});
+        correction.y+=std::clamp(support+pin.y-floor-at.y,-.063f,.063f);
+        leg[3]+=vec4(correction,0);
+        pose.paws[j]=vec4(foot+correction,cat?.112f:.151f);
+        pose.add(mesh,leg,bend.knee,bend.toe);
     }
 }
 struct Planted {vec4 root,turn,grade{};};

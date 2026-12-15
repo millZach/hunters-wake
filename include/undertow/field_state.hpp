@@ -34,6 +34,8 @@ struct Works {
     Vec3 at{};
     bool active{};
 };
+// Radians per metre. Following a lure uses the same gait as a chase.
+constexpr float predatorStride(int target) {return target==-1?4.91f:3.76f;}
 struct Shorebear {
     Vec3 feet{};
     float yaw{},stride{};

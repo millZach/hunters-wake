@@ -165,7 +165,9 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
     const bool gloam=name==L"gloam"||name==L"gloam-front"||name==L"gloam-side"||
                      name==L"gloam-top"||name==L"gloam-head"||name==L"gloam-stride"||
                      name==L"gloam-warn"||name==L"gloam-hide";
-    if(w.land && (gloam || name==L"south" || name==L"north" || name==L"valley" || name==L"river" ||
+    const bool ratchet=name==L"ratchet"||name==L"ratchet-front"||name==L"ratchet-side"||
+                       name==L"ratchet-top"||name==L"ratchet-head"||name==L"ratchet-stride"||name==L"ratchet-warn";
+    if(w.land && (gloam || ratchet || name==L"south" || name==L"north" || name==L"valley" || name==L"river" ||
                   name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" || name==L"bower" ||
                   name==L"shorebear" || name==L"bear-bank" || name==L"bear-warning" || name==L"bear-head" ||
                   name==L"bear-step" || name==L"wood-bundle" || name==L"timber" || name==L"hidden" ||
@@ -226,12 +228,16 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             v.eye={at.x+1.308f,at.y+.588f,at.z+1.34f};
             v.yaw=-.773f;v.pitch=-.213f;v.fov=23.f;
             v.fNumber=4.4f;v.focusDistance=1.914f;
-        } else if(gloam) {
-            auto& b=m.field.bears[outerDens];
+        } else if(gloam||ratchet) {
+            auto& b=m.field.bears[ratchet?0:outerDens];
             const bool hide=name==L"gloam-hide";
             b.feet={-26.196f,0,-61.7441f};
             b.feet.y=w.land->elevation(b.feet.x,b.feet.z);
-            b.yaw=0;b.stride=name==L"gloam-stride"?.734f:4.672f;
+            b.yaw=0;
+            const bool stepping=name==L"gloam-stride"||name==L"ratchet-stride";
+            b.stride=stepping?.734f:ratchet?1.84f:4.672f;
+            if(ratchet&&!stepping&&name!=L"ratchet-warn")b.rest=64;
+            if(name==L"ratchet-warn")b.warn=20;
             if(name==L"gloam-warn")b.warn=16;
             auto look=[&](glm::vec3 offset,glm::vec3 target,float lens) {
                 v.eye=xyz(b.feet)+offset;
@@ -240,7 +246,14 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
                 v.pitch=std::atan2(d.y,std::hypot(d.x,d.z));
                 v.fov=lens;v.focusDistance=glm::length(d);v.fNumber=6.4f;
             };
-            if(name==L"gloam-side")look({5.77f,.65f,.364f},{0,.59f,.364f},24);
+            if(name==L"ratchet-side")look({-5.32f,.875f,-.15f},{0,.54f,-.15f},21);
+            else if(name==L"ratchet-top")look({.018f,6.1f,-.13f},{0,.52f,-.13f},21);
+            else if(name==L"ratchet-front")look({0,.624f,-4.419f},{0,.548f,-.684f},23);
+            else if(name==L"ratchet-head")look({.67f,.588f,-2.711f},{0,.55f,-1.225f},30);
+            else if(name==L"ratchet-warn")look({1.234f,.612f,-2.853f},{0,.56f,-1.19f},29);
+            else if(name==L"ratchet-stride")look({-4.42f,.97f,-1.836f},{0,.525f,-.184f},25);
+            else if(ratchet)look({-2.65f,.798f,-3.37f},{0,.517f,-.295f},24);
+            else if(name==L"gloam-side")look({5.77f,.65f,.364f},{0,.59f,.364f},24);
             else if(name==L"gloam-top")look({.025f,6.1f,.33f},{0,.51f,.33f},23);
             else if(name==L"gloam-front")look({0,.61f,-4.3f},{0,.56f,-.67f},22);
             else if(name==L"gloam-head")look({.236f,.754f,-2.67f},{.020f,.601f,-1.17f},23);
@@ -251,6 +264,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         } else if(name==L"shorebear" || name==L"bear-bank" || name==L"bear-warning" ||
                   name==L"bear-step" || name==L"bear-head") {
             auto& b=m.field.bears[0];
+            v.shorebearStudy=true;
             bool bank=name==L"bear-bank";
             b.feet=bank?Vec3{21.33f,0,119.92f}:Vec3{-71,0,285};
             b.feet.y=w.land->elevation(b.feet.x,b.feet.z);
@@ -709,21 +723,23 @@ void Inspection::prepare(View& view,int frame,fs::path& screenshot) const {
         const auto index=opt.motion?frame*timeline.size()/opt.frames:
                          !opt.gallery.empty()?std::size_t(frame/4):0;
         const auto& study=opt.studies[index];
-        if(study==L"gloam-stride") {
+        const bool ratchet=study==L"ratchet-stride"||study==L"ratchet-warn";
+        if(study==L"gloam-stride"||study==L"ratchet-stride") {
             // Track one patrol at its real speed and stride length. Always
             // start at the same coordinates when seeking between captures.
-            auto& b=view.match.field.bears[outerDens];
+            auto& b=view.match.field.bears[ratchet?0:outerDens];
             const float travel=std::clamp((view.seconds-7.125f)*1.32f,-2.1f,2.1f);
             b.feet.z=-61.7441f-travel;
             b.feet.y=world.land->elevation(b.feet.x,b.feet.z);
-            b.stride=.734f+4.91f*travel;
-            view.eye.z=b.feet.z-1.563f;
-            view.eye.y=b.feet.y+.962f;
-        } else if(study==L"gloam-warn"&&(opt.studyTime>=0||opt.motion)) {
-            auto& b=view.match.field.bears[outerDens];
+            b.stride=.734f+predatorStride(b.target)*travel;
+            view.eye.z=b.feet.z-(ratchet?1.836f:1.563f);
+            view.eye.y=b.feet.y+(ratchet?.97f:.962f);
+        } else if((study==L"gloam-warn"||study==L"ratchet-warn")&&(opt.studyTime>=0||opt.motion)) {
+            auto& b=view.match.field.bears[ratchet?0:outerDens];
             const int elapsed=int(std::lround((view.seconds-7.125f)*60.f));
-            b.warn=std::uint8_t(std::clamp(16-elapsed,0,32));
-            b.rest=std::uint8_t(elapsed>=16?std::max(0,97-elapsed):0);
+            const int middle=ratchet?20:16;
+            b.warn=std::uint8_t(std::clamp(middle-elapsed,0,2*middle));
+            b.rest=std::uint8_t(elapsed>=middle?std::max(0,81+middle-elapsed):0);
         }
     }
     view.temporal=opt.temporal;

@@ -87,6 +87,7 @@ struct View : PoseFrame {
     bool hud{}, help{}, debug{}, captured{}, connected{}, placeable{}, nearby{}, canFit{}, failed{};
     bool practice{},paused{};
     bool showRemote{true};
+    bool shorebearStudy{}; // Retain the original library poses in the model inspector.
 };
 inline glm::vec3 xyz(Vec3 v) { return {v.x,v.y,v.z}; }
 } // namespace undertow

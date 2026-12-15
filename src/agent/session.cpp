@@ -108,7 +108,7 @@ void fieldState(const World& w,const Match& m,Json& result) {
     for(unsigned i=0;i<herdSize;++i) {
         const auto& b=m.field.bears[i];
         bears.push_back({{"id",i},{"feet",vec(b.feet)},{"yaw",b.yaw/radians},{"health",b.health},
-            {"guard",isGloam(i)},{"species",isGloam(i)?"gloam":"shorebear"},
+            {"guard",isGloam(i)},{"species",isGloam(i)?"gloam":"ratchet"},
             {"stride",b.stride},{"target",int(b.target)},{"windup",b.warn},
             {"recovery",b.rest},{"snared",b.bound},{"recoil",b.recoil},{"looted",b.claimed}});
     }
@@ -144,7 +144,7 @@ void fieldState(const World& w,const Match& m,Json& result) {
     for(unsigned i=0;i<supplyCount;++i)result["pickups"][i]["id"]=cacheCount+i;
     result["island"]={{"rain",rainfall(m)},{"depleted",used},{"shorebears",bears},{"barricades",walls},{"snares",rings}};
 }
-enum class Labels { Current, BeforeGloam };
+enum class Labels { Current, BeforeRatchet, BeforeGloam };
 Json snapshot(const World& w,const Match& m,Labels labels=Labels::Current) {
     Json players=Json::array(),pickups=Json::array();
     for(int i=0;i<2;i++){
@@ -184,10 +184,12 @@ Json snapshot(const World& w,const Match& m,Labels labels=Labels::Current) {
         {"beacon_active",beaconActive(m)},{"control_ticks",m.control},{"outcome",outcomeName(m.outcome)},
         {"water",m.water},{"winner",int(m.winner)},{"score",m.score},{"players",players},{"pickups",pickups}};
     if(w.land)fieldState(w,m,result);
-    // Older island checkpoints stored the same ten animals but only the
-    // guard flag. Restore exactly those labels when verifying an old hash.
+    // Preserve old recordings with shorebear labels or only a guard flag.
     // Keep every position, timer and input-derived field in the comparison.
-    if(w.land && labels==Labels::BeforeGloam) {
+    if(w.land && labels==Labels::BeforeRatchet) {
+        for(auto& animal:result["island"]["shorebears"])
+            if(!animal.at("guard").get<bool>())animal["species"]="shorebear";
+    } else if(w.land && labels==Labels::BeforeGloam) {
         for(auto& animal:result["island"]["shorebears"])animal.erase("species");
         for(int seat=0;seat<2;++seat) {
             auto& name=result["players"][seat]["field"]["event"];
@@ -403,7 +405,7 @@ Json info(const World& world){
         options["practice"]["example"]["bonds"]={"evolve","shroud"};
         options["state"]["tag_available"]="Alien is free of cooldown, recovery, vault and escape restrictions in a hunt.";
         options["state"]["can_tag"]="A strike at the current poses would land on the rival next tick. A hit can remove health, consume a shelter or end the hunt.";
-        options["state"]["field"]="Target -1 means none, 0 to 5 are shorebears, 6 to 9 are Gloams, 10 is the rival. Times are ticks, health and shade use 0..100.";
+        options["state"]["field"]="Target -1 means none, 0 to 5 are Ratchets, 6 to 9 are Gloams, 10 is the rival. Times are ticks, health and shade use 0..100.";
         options["step"]="1 to 18000 ticks. until=result stops on the first result. Craft, interact, jump and ready pulse once per step.";
         rules["cyborg"]="Hold focus to charge. Scope extends range. Each hit has a cooldown. Rook projects farther. Kestrel sidesteps sooner.";
         rules["alien"]="Strike at close range, focus pulses. Crouch in foliage for camouflage. Sail blends sooner and creeps faster. Mantle has more reach and resists damage.";
@@ -632,7 +634,8 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
         const bool exists=snap.contains(ptr);
         bool same=exists && snap.at(ptr)==expected;
         if(!same && world.land && path=="/digest" && expected.is_string())
-            same=snapshot(world,state,Labels::BeforeGloam).at("digest")==expected;
+            same=snapshot(world,state,Labels::BeforeRatchet).at("digest")==expected ||
+                 snapshot(world,state,Labels::BeforeGloam).at("digest")==expected;
         if(j.contains("tolerance")) {
             const auto& tol=j.at("tolerance");
             if(!tol.is_number() || tol.get<double>()<0 || !expected.is_number())

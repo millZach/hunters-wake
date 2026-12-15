@@ -146,6 +146,7 @@ int run(Options opt) {
             "         causeway|aisle|pool|overlook\n"
             "         kit|kit-alien|bond|bond-alien|bond-locked|timber|hidden\n"
             "         shorebear|bear-bank|bear-warning|bear-head|bear-step|wood-bundle|rainbreak|fieldcraft\n"
+            "         ratchet|ratchet-front|ratchet-side|ratchet-top|ratchet-head|ratchet-stride|ratchet-warn\n"
             "         gloam|gloam-front|gloam-side|gloam-top|gloam-head|gloam-stride|gloam-warn|gloam-hide\n"
             "         orison|undertide|orison-first|undertide-first\n"
             "  --role kestrel|rook|mantle|sail --opponent NAME  One cyborg and one alien\n"

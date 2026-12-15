@@ -8,9 +8,11 @@ if not bpy.app.background:
 folder=Path(__file__).resolve().parent
 sys.path.insert(0,str(folder))
 from geometry import flush
+from contact import accessibility
 import woodland
 import shorebear
 import gloam
+import ratchet
 import fieldcamp
 import tideglass
 import rainbreak
@@ -33,15 +35,19 @@ orrery.build()
 hall_steps.build()
 bower.build()
 gloam.build()
+ratchet.build()
 flush()
 bpy.context.view_layer.update()
+# Short-range contact in the rib cages, tooth sockets and around the
+# fasteners follows each moving piece. The engine reads it in vertex alpha.
+accessibility("RATCHET",.078,14)
 # Keep all origins local in the export. Instances on the island are laid
 # out by the shared world seed instead of duplicating any Blender meshes.
 target=root/'content'/'wilds.glb'
 result=bpy.ops.export_scene.gltf(
     filepath=str(target),export_format='GLB',export_yup=True,
     export_animations=False,export_skins=False,export_cameras=False,
-    export_lights=False,export_texcoords=True,export_normals=True,
+    export_lights=False,export_vertex_color='ACTIVE',export_texcoords=True,export_normals=True,
     export_materials='EXPORT',export_extras=False,export_apply=False)
 if 'FINISHED' not in result:raise RuntimeError('Island glTF export failed')
 # Space out the assets in the editable model library so it opens cleanly.

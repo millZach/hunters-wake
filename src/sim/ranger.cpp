@@ -422,7 +422,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             }
         }
         return done(duel?(alien?"close":"track"):
-                    isGloam(unsigned(beast-m.field.bears.data()))?"gloam":"shorebear");
+                    isGloam(unsigned(beast-m.field.bears.data()))?"gloam":"ratchet");
     }
     const bool start=m.phase==Phase::Prepare;
     if(!p.deployed&&!p.recalled&&k.goods[0]>=2&&k.goods[1]>=1) {

@@ -1,6 +1,7 @@
 #include "motion.hpp"
 #include "undertow/island.hpp"
 #include "gear.hpp"
+#include "woodland.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -98,10 +99,48 @@ void checkGait(const World& world,const Scene& scene,Role role,int leg,Stats& st
     }
 }
 
+// On level stretches the paw should remain in one place while the animal
+// travels over it. Exercise both cadences using the patrol's distance clock.
+void checkPaws(const Island& ground) {
+    using woodland::AnimalModel;
+    for(auto model:{AnimalModel::Gloam,AnimalModel::Ratchet})for(bool chase:{false,true}) {
+        const bool cat=model==AnimalModel::Gloam;
+        const float speed=chase?(cat?4.93f:4.37f):1.32f;
+        Shorebear b{};
+        b.target=chase?0:-1;
+        vec3 start[4]{};
+        int count[4]{},planted[4]{};
+        float slide=0;
+        for(int i=0;i<161;++i) {
+            const float travel=(i-80)*speed/60.f;
+            b.feet={-26.196f,0,-61.7441f-travel};
+            b.feet.y=ground.elevation(b.feet.x,b.feet.z);
+            b.stride=.734f+travel*predatorStride(b.target);
+            woodland::AnimalPose pose;
+            woodland::animal(ground,b,model,7.125f+i/60.f,pose);
+            for(int j=0;j<4;++j) {
+                const vec3 pad(pose.paws[j]);
+                const float gap=pad.y-ground.elevation(pad.x,pad.z);
+                if(!std::isfinite(gap)||gap<-.015f)throw std::runtime_error("Invalid paw height");
+                if(gap>-.002f){count[j]=0;continue;}
+                if(!count[j]++)start[j]=pad;
+                if(count[j]>=3) {
+                    ++planted[j];
+                    slide=std::max(slide,glm::distance(start[j],pad));
+                }
+            }
+        }
+        std::cout<<(cat?"Gloam":"Ratchet")<<(chase?" pursuit":" patrol")<<", stance drift "<<slide<<'\n';
+        for(int samples:planted)if(samples<18||slide>.012f)
+            throw std::runtime_error("Predator stance or stride regressed");
+    }
+}
+
 // Plant on both faces of a bank in the western watershed. Use the actual
 // skin weights and terrain under the toe, including across triangle seams.
 void checkBank(World island,const Scene& scene) {
     expandIsland(island);
+    checkPaws(*island.land);
     float miss=0.f,slide=0.f;
     for(int model=0;model<4;++model) {
         const auto role=Role(model%2);
