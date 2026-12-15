@@ -227,6 +227,33 @@ void practiceDodge(const World& w) {
     }
     check(held==sidestepTicks&&std::hypot(p.feet.x-start.x,p.feet.z-start.z)>1.9f,"short practice dodge");
 }
+void practiceTrail(const World& w) {
+    auto m=alive(w);
+    m.phase=Phase::Hunt;m.remaining=islandHunt;m.tick=300;
+    auto& p=m.players[0];auto& q=m.players[1];
+    p.yaw=0;p.pack.goods={1,3,0};
+    q.pulse=veilCycle;q.grounded=true;q.velocity.z=-6.f;
+    // Near footfalls in the same audible patch must not reveal which
+    // side an unseen hunter took. A second motion is between footfalls.
+    const float x=2*std::round(p.feet.x*.5f);
+    q.feet={x-.28f,p.feet.y,p.feet.z-6.2f};
+    PracticePilot left,right;
+    const auto a=left.sample(w,m,0);
+    q.feet.x=x+.28f;
+    const auto b=right.sample(w,m,0);
+    check(a.yaw==b.yaw&&a.pitch==b.pitch&&a.buttons==b.buttons&&a.forward<0&&
+          !(a.buttons&(Focus|Sprint)),"hidden footfall gave away a pose");
+    ++m.tick;
+    q.feet.x=x-2.2f;
+    const auto c=left.sample(w,m,0);
+    q.feet.x=x+2.2f;
+    const auto d=right.sample(w,m,0);
+    check(c.yaw==d.yaw&&c.pitch==d.pitch&&c.forward==d.forward,"tracked between steps");
+    m.tick+=12;
+    const auto e=right.sample(w,m,0);
+    q.feet.x=x-2.2f;
+    check(e.yaw>left.sample(w,m,0).yaw,"missed a later footfall");
+}
 void practiceInventory(const World& w) {
     // With a delayed snapshot a second bandage at 96 health can waste
     // the fibre needed for a bond. A single wound should spend one pair.
@@ -417,7 +444,7 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        overhead(w);prepare(w);snareForecast(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceInventory(w);practiceDodge(w);
+        overhead(w);prepare(w);snareForecast(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceInventory(w);practiceDodge(w);practiceTrail(w);
         std::cout<<"Island opening, split, contested supply, build, craft, Rain Hall, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

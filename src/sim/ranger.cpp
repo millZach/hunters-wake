@@ -267,12 +267,19 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         // a little reaction time, never the hidden hunter's current pose.
         recognition-=std::min(recognition,lapse);
         seenTicks=0;
-        const bool noisy=rival.splashing||math::hypot(rival.velocity.x,rival.velocity.z)>5.3f;
-        const bool muffled=rival.role==Role::Cyborg&&rival.pack.hushed();
-        if(m.phase==Phase::Hunt&&noisy&&other<(rival.splashing?23.f:muffled?7.f:15.f)&&!rival.escape) {
-            memory=rival.feet;stimulus=m.tick;
-        } else if(m.phase==Phase::Hunt&&lureBeat(rival)>=0&&flatDistance(rival.lureOrigin,feet)<24.f) {
-            memory=rival.lureOrigin;stimulus=m.tick;
+        // Listen for separated footfalls. A step and an echo give the
+        // same imprecise patch of ground, never a continuous hidden pose.
+        if(m.phase==Phase::Hunt&&(!stimulus||m.tick-stimulus>=12)) {
+            const bool noisy=rival.splashing||math::hypot(rival.velocity.x,rival.velocity.z)>5.3f;
+            const bool muffled=rival.role==Role::Cyborg&&rival.pack.hushed();
+            auto hear=[&](Vec3 at) {
+                memory={2*std::round(at.x*.5f),std::round(at.y),2*std::round(at.z*.5f)};
+                stimulus=m.tick;
+            };
+            if(noisy&&rival.grounded&&!rival.escape&&other<(rival.splashing?23.f:muffled?7.f:15.f))
+                hear(rival.feet);
+            else if(lureBeat(rival)>=0&&flatDistance(rival.lureOrigin,feet)<24.f)
+                hear(rival.lureOrigin);
         }
     }
     // The motor grants the boost only while the lateral input is held.
@@ -318,6 +325,16 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             return done("reposition");
         }
     }
+    // Collect a passing cache even when responding to wildlife. Avoid
+    // giving away a concealed approach to pick up a spare item.
+    if(m.tick>=nextDecision&&(!alien||!k.shade||m.phase==Phase::Prepare)&&fieldPickup(w,m,seat)>=0) {
+        cmd.buttons|=Interact;nextDecision=m.tick+7;
+    }
+    // Save two fibre for treatment or a bond. With enough for both
+    // rings and a decoy as well, play for space earlier in the approach.
+    const bool supplies=k.goods[0]&&k.goods[1]>2;
+    const bool stocked=k.goods[0]>=2&&k.goods[1]>=5;
+    const float watchRange=supplies?11.f:7.f;
     const Shorebear* beast=nullptr;
     float nearest=alien?13.f:28.f;
     for(const auto& b:m.field.bears) {
@@ -352,7 +369,8 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
                 cmd.buttons|=Crouch;
         } else {
             face(target,true);
-            if(gap<7.f)cmd.forward=-.71f;
+            if(duel&&alert&&stocked&&gap<watchRange)cmd.forward=-1.f;
+            else if(gap<7.f)cmd.forward=-.71f;
             if(duel&&gap<4.f&&alert&&seenTicks>23&&p.focus<.57f&&
                !p.burst&&!p.sideHeld&&p.grounded&&!k.snared) {
                 const float first=(key&1)?1.f:-1.f;
@@ -411,18 +429,20 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             return done("resupply");
         }
     }
-    if(m.tick>=nextDecision&&fieldPickup(w,m,seat)>=0) {
-        cmd.buttons|=Interact;nextDecision=m.tick+7;
-    }
     if(start&&k.harvests<6&&flatDistance(feet,home)<18.f) {
+        // Choose which arm of the camp to clear first. A defensive route
+        // favors the wood for a ward, a quiet route the extra fibre.
+        const bool wood=tactic==Tactic::Ambush||(tactic!=Tactic::Stalk&&(key&32u));
+        const auto first=wood?Material::Wood:Material::Fibre;
         float best=1e4f;Vec3 target{};
         for(unsigned j=unsigned(seat)*6;j<unsigned(seat+1)*6;++j) {
             if(m.field.collected(j))continue;
-            auto a=s.caches[j].feet;const auto d=flatDistance(a,feet);
-            if(d<best){best=d;target=a;}
+            const auto& site=s.caches[j];
+            const float cost=flatDistance(site.feet,feet)-(site.type==first?3.9f:0.f);
+            if(cost<best){best=cost;target=site.feet;}
         }
         if(best<100) {
-            if(best>1.85f)walk(target,false);else face(target);
+            if(flatDistance(target,feet)>1.85f)walk(target,false);else face(target);
             return done("gather");
         }
     }
@@ -433,8 +453,22 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         lureUntil=m.tick+(41+key%29)*tickRate;
         return done("echo");
     }
+    // Watch the break in cover briefly before following a lost trail.
+    // A stocked hunter can spend a little longer covering the retreat.
+    const auto patience=hard?39u:easy?10u:(tactic==Tactic::Rush?12u:22u);
+    const float trailGap=flatDistance(feet,memory);
+    if(!start&&!alien&&!p.escape&&stimulus&&m.tick-stimulus<patience+(supplies?16u:0u)&&
+       trailGap<14.f&&m.remaining>beaconTicks) {
+        face(above(memory,1.14f),true);
+        if(trailGap<watchRange)cmd.forward=-1;
+        if(supplies&&m.tick>=regroupUntil&&craft(2)) {
+            regroupUntil=m.tick+11*tickRate;
+            return done("guard snare");
+        }
+        return done("guard trail");
+    }
     if(!start&&stimulus&&m.tick-stimulus<690&&
-       (flatDistance(memory,feet)>1.29f||std::abs(memory.y-feet.y)>2.4f)) {
+       (trailGap>1.29f||std::abs(memory.y-feet.y)>2.4f)) {
         walk(memory);
         return done("search");
     }
@@ -512,7 +546,10 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         face(above(w.beacon,1.4f));if(alien)cmd.buttons|=Crouch;
         return done("watch");
     }
-    if(k.goods[0]>=1&&k.goods[1]>=1&&!m.field.rings[seat].back().active&&m.tick>=regroupUntil&&
+    // Keep one free slot in the ranged hunter's kit for a pursuit.
+    const auto& rings=m.field.rings[seat];
+    const bool spare=alien?!rings.back().active:!rings[0].active&&!rings[1].active;
+    if(k.goods[0]&&k.goods[1]&&spare&&m.tick>=regroupUntil&&
        std::abs(feet.z-w.divideZ)<38&&craft(2)){
         regroupUntil=m.tick+11*tickRate;
         return done("snare");
