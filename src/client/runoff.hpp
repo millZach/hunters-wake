@@ -25,7 +25,7 @@ inline Vertex bedrock(glm::vec3 p,glm::vec3 n,unsigned color) {
 // into shelves along two crossing fractures, tapering exactly to the
 // original survey along all four borders and at the water's edge.
 struct Gorge {
-    static constexpr int west=-160,east=-124,south=38,north=106;
+    static constexpr int west=-160,east=-108,south=38,north=106;
     static bool replaces(int x,int z){return x>=west&&x<east&&z>=south&&z<north;}
     static float field(float x,float y) {
         int i=int(std::floor(x)),j=int(std::floor(y));
@@ -37,12 +37,42 @@ struct Gorge {
         };
         return std::lerp(std::lerp(at(i,j),at(i+1,j),u),std::lerp(at(i,j+1),at(i+1,j+1),u),v);
     }
+    // Clearance from the nearest walkable survey cell. Keep decorative
+    // relief within the solid part of the cliff, including inside corners.
+    static float inset(const Island& land,float x,float z) {
+        constexpr int grid=Island::spacing;
+        float gap=grid;
+        const float cx=grid*std::floor(x/grid),cz=grid*std::floor(z/grid);
+        for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++) {
+            float a=cx+grid*(i+.5f),b=cz+grid*(j+.5f);
+            if(land.cliff(a,b))continue;
+            const float dx=std::max(0.f,std::abs(a-x)-grid*.5f);
+            const float dz=std::max(0.f,std::abs(b-z)-grid*.5f);
+            gap=std::min(gap,std::sqrt(dx*dx+dz*dz));
+        }
+        return gap;
+    }
     static glm::vec3 sample(const Island& land,float x,float z) {
         float h=land.soil(x,z);
         const float river=cascade::influence(x,z);
         h=std::lerp(h,cascade::bed(x,z),river);
         float fade=glm::smoothstep(0.f,2.5f,std::min({x-west,east-x,z-south,north-z}));
-        fade*=glm::smoothstep(41.6f,45.8f,h)*(1.f-glm::smoothstep(-128.f,-124.f,x));
+        // Extend the weathered rock all the way to the splash line. Only
+        // displace the inaccessible face, never a walkable piece of bank.
+        float spill=1.f-glm::smoothstep(-128.f,-124.f,x);
+        float head=glm::smoothstep(40.09f,42.62f,h);
+        float flank=glm::smoothstep(6.42f,9.42f,std::abs(z-72.f));
+        float incline=std::hypot(land.soil(x+.48f,z)-land.soil(x-.48f,z),
+                                 land.soil(x,z+.48f)-land.soil(x,z-.48f));
+        const float room=glm::smoothstep(0.f,.72f,inset(land,x,z));
+        float rough=flank*glm::smoothstep(.52f,1.47f,incline)*room;
+        float shoulderBlend=rough*(1.f-spill)*fade*head;
+        if(shoulderBlend>0.f) {
+            const float rounded=.25f*(land.soil(x-.757f,z)+land.soil(x+.757f,z)+
+                                      land.soil(x,z-.757f)+land.soil(x,z+.757f));
+            h+=shoulderBlend*(rounded-h);
+        }
+        fade*=head*std::max(spill*room,rough);
         const float bank=glm::smoothstep(6.7f,12.1f,std::abs(z-72.f));
         fade*=std::lerp(.035f+.965f*bank,1.f,1.f-river);
         float a=z+.209f*h+.736f*field(.143f*z,.163f*h),b=h-.274f*z+.52f*field(z*.218f,h*.136f);
@@ -56,8 +86,10 @@ struct Gorge {
         float stone=std::clamp(shoulder+block+split*.482f,-.51f,3.9f);
         float cut=fade;
         float offset=std::min(std::max(0.f,-126.48f-x),stone);
+        offset+=rough*(1.f-spill)*(.31f*column+.19f*ledge+.092f*grain);
+        float spur=shoulderBlend*(.336f*column+.172f*ledge+.151f*split+.081f*grain);
         return glm::vec3(x+offset*cut,h+cut*(.357f*ledge+.157f*grain+.262f*split),
-                                z+cut*(.122f*column+.052f*grain));
+                                z+cut*(.122f*column+.052f*grain)+(z>72?-spur:spur));
     }
     // Pieces broken out of the two major rock planes. They overlap the
     // face itself, including the narrow teeth that split each overflow.
@@ -68,8 +100,17 @@ struct Gorge {
         auto rnd=[&](){state=state*1664525u+1013904223u;return float(state>>8)/16777216.f;};
         auto place=[&](float x,float z,float size,float lift,float stretch) {
             const auto anchor=sample(land,x,z);
-            if(anchor.y<41.2f)return;
-            stones.push_back({{anchor.x,anchor.y,anchor.z},{size,lift,size*stretch},.87f*rnd()-.4f,state});
+            if(anchor.y<40.56f)return;
+            const float yaw=.87f*rnd()-.4f;
+            if(!land.cliff(anchor.x,anchor.z))return;
+            const float gap=inset(land,anchor.x,anchor.z);
+            if(gap<1.99f) {
+                const float fit=std::min(1.f,(gap+.127f)/(1.43f*size*std::max(1.f,stretch)));
+                size*=fit;
+                lift*=fit;
+                if(size<.146f)return;
+            }
+            stones.push_back({anchor,{size,lift,size*stretch},yaw,state});
         };
         for(int j=0;j<375;++j) {
             float x=-151.f+rnd()*23.75f,z=40.f+rnd()*64;
@@ -104,6 +145,42 @@ struct Gorge {
                 place(d.lip.x+.74f,split,1.2f,1.9f,.79f);
             }
         }
+        // Long banks below the stepped channel have broad planes of bare
+        // survey rock. Buttress them with broken talus, embedded only in
+        // steep ground, leaving both walkable banks and the race clear.
+        for(int j=0;j<673;++j) {
+            const float side=(j&1)?1.f:-1.f;
+            const float x=-130.41f+rnd()*18.15f;
+            const float z=72.f+side*(8.67f+13.93f*rnd());
+            if(!land.cliff(x,z))continue;
+            const float height=land.soil(x,z);
+            if(height<40.67f || height>64.f)continue;
+            const float ridge=field(x*.221f,z*.148f);
+            const float size=.26f+(.62f+1.18f*rnd())*(.37f+.42f*ridge+.21f*rnd());
+            const float stretch=.63f+.66f*rnd();
+            const float h=size*(.54f+1.13f*rnd());
+            place(x,z,size,h,stretch);
+        }
+        // Rockfall along the toe of the wall. The pieces are rounder and
+        // less regularly tilted than the exposed bedding above them.
+        for(int j=0;j<393;++j) {
+            const float x=-127.5f+rnd()*12.7f;
+            const float z=72.f+((j&1)?1.f:-1.f)*(6.53f+9.41f*rnd());
+            if(!land.cliff(x,z)||land.soil(x,z)>45.22f)continue;
+            const float size=.219f+.757f*rnd();
+            const float h=size*(.311f+.83f*rnd());
+            place(x,z,size,h,.75f+.43f*rnd());
+        }
+        // The broken wall behind the last curtain is visible from inside
+        // the spray. Fit narrow basalt ribs into that face, below the lip.
+        const auto& foot=cascade::drops.back();
+        for(int i=0;i<78;++i) {
+            const float z=foot.lip.z+foot.half*(2.1f*rnd()-1.05f);
+            const float x=foot.lip.x+cascade::lipOffset(z)+.47f+.816f*rnd();
+            const float size=.287f+.724f*rnd();
+            const float height=size*(.68f+.92f*rnd());
+            place(x,z,size,height,.64f+.51f*rnd());
+        }
         return stones;
     }
     static void stack(Scene& scene,const Fragment& f,std::vector<std::uint32_t>& ids) {
@@ -115,7 +192,10 @@ struct Gorge {
         const auto start=std::uint32_t(scene.vertices.size());
         std::array<vec3,steps*layers> ring;
         const float skew=rnd()*.382f-.14f;
-        const float embed=std::min(1.82f,.37f+.66f*f.span.y);
+        const bool talus=f.root.x> -126.3f;
+        const float embed=talus?.19f*f.span.x:std::min(1.82f,.37f+.66f*f.span.y);
+        const float dip=talus?rnd()*.7f-.35f:.261f;
+        const float pitch=talus?rnd()*.51f-.255f:-.174f;
         for(unsigned j=0;j<steps;++j) {
             float a=(j+rnd()*.39f)*(6.2831853f/steps);
             float x=std::cos(a),z=std::sin(a);
@@ -125,7 +205,7 @@ struct Gorge {
                 float w=std::array{.81f,.952f,1.f,.918f,.764f,.31f}[i]*r*(.89f+.18f*rnd());
                 float u=f.span.x*(x*w+h*skew),v=f.span.z*(z*w+h*.06f);
                 ring[i*steps+j]=f.root+vec3(ca*u+sa*v-embed*std::max(0.f,.29f-h),
-                    (h+.261f*x-.174f*z)*f.span.y,ca*v-sa*u);
+                    (h+dip*x+pitch*z)*f.span.y,ca*v-sa*u);
             }
         }
         for(unsigned i=0;i<layers;++i)for(unsigned j=0;j<steps;++j) {
@@ -142,27 +222,14 @@ struct Gorge {
     }
     static void build(Scene& scene,const Island& land,std::vector<std::uint32_t>& ids) {
         using glm::vec3;
-        // Keep fine samples around the four bends and coarsen the
-        // inaccessible side walls. Every 2 m survey edge still has its knot.
-        auto knots=[](int lo,int hi,auto spacing) {
-            std::vector<float> out;
-            for(int m=lo;m<hi;++m) {
-                const int divisions=spacing(m);
-                for(int j=0;j<divisions;++j)out.push_back(m+float(j)/divisions);
-            }
-            out.push_back(float(hi));
-            return out;
-        };
-        const auto x=knots(west,east,[](int m) {
-            for(const auto& d:cascade::drops)
-                if(m+.5f>=d.lip.x-1.f&&m+.5f<=d.lip.x+2.4f)return 6;
-            return 2;
-        });
-        const auto z=knots(south,north,[](int m){return m>=62&&m<82?4:2;});
-        const int nx=int(x.size()),nz=int(z.size());
+        // Equal subdivisions carry the original survey diagonal through
+        // every walkable cell. Rectangular subcells can cut across that
+        // diagonal, putting the surface above a planted foot on slopes.
+        constexpr int resolution=4;
+        constexpr int nx=(east-west)*resolution+1,nz=(north-south)*resolution+1;
         std::vector<vec3> rock(nx*nz);
         for(int j=0;j<nz;++j)for(int i=0;i<nx;++i)
-            rock[j*nx+i]=sample(land,x[i],z[j]);
+            rock[j*nx+i]=sample(land,west+float(i)/resolution,south+float(j)/resolution);
         for(const auto& f:fragments(land))stack(scene,f,ids);
         const auto start=std::uint32_t(scene.vertices.size());
         for(int j=0;j<nz;++j)for(int i=0;i<nx;++i) {
@@ -249,6 +316,28 @@ inline void shingle(Scene& scene,const Island& land,std::vector<std::uint32_t>& 
     }
 }
 
+// A falling jet pushes water down under its centre line. A little
+// farther out the recirculating water rises. Use the same foot, tooth
+// and lateral channel as the airborne parcels, even on the upper shelves.
+inline float aeration(const cascade::Drop& d,float x,float z) {
+    const float along=(z-d.foot.z)/(d.half+.54f);
+    if(std::abs(along)>1.63f||std::abs(x-d.foot.x)>7.41f)return 0;
+    const float lip=d.lip.z+along*d.half;
+    const float flow=.62f*std::sin(1.69f*lip-.74f*d.lip.x)+
+        .28f*std::sin(3.37f*lip+d.lip.z)+.10f*std::sin(5.8f*lip);
+    const float channel=.47f*std::sin(2.58f*lip+d.lip.x)+.313f*std::sin(5.5f*lip)+
+                         .217f*std::sin(10.31f*lip);
+    const float speed=.945f-.15f*along*along+.12f*std::sin(7.31f*along)+
+                      .294f*(.51f*flow+.36f*channel);
+    const float center=d.lip.x+cascade::lipOffset(lip)+(d.foot.x-d.lip.x)*speed;
+    const float dx=x-center;
+    const float thickness=dx<0?1.12f:2.52f;
+    const float eddy=std::exp(-dx*dx/(thickness*thickness));
+    const float split=glm::smoothstep(.056f,.221f,std::abs(along-d.split));
+    const float fringe=1.f-glm::smoothstep(.79f,1.36f,std::abs(along));
+    return fringe*(.53f+.47f*split)*eddy;
+}
+
 // Marry the top of the flow to its bed. Store precomputed surface
 // speed, transverse deflection, entrained air and bank clearance on
 // the stream vertices. They are shared by the current and the wake.
@@ -299,14 +388,19 @@ inline void rapids(Scene& scene,const Island& land,std::vector<std::uint32_t>& i
                 foam+=wet*(.98f*bow+1.06f*wake+.872f*eddy);
                 speed+=wet*(.395f*wake-.69f*eddy);
             }
-            const float center=-123.7f+.424f*std::sin((z-72)*1.53f);
-            float boil=std::exp(-sq((x-center)*.429f)-sq((z-72)*.188f));
-            rise+=pool*boil*(.138f*std::sin(2.6f*x+z*1.48f)+.084f*jet);
-            foam+=1.89f*boil+.341f*pool*std::exp(-sq((x+120.f)*.144f));
-            const float top=y+std::clamp(rise,-.123f,.174f)*clear-.047f*side*side;
+            const float boil=pool*aeration(cascade::drops.back(),x,z);
+            float surge=boil*(1.f-boil);
+            rise+=.262f*surge-.126f*boil+.052f*boil*jet;
+            foam+=.357f*boil+.747f*surge+.149f*pool*std::exp(-sq((x+120.f)*.178f));
+            turn+=.83f*boil*std::sin(1.67f*z+.73f*x);
+            speed+=.63f*boil+.78f*surge;
+            // Let the last samples roll under the dry bank instead of
+            // exposing the long straight boundary of the water mesh.
+            const float bury=glm::smoothstep(.942f,1.f,std::abs(side))*std::max(0.f,gap+.082f);
+            const float top=y+std::clamp(rise,-.139f,.174f)*clear-.047f*side*side-bury;
             const auto packed=(byte(clear)<<24)|(byte(speed)<<16)|(byte(.5f+.5f*turn)<<8)|byte(foam);
             Vertex v{{x,top,z},{0,1,0},packed,65};
-            v.uv={std::uint16_t(u*65535.f),std::uint16_t(t*65535.f)};
+            v.uv={std::uint16_t(u*65535.f),std::uint16_t(boil*65535.f)};
             scene.vertices.push_back(v);
             const auto a=start+i*(across+1)+j;
             if(i<length&&j<across) {
@@ -338,8 +432,18 @@ inline void streams(Scene& scene,const Island& land,std::vector<std::uint32_t>& 
             const auto motion=point(t+.0003f,u)-point(t-.0003f,u);
             const auto n=glm::normalize(glm::cross(lateral,motion));
             const auto a=start+i*(across+1)+j;
-            Vertex v{{p.x,p.y,p.z},{n.x,n.y,n.z},0xffde7f45u,kind};
-            v.uv={std::uint16_t(u*65535.f),std::uint16_t(t*65535.f)};
+            const int shelf=int(kind)-66;
+            const float boil=shelf?aeration(cascade::drops[shelf-1],p.x,p.z):0.f;
+            const auto& d=cascade::drops[shelf];
+            const float lip=glm::smoothstep(d.lip.x-1.41f,d.lip.x,p.x);
+            const float spill=1.f-glm::smoothstep(.89f,1.f,std::abs(u*2.f-1.f));
+            const float diversion=(u*2.f-1.f-d.split)*d.half;
+            const float deflection=std::clamp(.5f+.34f*diversion*std::exp(-diversion*diversion)+
+                                          .141f*std::sin(p.z*1.41f+p.x*.871f),0.f,1.f);
+            const auto packed=(unsigned(255*spill)<<24)|(unsigned(127+117*lip)<<16)|
+                              (unsigned(255*deflection)<<8)|unsigned(32+93*lip+110*boil);
+            Vertex v{{p.x,p.y,p.z},{n.x,n.y,n.z},packed,kind};
+            v.uv={std::uint16_t(u*65535.f),std::uint16_t(boil*65535.f)};
             scene.vertices.push_back(v);
             if(i<length&&j<across) {
                 const auto b=a+across+1;
@@ -353,7 +457,7 @@ inline void streams(Scene& scene,const Island& land,std::vector<std::uint32_t>& 
         // Feed the next pool from the foot of the preceding drop.
         // Above the impact, taper its lateral edges into the back wall.
         const float start=i?cascade::drops[i-1].lip.x+.694f:-153.84f;
-        strip(65,68,78,[=](float t,float u) {
+        strip(66+i,68,78,[=](float t,float u) {
             const float x=std::lerp(start,d.lip.x+.274f,t);
             const float reach=1.18f-1.134f*glm::smoothstep(d.lip.x-.38f,d.lip.x+.172f,x);
             const float z=cascade::center(x,i)+(2*u-1)*(cascade::width(x,i)+reach);

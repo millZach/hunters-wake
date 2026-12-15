@@ -678,9 +678,12 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             if(!mainView.sees(.5f*(a+b),vec3(10,.5f*(a.y-b.y)+4.f,d.half+6)))continue;
             mat4 spout(1);
             spout[0]=vec4(a,d.half);spout[1]=vec4(b,d.split);
-            push({spout,{float(i),0,0,0}});
-            // 66 x 28 connected cells, then free jets, droplets and drift.
-            vkCmdDraw(cmd,6*(66*28+5232),1,0,0);
+            const float range=std::min(glm::distance(v.eye,a),glm::distance(v.eye,b));
+            const float proximity=1.f-glm::smoothstep(29.f,58.f,range);
+            push({spout,{float(i),proximity,0,0}});
+            // 66 x 28 connected cells. The extra 6,144 filaments and
+            // 2,176 fragments fade out before dropping the near draw.
+            vkCmdDraw(cmd,6*(66*28+5232+(proximity>0.f?8320:0)),1,0,0);
         }
     }
     if(!breakers.empty()&&v.eye.y<56.f&&std::max(std::abs(v.eye.x),std::abs(v.eye.z))>24.f) {

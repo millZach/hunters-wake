@@ -50,6 +50,19 @@ Surface streamVS(InVertex v) {
     float amount=open*(.004+.011*flow.x+.01*flow.z);
     p.y+=amount*(sin(u)+.61*sin(w));
     n.xz-=amount*(cos(u)*a+.61*cos(w)*b);
+    // An impact locally depresses the surface. The displaced water rolls
+    // back out as steep intersecting waves, in the direction of each jet.
+    float force=v.uv.y*open;
+    if(force>.001) {
+        float2 k=float2(5.62,4.13),l=float2(9.054,-2.81),m=float2(2.73,-7.62);
+        float a0=dot(p.xz,k)-8.152*clock+.832*cos(2.287*p.z-1.97*clock);
+        float a1=dot(p.xz,l)-10.671*clock-.883*sin(1.12*p.x-3.17*clock);
+        float a2=dot(p.xz,m)+7.14*clock+.644*cos(1.72*p.z-2.131*clock);
+        float peak=sin(a0)+.528*sin(a1)+.672*sin(a2);
+        float grade=force*(.093+.043*peak);
+        p.y+=force*(.093*peak+.0215*peak*peak-.018);
+        n.xz-=grade*(k*cos(a0)+.528*l*cos(a1)+.672*m*cos(a2));
+    }
     Surface o;
     o.h=mul(f.viewProj,float4(p,1));
     o.pos=p;o.normal=normalize(n);o.rest=v.p;o.restNormal=v.n;
@@ -135,31 +148,80 @@ float3 headwater(Surface i,float3 eye,float depth) {
     float flicker=pow(saturate(.78*cap.g+.66*bead.w-.316),12.)*detail;
     spec+=.92*pow(saturate(dot(R,normalize(float3(.58,.41,-.73)))),725.)*fineRange;
     base+=float3(1.,.816,.557)*(spec+flicker*(.37+.6*white));
-    // A darker converging trough leads a triangular tongue of foam.
-    // The wake seed comes from the actual stone that deflected the flow.
-    float ridge=smoothstep(.17,.48,length(i.normal.xz))*.36;
+    // Foam lives in filaments on the leading edge of a wake. A shallow
+    // pool under a fall also carries dark, clear return channels between
+    // air pockets. Keep the coarse and fine coverage separate so neither
+    // clips a whole landing to solid white.
+    float ridge=smoothstep(.127,.535,length(i.normal.xz));
     float boil=.39*mass.r+.273*wave.g+.212*cap.b+.125*bead.y;
-    float churn=white*(.56+.32*fineRange)+ridge*speed;
-    float lace=1.-smoothstep(.021,.126,abs(.397*wave.a+.299*cap.r+.304*bead.a-.471));
-    float fringe=1.-smoothstep(.007,.164,film);
-    float front=smoothstep(.59,.99,.623*churn+.72*boil+.172*cap.g+.19*fringe);
-    float broken=smoothstep(.126,.86,boil+.252*lace+.246*white);
-    float foam=front*(.206+.614*broken+.47*(bead.g-.5)*fineRange);
-    float streaks=currentDetail(st+.178*(mass.rg-.5),drift*.712,1.094*clock,float2(3.16,37.4)).a;
-    float yarn=smoothstep(.476,.703,.49*streaks+.27*wave.a+.24*boil);
-    foam+=fineRange*.463*yarn*saturate(.794*white+.47*ridge+.27*fringe)*(.33+.67*lace);
-    float plunge=smoothstep(39.34,39.82,p.y)*(1.-smoothstep(-123.21,-116.29,p.x));
-    float driftFoam=.74*white+.35*mass.g+.29*boil+.137*lace;
-    foam+=.66*plunge*smoothstep(.413,1.038,driftFoam)*(.38+.62*wave.b);
-    foam+=.814*wake.z+.28*rain.z+.267*fringe*lace;
-    float3 froth=lerp(float3(.126,.178,.193),float3(.809,.873,.87),.617*shade+.383*boil);
+    float churn=saturate(.88*white+.49*ridge*speed);
+    float lace=1.-smoothstep(.019,.166,abs(.397*wave.a+.299*cap.r+.304*bead.a-.471));
+    float fringe=1.-smoothstep(.007,.124,film);
+    float mask=.497*churn+.567*boil+.106*cap.g+.18*fringe;
+    float cracks=smoothstep(.353,.743,.44*wave.g+.32*cap.g+.24*bead.r);
+    float foam=smoothstep(.542,.879,mask)*(.278+.538*cracks+.153*lace);
+    float streaks=currentDetail(st+.164*(mass.rg-.5),drift*.712,1.094*clock,float2(5.16,36.4)).a;
+    float yarn=smoothstep(.504,.724,.49*streaks+.27*wave.a+.24*boil);
+    foam+=fineRange*.518*yarn*saturate(.83*white+.283*ridge+.25*fringe)*(.32+.68*lace);
+    float jet=i.uv.y;
+    // Water piles up against upstream faces in a thin broken V, then
+    // wraps around them in strings. Let the slower wakes lose their air.
+    if(i.kind==65 && white>.038) {
+        float2 rolling=st+.403*(mass.ga-.5)+.092*(wave.bg-.5);
+        float2 along=drift+float2(.267*white,side*1.02+.74*(mass.g-.5));
+        float4 whorl=currentDetail(rolling,along,1.21*clock,float2(2.154,5.137));
+        float4 ropes=currentDetail(rolling+.078*(whorl.gr-.5),along*.49,2.63*clock,float2(8.09,27.4));
+        float ridges=.492*whorl.g+.285*ropes.y+.223*cap.x;
+        float edge=1.-smoothstep(.012,.094,abs(ridges-.489+.086*(bead.g-.5)));
+        float gather=smoothstep(.38,.632,.45*whorl.x+.217*boil+.153*ropes.a+.18*cap.g);
+        float air=saturate(.243+gather*.748+edge*.283+.304*(bead.z-.51));
+        float pressure=saturate(white*(.80+.34*speed+.321*ridge));
+        float cresting=smoothstep(.461,.843,.59*white+.228*wave.a+.147*cap.a+.215*ridge);
+        float coverage=lerp(.146,.984,air)*(.239+.761*cresting);
+        foam=lerp(foam,.916*foam*coverage+.364*edge*gather*pressure+.209*cresting*air,
+                  smoothstep(.038,.491,white)*(1.-.733*jet));
+    }
+    float crest=0.,flurry=0.;
+    [branch]if(jet>.002 || i.kind>65) {
+        float apron=1.-smoothstep(.001,.08,jet);
+        float fall=jet*(.722+.482*mass.r);
+        float2 surge=drift+float2(1.47*fall,1.18*fall*(mass.b-.5));
+        float2 swim=p.xz+.437*(mass.ga-.5)+.162*(wave.yz-.5);
+        float4 fan=currentDetail(swim,surge,1.216*clock,float2(3.11,3.88));
+        float4 spin=currentDetail(swim+.121*(fan.yw-.5),surge*.574,1.92*clock,float2(8.9,13.4));
+        float4 spume=currentDetail(swim+.037*(spin.zw-.5),surge*.276,3.47*clock,float2(26.6,31.3));
+        float4 mist=currentDetail(swim+.017*(spume.zw-.5),surge*.128,6.63*clock,float2(79.2,83.6));
+        float aerated=.331*fan.g+.27*spin.g+.157*spume.r+.124*mist.z+.118*bead.g;
+        float edge=1.-smoothstep(.006,.097,abs(aerated+.084*wave.x-.568));
+        float flux=.68*fall+.372*ridge+.236*(fan.r-.5)+.131*white;
+        float pressure=smoothstep(.03,.69,flux)*(1.-apron);
+        float pockets=smoothstep(.235,.83,aerated+.328*(spin.b-.5)+.242*(spume.z-.5)+.139*edge);
+        float churned=.14+.658*pockets+.243*edge+.153*(mist.a-.5)*fineRange;
+        foam=lerp(foam,saturate(churned),pressure);
+        // Slower return flow trails around the shoulders of the roller.
+        float scud=smoothstep(.367,.659,.43*spin.x+.38*fan.g+.19*spume.b);
+        foam+=.492*(1.-pressure)*scud*smoothstep(.0,.312,jet)*(.41+.59*edge);
+        crest=pressure*(.43+.57*ridge);
+        flurry=smoothstep(.503,.812,.27*spume.a+.34*mist.r+.39*bead.b)*crest;
+        float3 roll=lerp(float3(.026,.083,.088),float3(.335,.447,.433),pockets*.647+edge*.203);
+        base=lerp(base,roll,.364*pressure);
+        if(i.kind>65) {
+            // A shelf has a short transverse surge followed by a darker
+            // run-up to the next lip. Foam breaking over it rides the jet.
+            float curl=smoothstep(.61,.91,speed);
+            foam+=curl*smoothstep(.37,.92,.583*aerated+.362*streaks+.18*spin.y)*.549;
+        }
+    }
+    foam+=.814*wake.z+.204*rain.z+.184*fringe*lace;
+    float3 froth=lerp(float3(.145,.214,.216),float3(.842,.92,.918),.48*shade+.331*boil+.189*ridge);
     float3 color=lerp(base,froth,saturate(foam));
-    float wetShadow=lerp(.489,.837,boil);
-    color*=1.-.46*fringe*saturate(wetShadow+trough);
-    color*=.738+.421*mass.a;
+    color+=flurry*float3(.373,.423,.421);
+    color*=1.-.39*fringe*saturate(.491+.31*boil+trough);
+    color*=(.789+.374*mass.a)*(.93+.126*bead.w+.198*crest);
     float wet=smoothstep(.001,.046+.039*bead.r,film);
-    color=lerp(bedColor.Load(int3(i.h.xy,0)).rgb,color,wet);
-    return fogAt(p,toDisplay(max(color,0.)),depth);
+    if(i.kind==65)wet*=smoothstep(0.,.029,min(i.uv.x,1.-i.uv.x));
+    float3 visible=fogAt(p,toDisplay(max(color,0.)),depth);
+    return toDisplay(lerp(bedColor.Load(int3(i.h.xy,0)).rgb,toLinear(visible),wet));
 }
 float4 streamPS(Surface i):SV_Target {
     return float4(toLinear(headwater(i,f.eyeTime.xyz,length(f.eyeTime.xyz-i.pos))),1.);
@@ -176,7 +238,7 @@ float3 gorgeStone(float3 p,float3 n,float3 dp,float3 dq,float3 eye,float depth,f
     float4 rift=grainAt(cell*float3(.917,.77,1.87)+block.brg*.641);
     float4 grain=grainAt(cell*float3(1.68,3.27,2.72)+rift.abr*.927);
     float scale=1.-smoothstep(.127,.545,max(length(dp),length(dq)));
-    float3 coord=p*float3(.179,-.182,.176);
+    float3 coord=p*float3(.117,-.124,.111);
     coord.xy+=float2(.254*coord.y,-.13*coord.z);
     float3 w=n*n;w*=w;w/=max(.001,dot(w,1.));
     float4 base=0,material=0;
@@ -200,24 +262,30 @@ float3 gorgeStone(float3 p,float3 n,float3 dp,float3 dq,float3 eye,float depth,f
     float seam=1.-smoothstep(.006,.063,joint);
     float crossing=smoothstep(.31,.71,.73*block.x+.27*warp.r);
     float plateau=smoothstep(.31,.631,rift.x*.58+block.x*.42);
-    float grit=.715*mineral+.214*grain.g+.21*rift.a;
+    float grit=1.107*mineral+.264*grain.g+.221*rift.a-.181;
     float value=.19+.21*warp.z+.144*block.b+.13*plateau+.111*rift.x;
     float notch=1.-.318*seam*(.59+.41*crossing)-.178*crack*scale;
     float3 rock=toDisplay(strata.rgb);
     float fracture=smoothstep(.17,.647,dot(rock,float3(.251,.591,.158)));
-    float3 stone=(float3(.275,.302,.309)+rock*.517)*value*(.32+1.39*grit)*notch;
-    stone*=.749+.788*fracture;
+    // Let the scanned fissures carry through the damp face. Lichen and
+    // water collect on opposite sides of the same narrow ledges.
+    float4 facet=grainAt(p*float3(2.21,3.086,2.63)+.415*grain.rgb);
+    float pit=smoothstep(.175,.575,mineral-.119*seam+.137*(facet.w-.5));
+    float3 stone=(float3(.22,.264,.281)+rock*.665)*value*(.21+1.392*grit)*notch;
+    stone*=.59+.91*fracture;
+    stone*=.452+.665*pit+.33*facet.b;
     float ledge=smoothstep(.16,.721,n.y+.32*(rift.y-.54)+.17*grain.g);
     float moss=smoothstep(.279,.675,.521*ledge+.172*grain.g+.44*block.r);
-    moss*=1.-smoothstep(74.,113.,p.y);
-    stone=lerp(stone,float3(.267,.339,.123)*(.163+1.39*grit)*notch*(.61+.86*fracture),moss);
+    moss*=(1.-smoothstep(74.,113.,p.y))*smoothstep(.281,.628,.573*rift.g+.323*grain.r+.213*facet.z);
+    stone=lerp(stone,float3(.223,.294,.123)*(.227+1.47*grit)*notch*(.58+.93*fracture),moss);
+    stone+=float3(.159,.157,.084)*smoothstep(.564,.72,facet.y*.38+.274*grain.b+.346*warp.g)*pit;
     float3 flat=normalize(cross(dp,dq));flat*=dot(flat,n)>0?1.:-1.;
-    float3 N=normalize(lerp(n,flat,.242)+1.131*b+chip*.868+.36*(rift.rbg-.5)+.227*(grain.agr-.5)*scale);
+    float3 N=normalize(lerp(n,flat,.156)+1.412*b+chip*1.03+.473*(rift.rbg-.5)+.348*(grain.agr-.5)*scale);
     float sky=.352+.612*saturate(N.y*.75+.55);
     float sun=visibility(p,n)*saturate(dot(N,f.sun.xyz));
     float fill=saturate(dot(N,normalize(float3(.613,.68,-.417))));
     float3 reflected=reflect(-view,N);
-    float3 sheen=float3(.588,.716,.751)*pow(saturate(reflected.y*.92+.16),3.)*(.023+.112*wet);
+    float3 sheen=float3(.588,.716,.751)*pow(saturate(reflected.y*.92+.16),3.)*(.043+.151*wet);
     sheen+=float3(.465,.343,.198)*wet*pow(saturate(dot(reflected,f.sun.xyz)),39.)*sun;
     float4 grainFine=grainAt(p*float3(3.74,7.3,4.21)+grain.rgb);
     float panel=smoothstep(-.064,.158,grainFine.x*.27+.39*grain.r+.34*rift.b-.49);
@@ -225,8 +293,18 @@ float3 gorgeStone(float3 p,float3 n,float3 dp,float3 dq,float3 eye,float depth,f
     stone*=lerp(1.,.598+.786*panel-.253*fineCrack,scale*.576);
     float3 c=toLinear(stone)*(.265+.735*base.a*strata.a)*(sky*float3(.498,.596,.633)+
                   fill*float3(.337,.367,.309)+sun*float3(1.12,1.,.781));
-    c+=sheen*notch*notch*(.277+.813*fracture)*(.76-.42*moss)*(.669+.629*panel);
+    c+=sheen*notch*notch*(.192+.966*fracture)*(.81-.56*moss)*(.363+.847*panel)*(.412+.872*pit);
     c*=.436+.676*smoothstep(.15,.68,.4*warp.z+.33*block.b+.27*rift.r);
+    // Reflected aerated water lights the wet underside of the final ledge.
+    float splash=wet*(1.-smoothstep(1.1,5.3,abs(p.x+126.73)))*(1.-smoothstep(41.,49.,p.y));
+    if(splash>.004) {
+        float2 film=p.zy*float2(4.182,.83)+float2(.328*block.z,.974*f.eyeTime.w);
+        float4 rip=grain4(film+.348*grain.rb);
+        float4 band=grain4(film*float2(5.709,4.191)+rip.ra);
+        float glint=smoothstep(.29,.86,dot(reflected,normalize(float3(1.,.52,-.18)))+.155*(rip.y-.5));
+        float light=.71*rip.r+.29*band.g;
+        c+=splash*float3(.154,.223,.236)*(.043+.438*glint)*notch*notch*(.19+.893*light);
+    }
     return toDisplay(c);
 }
 

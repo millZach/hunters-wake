@@ -183,13 +183,15 @@ struct Stands {
             for(const auto& stone:outcrops) {
                 const auto id=stone.seed;
                 const auto& p=stone.root;
-                if(std::abs(p.z-72.f)<5.63f||p.y>92.f||p.x> -126.f)continue;
+                if(std::abs(p.z-72.f)<5.63f||p.y>92.f)continue;
+                const bool lower=p.x> -126.f;
+                if(lower&&(id%3==0||stone.span.x<.43f))continue;
                 const float scatter=foliage::variation(id);
-                const bool tree=id%6==0&&std::abs(p.z-72.f)>7.54f&&stone.span.x>.91f;
+                const bool tree=!lower&&id%6==0&&std::abs(p.z-72.f)>7.54f&&stone.span.x>.91f;
                 if(!tree&&(id%4==1||shadow))continue;
                 const auto root=p+vec3(0,stone.span.y*(tree?.682f:.82f),0);
                 if(!fr.sees(root+vec3(0,tree?4.f:1.f,0),tree?vec3(3,7,3):vec3(2)))continue;
-                const float size=tree?.201f+.325f*scatter:.546f+1.017f*scatter;
+                const float size=tree?.201f+.325f*scatter:lower?.351f+.673f*scatter:.546f+1.017f*scatter;
                 const float yaw=stone.yaw+id%17;
                 Planted plant{{root,size},{std::cos(yaw),std::sin(yaw),.748f+.395f*scatter,0}};
                 if(tree) {
