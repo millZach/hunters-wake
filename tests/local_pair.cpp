@@ -76,13 +76,16 @@ void checkWire() {
     auto& released=commands.data[3];
     released.input.buttons=0;
     released.guide=true;
-    released.presses[released.presses.size()-2]=1;
-    released.presses.back()=1;
+    // Use the same key-to-counter mapping as Peer::send. Island actions
+    // follow these two in the packet, so neither counter is a tail slot.
+    for(std::size_t i=0;i<net::pulse.size();++i)
+        if(net::pulse[i]==Strike || net::pulse[i]==Focus)released.presses[i]=1;
     const auto payload=net::encode(commands);
     net::CommandBatch decoded;
     require(net::decode({{payload.bytes.data(),payload.used}},decoded) && decoded.count==4 &&
             decoded.data[0].input.viewTick==121 && decoded.data[3].input.viewTick==124,"view tick lost");
     const auto& last=decoded.data[3];
+    require(last.presses==released.presses,"press counters changed in transit");
     require(!decoded.data.front().guide && last.guide && decoded.data.front().input.buttons==Strike && !last.input.buttons &&
             last.missed({},Role::Alien)==(Focus|Strike) &&
             !last.missed(last.presses,Role::Alien) && !last.missed({},Role::Cyborg),
