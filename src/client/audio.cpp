@@ -23,7 +23,7 @@ namespace fs=std::filesystem;
 constexpr int rate=48000;
 constexpr float tau=6.28318531f;
 using Samples=std::vector<float>;
-enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Bellow=29,Bough=30,ClipCount=31};
+enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Bellow=29,Bough=30,ClipCount=Bough+5};
 // Air over a moving crest. The short, band-limited rush peaks as the
 // empty hand crosses the body. No contact transient on this sound.
 Samples swipeSound() {
@@ -44,11 +44,11 @@ Samples swipeSound() {
     return out;
 }
 
-Samples wildSound(bool growl) {
+Samples wildSound(bool growl,unsigned take=0) {
     // A narrow pulsed airflow through two moving resonances. The other
     // envelope is a handful of leaf clicks in a decaying bed of rain.
     Samples out(std::size_t(rate*(growl?.849f:.309f)));
-    unsigned seed=0x5191ef77;
+    unsigned seed=0x5191ef77u+take*0x7f4a7c15u;
     float low=0,mid=0,slow=0,phase=0,crackle=0;
     for(unsigned i=0;i<out.size();++i) {
         const float t=float(i)/rate,u=float(i)/out.size();
@@ -63,10 +63,15 @@ Samples wildSound(bool growl) {
             float breath=std::clamp(3.f-3*u,0.f,1.f)*std::min(1.f,t*9.f);
             out[i]=breath*((mid-slow)*1.19f+.149f*throat+(low-mid)*(.054f+.61f*pulse*pulse));
         } else {
-            if((seed&511u)<3)crackle=.49f+.41f*r;
-            crackle*=.991f;
-            const float pressure=std::min(1.f,t*66.f)*std::exp(-3.7f*u);
-            out[i]=pressure*(low*.187f+(r-low)*(.069f+crackle*.47f)+mid*.433f);
+            // Compression at the heel and a softer, offset release at the
+            // toe. Scatter the transients separately for each leaf sample.
+            if((seed>>23)<2+take)crackle=.52f+.42f*r;
+            crackle*=.987f+.0018f*float(take);
+            float start=std::min(1.f,t*86.f)*std::exp(-(5.9f-.47f*take)*u);
+            float end=std::max(0.f,u-.25f-.024f*take);
+            float toe=std::min(1.f,end*24.f)*std::exp(-7.1f*end);
+            const float pressure=(start+.57f*toe)*(1.f-u*u);
+            out[i]=pressure*(low*.316f+(r-low)*(.032f+crackle*.387f)+mid*.569f);
         }
     }
     return out;
@@ -124,7 +129,7 @@ class Mixer {
     std::array<Tone,20> notes{};
     std::array<std::array<float,2>,5189> delay{};
     std::array<float,2> walked{},rainLow{};
-    float roof{},gain{},track{},pitch{},pulseMix{},breath{},surf{},gust{},wash{},wind{};
+    float roof{},gain{},track{},pitch{},pulseMix{},breath{},surf{},gust{},wash{},wind{},currentPan{};
     float exertion{},interval{},lockRhythm{};
     std::array<float,2> surfLow{};
     unsigned pant{},shoreIndex{},lastStrain{};
@@ -204,7 +209,7 @@ class Mixer {
         if(at.y>.03f && at.y<3.59f && at.x>-.2f && at.x<3.8f)return Grate;
         return Boot;
     }
-    void step(const View& v,Place source,Role role,int floor,float weight,unsigned count,int seat,bool splash,bool own) {
+    void step(const View& v,Place source,Role role,Vec3 point,float weight,unsigned count,int seat,bool splash,bool own) {
         // Permute each set of five contacts in a different order. Both
         // real steps and a lure use the same surface and mechanical layers.
         std::uint32_t seed=0xb5297a4du*(count/5+1)+0x68e31da4u*unsigned(seat);
@@ -214,19 +219,42 @@ class Mixer {
         seed^=seed>>15;
         const float side=(count&1)?-1.f:1.f;
         const float pitch=(role==Role::Alien?.781f:1.016f)+.001f*float(int((seed>>17)%132)-66)+.012f*side;
-        if(!own)source.origin.y=std::max(source.origin.y,v.match.water);
+        const auto& m=v.match;
+        const float water=m.wild?Island::waterAt(point,m.water):m.water;
+        const bool station=std::abs(point.x-3.f)<=20.f&&std::abs(point.z+2.f)<=24.f;
+        const bool hall=point.x<-17.f&&point.x>-57.f&&std::abs(point.z-6.6f)<3.4f&&point.y>.32f;
+        const bool natural=m.wild&&!station&&!hall;
+        const int floor=natural&&point.y>=water?Boot:surface(point,water);
+        if(!own)source.origin.y=std::max(source.origin.y,water);
         if(own)source.pan=side*(.126f+.0016f*float(seed%42));
         const float level=weight*(.921f+.0028f*float((seed>>8)%54));
         const int under=int((variant+1+(seed>>4)%4)%5);
-        const float gain=(floor==Grate?.398f:.493f)*level;
-        play(floor+variant,source,gain,pitch);
-        if(!own)caption(v,floor==Water?"Splashing":floor==Grate?"Metal steps":"Footsteps",1,source,gain);
+        float contact=level;
+        if(natural&&floor==Boot) {
+            // Use the actual landing, including a lure's origin. Saturated
+            // banks have a short suction sound. Needle beds deaden the boot
+            // and add a second scrape as the foot leaves the ground.
+            const auto& land=*world.land;
+            const float cover=land.canopy(point);
+            const float bank=std::clamp(1.f-(point.y-water)*1.91f,0.f,1.f);
+            const float rock=std::abs(land.soil(point.x+.24f,point.z)-land.soil(point.x-.24f,point.z))+
+                             std::abs(land.soil(point.x,point.z+.24f)-land.soil(point.x,point.z-.24f));
+            const float soft=(1.f-std::clamp((rock-.17f)*2.f,0.f,1.f))*(.48f+.52f*cover);
+            contact*=.838f-.419f*soft-.13f*bank;
+            play(Bough+under,source,level*(.172f+.58f*soft)*(1.f-.71f*bank),pitch*(.82f+.095f*variant));
+            if(bank>.03f)play(Water+under,source,bank*.246f*level,pitch*.79f);
+            if(rock>.31f)play(Boot+under,source,level*(own?.04f:.114f),pitch*1.48f);
+        }
+        if(own&&m.wild)contact*=natural&&floor==Boot?.612f:.81f;
+        const float impact=(floor==Grate?.398f:.493f)*contact;
+        play(floor+variant,source,impact,pitch);
+        if(!own)caption(v,floor==Water?"Splashing":floor==Grate?"Metal steps":"Footsteps",1,source,impact);
         if(floor==Water) {
             if(splash)play(Splash+(seed%2),source,.176f*level,.851f+.038f*float(under));
         } else if(role==Role::Cyborg) {
-            play(Servo+under,source,.119f*level,pitch*.89f);
+            play(Servo+under,source,.119f*contact,pitch*.89f);
         } else {
-            play(Boot+under,source,.153f*level,pitch*.672f);
+            play(Boot+under,source,.153f*contact,pitch*.672f);
         }
     }
     // The case moves after contact. Keep the ram and hatch noise at the
@@ -276,7 +304,7 @@ class Mixer {
             }
             if((b.stride<3.141593f)!=(prior.stride<3.141593f)&&!b.bound&&b.health) {
                 play(Boot+int(i%5),source,.42f,.576f+.046f*float(i%3));
-                play(Bough,source,.40f,.71f);
+                play(Bough+int((i+m.tick)%5),source,.399f,.704f+.026f*float(i%4));
                 caption(v,"Heavy steps",1,source,.34f);
             }
         }
@@ -335,10 +363,15 @@ class Mixer {
             exertion=std::clamp(exertion+seconds*(running?.238f:-.128f),0.f,1.f);
             interval-=seconds;
             if(exertion>.47f && interval<=0.f) {
-                const float pace=.957f+.033f*float((pant*5+1)%4);
+                // Let nearby contacts and water cues through the exertion
+                // layer. A breath never reveals an otherwise hidden opponent.
+                unsigned seed=(pant+1u)*0x85ebca6bu+unsigned(v.seat)*1399u;
+                seed=(seed^(seed>>15))*0x27d4eb2du;
+                const float pace=.918f+.00065f*float(seed&255);
                 const bool alien=me.role==Role::Alien;
-                play(alien?Gill:Exhale+(pant*2)%3,local,(.066f+.194f*exertion)*(alien?.93f:1.f),pace);
-                interval=(alien?2.91f:2.44f)-.82f*exertion+.117f*float((pant*3)%5);
+                const float amount=(running?1.f:.711f)*(.034f+.119f*exertion);
+                play(alien?Gill:Exhale+(pant*2)%3,local,amount*(alien?.83f:1.f),pace);
+                interval=(alien?3.12f:2.83f)-.95f*exertion+.0026f*float((seed>>13)&255);
                 ++pant;
             }
         }
@@ -447,8 +480,7 @@ class Mixer {
             if(m.phase==Phase::Hunt && beat>=0 && beat!=lureBeat(was)) {
                 auto f=spatial(v,p.lureOrigin);
                 f.origin=xyz(p.lureOrigin)+glm::vec3(0,.094f,0);
-                const int floor=surface(p.lureOrigin,m.water);
-                step(v,f,p.role,floor,.922f,unsigned(beat)+unsigned(m.round)*11u,i,true,false);
+                step(v,f,p.role,p.lureOrigin,.922f,unsigned(beat)+unsigned(m.round)*11u,i,true,false);
             }
             if(p.deployed&&!was.deployed) {
                 play(Grate+1,source,.43f,.66f);play(Servo+2,source,.26f,.52f);
@@ -484,18 +516,13 @@ class Mixer {
             if(!p.grounded || (!landed && walked[i]<1.f))continue;
             walked[i]=landed?0.f:std::fmod(walked[i],1.f);
             const float weight=landed?1.33f:p.crouched?.151f:std::clamp(speed/6.18f,.479f,1.04f);
-            const float waterline=m.wild?Island::waterAt(p.feet,m.water):m.water;
-            const int floor=m.wild&&std::abs(p.feet.z+2.f)>23.f&&p.feet.y>=waterline?Boot:surface(p.feet,waterline);
             auto atFeet=source;
             atFeet.origin=xyz(p.feet)+glm::vec3(0,.094f,0);
             // The seals soften wading. Landing, breathing, pulse and the
             // sound of nearby equipment keep their normal volume.
             const bool wrapped=p.pack.hushed()&&p.role==Role::Cyborg&&!landed&&!p.splashing;
             const float level=weight*(quietWading(m,p)&&!landed?.134f:wrapped?.37f:1.f);
-            if(m.wild&&floor==Boot&&p.feet.y>.16f) {
-                play(Bough,atFeet,.421f*level,.87f+.06f*(foot[i]%5));
-                step(v,atFeet,p.role,floor,level*.59f,foot[i]++,i,false,i==v.seat);
-            } else step(v,atFeet,p.role,floor,level,foot[i]++,i,p.splashing||landed,i==v.seat);
+            step(v,atFeet,p.role,p.feet,level,foot[i]++,i,p.splashing||landed,i==v.seat);
         }
         last=m;
     }
@@ -508,7 +535,10 @@ public:
         rain=readClip(root/"rain.wav",2);
         shore=readClip(root/"shore.wav",2);
         clips[Sweep]=swipeSound();
-        if(world.land){clips[Bellow]=wildSound(true);clips[Bough]=wildSound(false);}
+        if(world.land) {
+            clips[Bellow]=wildSound(true);
+            for(int j=0;j<5;++j)clips[Bough+j]=wildSound(false,j);
+        }
         int id=0;
         for(auto prefix:{"boots","metal","water","servo","splash"}) {
             for(int j=0;j<5 && id<Exhale;j++)
@@ -530,7 +560,9 @@ public:
         const bool warning=focusWarning(v.match,other)>0;
         const float showerGain=v.match.wild?.58f+.62f*rainfall(v.match):1.f;
         const float target=audible&&v.connected?1.88f*v.volume:0;
-        const float covered=sheltered(me.feet)?1.f:0.f;
+        const bool deck=!v.match.wild||std::abs(me.feet.z+2.f)<23.f;
+        const float canopy=v.match.wild?world.land->canopy(me.feet):0.f;
+        const float covered=deck&&sheltered(me.feet)?1.f:.49f*canopy;
         const float water=v.match.wild?Island::waterAt(me.feet,v.match.water):v.match.water;
         const float depth=std::clamp((water-me.feet.y+.05f)*1.25f,0.f,1.f);
         const auto bed=Island::runoff(me.feet.x);
@@ -540,11 +572,16 @@ public:
         const float apron=std::clamp((std::abs(me.feet.x-3.f)-8.f)*.107f,0.f,1.f);
         const float exposure=std::clamp(.052f+depth*.096f+apron*.109f-.009f*me.feet.y,.012f,.245f)+.136f*stream+.332f*fall;
         const float windward=std::sin(v.yaw-.721f);
+        const float dx=-120.f-me.feet.x,dz=72.f-me.feet.z;
+        const float riverSide=std::clamp((bed.z-me.feet.z)/std::max(2.f,bed.half),-1.f,1.f)*std::sin(v.yaw);
+        const float cascadeSide=(dx*std::cos(v.yaw)+dz*std::sin(v.yaw))/std::max(2.f,std::hypot(dx,dz));
+        const float pan=.36f*stream*riverSide+.44f*fall*cascadeSide;
         for(size_t frame=0;frame+1<output.size();frame+=2) {
             gain+=.003f*(target-gain);
             roof+=.00028f*(covered-roof);
             surf+=.00013f*(exposure-surf);
             wind+=.00029f*(windward-wind);
+            currentPan+=.00023f*(pan-currentPan);
             track+=.002f*(std::max(me.focus,warning?other.focus:0.f)-track);
             pulseMix+=.0017f*((veiled(me)?1.f:0.f)-pulseMix);
             const float hz=warning?92+13*track:237+24*track;
@@ -603,7 +640,7 @@ public:
                 surfLow[c]+=.083f*(wave-surfLow[c]);
                 const float coast=std::lerp(surfLow[c],wave,.29f+.34f*depth);
                 field[c]=std::lerp(wet,rainLow[c]*.64f,roof)*shower*showerGain*(1+(c?.081f:-.081f)*wind)
-                    +coast*surf*(1-.51f*roof)*(1+(c?.14f:-.14f)*wind);
+                    +coast*surf*(1-.51f*roof)*(1+(c?1.f:-1.f)*(.14f*wind+currentPan));
                 // Cross-feed the delayed reflections. Exterior tails decay faster.
                 auto at=[&](int n)->float {return delay[(head+delay.size()-n)%delay.size()][1-c];};
                 const float echo=.6f*at(1919+241*c)+.45f*at(4561-151*c);
