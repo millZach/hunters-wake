@@ -24,7 +24,7 @@ namespace fs=std::filesystem;
 constexpr int rate=48000;
 constexpr float tau=6.28318531f;
 using Samples=std::vector<float>;
-enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Bellow=29,Bough=30,Rasp=Bough+5,ClipCount};
+enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Bellow=29,Bough=30,Rasp=Bough+5,Hurt,ClipCount=Hurt+6};
 // Air over a moving crest. The short, band-limited rush peaks as the
 // empty hand crosses the body. No contact transient on this sound.
 Samples swipeSound() {
@@ -161,6 +161,37 @@ float sample(const Samples& data,float at) {
     if(at<0.f || at>=float(data.size()-1))return 0.f;
     const auto i=static_cast<std::size_t>(at);
     return std::lerp(data[i],data[i+1],at-float(i));
+}
+// Assemble the injured hunter's breath once at load time. A short suit
+// movement follows the start of a human breath. The alien has two airways
+// with a low, irregular flutter under the sharper gill sound.
+Samples hurtBreath(const std::array<Samples,ClipCount>& clips,bool alien,int take) {
+    struct Take {
+        float duration,rateAir,rateBody;
+        float exhaleStart,exhaleLevel,gillStart,gillLevel,strainStart,strainLevel;
+    };
+    constexpr Take takes[]={
+        {.261f,.910f,.800f,.093f,.68f,.122f,.56f,.051f,.285f},
+        {.368f,1.077f,.64f,.123f,.79f,.191f,.68f,.103f,.363f},
+        {.542f,.826f,.887f,.074f,.89f,.116f,.65f,.024f,.372f}
+    };
+    const auto& k=takes[take];
+    const float length=k.duration+(alien?.046f:0.f);
+    Samples out(std::size_t(rate*length));
+    const auto& air=clips[alien?Gill:Exhale+take];
+    const auto& body=clips[alien?Strain:Servo+take+1];
+    for(unsigned i=0;i<out.size();++i) {
+        const float t=float(i)/rate;
+        const float x=sample(air,rate*(k.rateAir*t+(alien?k.gillStart:k.exhaleStart)));
+        const float y=sample(body,rate*(k.rateBody*t+(alien?k.strainStart:-.034f)));
+        const float env=std::min(1.f,t/.026f)*std::min(1.f,(length-t)/(length*.52f));
+        if(alien) {
+            const float pulse=std::sin(tau*(41+17*take)*t+1.6f*std::sin(t*18.3f));
+            out[i]=env*((x*k.gillLevel+y*k.strainLevel)*(.827f+.37f*pulse)+
+                        .136f*sample(air,rate*(.56f*t+.189f)));
+        } else out[i]=env*(x*k.exhaleLevel+y*.35f);
+    }
+    return out;
 }
 bool sheltered(Vec3 p) {
     return (p.x>-11 && p.x<15 && std::abs(p.z+2)<4.2f && p.y<3.1f) ||
@@ -373,8 +404,15 @@ class Mixer {
                       pack.event==FieldEvent::Blocked||pack.event==FieldEvent::Full)tone(161,.106f,.046f,-18);
         }
         if(pack.wound>was.pack.wound) {
-            play(Boot+1,local,.665f,.61f);play(Exhale+1,local,.468f,.827f);
-            tone(85,.386f,.143f,-67);
+            // Local only, just like exertion. Do not give a hidden player
+            // away or mix two breaths when a sprint coincides with a wound.
+            const bool alien=self.role==Role::Alien;
+            const int take=was.pack.health>74?0:was.pack.health>43?1:2;
+            const float pace=alien?(m.roster.sail?1.059f:.891f):(m.roster.rook?.86f:1.04f);
+            play(Boot+take,local,.52f,.638f+.05f*take);
+            play(Hurt+(alien?3:0)+take,local,.443f,pace);
+            tone(85,.38f,.12f,-67);
+            interval=std::max(interval,.69f);
         }
         if(pack.snared>was.pack.snared){play(Servo+3,local,.611f,.655f);tone(368,.62f,.076f,-255);}
         for(int i=0;i<2;++i) {
@@ -638,6 +676,10 @@ public:
         }
         for(auto name:{"exhale0","exhale1","exhale2","resonate","strain","gill"})
             clips[id++]=readClip(root/(std::string(name)+".wav"),1);
+        if(world.land)for(int i=0;i<3;++i) {
+            clips[Hurt+i]=hurtBreath(clips,false,i);
+            clips[Hurt+3+i]=hurtBreath(clips,true,i);
+        }
     }
     void mix(const View& v,bool audible,std::span<float> output,bool ambience=false) {
         if(!ambience)events(v);
