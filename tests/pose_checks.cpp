@@ -718,9 +718,18 @@ void checkIslandGear(const Scene& scene,const World& world) {
     for(auto& p:v.match.players)p.active=true;
     float miss=0;
     for(auto bond:{Bond::None,Bond::Power,Bond::Stealth})for(int eye:{0,1})for(float lift:{0.f,1.f})
-    for(float pitch:{-.69f,0.f,.74f})for(float room:{1.f,.4f}) {
+    for(float pitch:{-.69f,0.f,.74f})for(float room:{1.f,.4f})for(int side:{0,-1,1}) {
         v.seat=eye;
         v.localAim=v.remoteAim=lift;
+        // The close guard used to overwrite the two-hand solution and
+        // pull the support glove through the prop. Include both shoulders.
+        auto& c=v.match.players[0];
+        c.yaw=0;c.pack.wound=side?78:0;
+        v.match.players[1].feet=c.feet;
+        v.match.players[1].feet.z-=1.53f;
+        v.contactSide=side<0?-1.f:1.f;
+        v.gait[0].guard=v.contactReach=side?1.f:0.f;
+        v.gait[0].reaction=side?1.f:0.f;
         for(int i:{0,1}) {
             v.match.players[i].pitch=pitch;
             v.match.players[i].pack.bond=bond;

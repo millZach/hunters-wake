@@ -629,6 +629,7 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
         gait.drive=b.gait[i].drive;
         gait.drive.easeFrom(a.gait[i].drive,t);
         gait.guard=std::lerp(a.gait[i].guard,b.gait[i].guard,t);
+        gait.reaction=std::lerp(a.gait[i].reaction,b.gait[i].reaction,t);
         if(gait.ready&&b.gait[i].ready) {
             gait.low=std::lerp(gait.low,b.gait[i].low,t);
             gait.load=std::lerp(gait.load,b.gait[i].load,t);

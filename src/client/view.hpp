@@ -25,7 +25,7 @@ struct Gait {
         }
     } drive;
     bool active{},ready{},onSoil{};
-    float guard{},armRoom{1};
+    float guard{},reaction{},armRoom{1};
     int lead{}; // foot carrying a close reach, or zero during ordinary travel
     float load{};
 };

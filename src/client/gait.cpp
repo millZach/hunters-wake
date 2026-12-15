@@ -1,5 +1,5 @@
 #include "motion.hpp"
-#include "undertow/island.hpp"
+#include "undertow/field.hpp"
 #include "tracks.hpp"
 #include <algorithm>
 
@@ -94,12 +94,20 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
     const float weight=std::min(1.f,speed/1.23f);
     gait.drive={std::min(1.f,speed/6.6f),moving,along.x*weight,-along.z*weight,
                 gait.ready?1.f:0.f,!p.grounded&&p.active&&!p.vault?1.f:0.f};
+    // Sample the confirmed wound and ease it between snapshots. Both
+    // shoulders and carried gear use the same weight transfer.
+    if(v.match.wild&&!p.vault&&!p.escape)
+        gait.reaction=glm::smoothstep(61.f,78.f,float(p.pack.wound))*
+                      (1.f-glm::smoothstep(79.f,85.f,float(p.pack.wound)));
     // A visible reach makes Kestrel brace. If the rival disappears the
     // arms still have to come back down from the last visible posture.
     const auto& other=v.match.players[1-index];
-    if(!alien && other.active && !p.escape) {
+    const auto& attacker=alien?p:other;
+    const int target=attacker.pack.target;
+    const bool animal=v.match.wild&&target>=0&&target<int(herdSize);
+    if(!alien && other.active && !p.escape && !animal) {
         const auto gap=xyz(bodyOrigin(other))-xyz(bodyOrigin(p));
-        if(length(gap)<=reachStart+.24f) {
+        if(length(gap)<=(v.match.wild?clawReach(v.match,other):reachStart)+.24f) {
             const float facing=gap.x*std::sin(p.yaw)-gap.z*std::cos(p.yaw);
             gait.guard=glm::smoothstep(.09f,.58f,facing)*v.contactReach;
         }
@@ -199,8 +207,10 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
     if(!alien||!gait.ready||stairs||v.contactReach<.12f)return gait;
     const auto& last=v.gait[index];
     const bool caught=v.match.outcome==Outcome::Contact&&v.match.winner==index;
-    const float gap=length(xyz(v.match.players[1-index].feet)-xyz(p.feet));
-    const float ready=(1.f-glm::smoothstep(contactRange,contactRange+.09f,gap))*
+    const auto at=animal?v.match.field.bears[target].feet:other.feet;
+    const float gap=length(xyz(at)-xyz(p.feet));
+    const float span=clawReach(v.match,p);
+    const float ready=(1.f-glm::smoothstep(span,span+.09f,gap))*
                       (1.f-glm::smoothstep(2.25f,5.4f,speed));
     const float step=caught?1.f:glm::smoothstep(.192f,.756f,v.contactReach)*ready;
     if(step<.001f)return gait;
@@ -246,6 +256,13 @@ void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& 
         auto next=planStride(v,i,rigs[int(p.role)],world);
         if(next.active)next.guard=std::max(next.guard,previous.guard-4.65f*delta);
         if(previous.active && next.active) {
+            if(v.match.wild) {
+                // A first snapshot or recalled pose already has a known
+                // guard. Only limit the rise during a continuous approach.
+                next.guard=std::min(next.guard,previous.guard+8.5f*delta);
+                const float speed=next.reaction>previous.reaction?38.f:19.f;
+                next.reaction=std::lerp(previous.reaction,next.reaction,1-std::exp(-speed*delta));
+            }
             // Preserve upper body momentum on an abrupt stop, turn or
             // first vault tick, without delaying the player's view.
             const float response=next.drive.moving<previous.drive.moving&&next.ready?7.5f:10.9f;

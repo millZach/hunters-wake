@@ -318,9 +318,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const auto follow=motion::sample(motion::finish,v.finishAge);
     // A short weight transfer confirms a landed hit without moving the
     // local camera or changing the authoritative collision capsule.
-    const float hurt=glm::smoothstep(61.f,78.f,float(p.pack.wound))*
-        (1.f-glm::smoothstep(79.f,85.f,float(p.pack.wound)));
-    const float flinch=tagged?follow.b:v.match.wild&&!p.vault?.64f*hurt:0.f;
+    const float flinch=tagged?follow.b:v.match.wild&&!p.vault?.64f*gait.reaction:0.f;
     const auto reform=motion::sample(motion::reform,escapeWindow*dt-gear.protectedFor);
     const auto pulse=motion::sample(motion::veil,alien?veilTime:.0f);
     const auto pursuit=motion::sample(motion::intercept,alien&&!p.escape?v.contactReach:0.f);
@@ -690,7 +688,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             const auto rest=point(skin[arm+2],pivot(arm+3));
             taskPose(skin,bind,arm+1,side,alien,operate,mix(rest,wrist/total,operate),
                      fingers/total,Palm::Gear);
-        } else if(!alien && guard>.001f) {
+        } else if(!alien && !instrument && guard>.001f) {
             if(leading) {
                 const vec3 wrist{side*(.249f+.067f*flinch),1.377f-.501f*low+.029f*flinch,
                                  -.349f-shift+.083f*flinch};

@@ -71,7 +71,11 @@ inline OrreryPose orreryPose(const PoseFrame& v,int i) {
     const auto heading=glm::normalize(vec3(yaw,std::sin(a),-std::cos(a)));
     const auto lateral=glm::normalize(glm::cross(heading,up));
     const auto normal=glm::cross(lateral,heading);
-    const float bank=.107f+.182f*run+.054f*std::sin(2.31f*v.seconds)*(1-lift);
+    // Brace with both hands. Roll about the shared axis to protect the
+    // shoulder, then absorb the contact without steering the camera.
+    const auto& gait=v.gait[i];
+    const float bank=.107f+.182f*run+.054f*std::sin(2.31f*v.seconds)*(1-lift)+
+                     v.contactSide*(.291f*gait.guard-.167f*gait.reaction);
     const auto side=std::cos(bank)*lateral+std::sin(bank)*normal;
     return {side,glm::cross(side,heading),heading,lift,run};
 }
@@ -86,6 +90,11 @@ inline vec3 orrerySupport(const PoseFrame& v,int i,const OrreryPose& pose,float 
     vec3 wrist(.239f-.041f*lift+swing,
                1.308f-.527f*low-.053f*pose.run+.046f*lift+bob+.226f*pose.direction.y,
                -.238f-.23f*shift-.035f*lift+.079f*(1-freedom));
+    const auto& gait=v.gait[i];
+    // Tuck the near elbow outside the sightline. Holding this pose
+    // high against the eye can hide the other hunter on a low bank.
+    wrist+=vec3((.028f-.012f*v.contactSide)*gait.guard,
+                -.041f*gait.guard-.035f*gait.reaction,-.034f*gait.guard+.013f*gait.reaction);
     return wrist+pose.offset(-.146f,.026f,.215f);
 }
 
