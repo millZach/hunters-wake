@@ -27,6 +27,7 @@ python tools/uw.py check --island --file scenarios/island/camp.jsonl
 python tools/uw.py freeze --island --file scenarios/island/approach.jsonl --output out/approach.jsonl
 python tools/uw.py check --island --file out/approach.jsonl
 python tools/uw.py sweep --island --pairs 2 --seed 251 --jsonl
+python tools/uw.py sweep --island --matrix --pairs 1 --seed 901
 python tools/uw.py sweep --island --pairs 2 --seed 251 --full-prep --cyborg-bond shroud --alien-bond evolve
 python tools/uw.py gallery --island waterfall gorge lip plunge spray cascade riffle ford creek outflow surf --at-ms 7860 --output out/water
 python tools/uw.py listen --island --view waterfall gorge plunge riffle cascade --output out/cascade.wav
@@ -53,7 +54,8 @@ with Session(island=True) as match:
     print(state["winner"], state["outcome"], state["digest"])
 ```
 
-- `sweep --island` runs both seats of every pairing for each seed. Repeat the same seeds with `--full-prep` and compare `by_roster`, `seat_wins`, `upgrades` and `hunt_seconds` separately for each preparation length. A pooled win rate can hide an advantage after a longer opening.
+- The island `approach.jsonl` fixture plays Rook and Sail through a result. CI compares every recorded input and checkpoint between Linux and Windows. Use a new output filename for each freeze.
+- `sweep --island` runs both seats of every pairing for each seed. Add `--matrix` for all 16 combinations of tactics (128 rounds per seed). Repeat the same seeds with `--full-prep` and compare `by_roster`, `seat_wins`, `upgrades` and `hunt_seconds` separately for each preparation length. A pooled win rate can hide an advantage after a longer opening.
 - During an island hunt, the practice pilot remembers the last sighting. A loud footfall or an echo can update the search area once every 12 ticks, rounded to a two-metre patch. Look for `guard trail`, `guard snare` or `search` in the pilot's `intent` when testing a hidden approach.
 - Roster order is always cyborg then alien. Swap seats independently. The five-minute preparation ends early only when both hunters ready up with shelters. The solo server pilot waits for the human's signal. Independent test pilots can offer an early start, and `full_prep` keeps them preparing for all five minutes. The hunt lasts up to fifteen minutes. All timers use 60 Hz.
 - Run `describe` and read `capabilities.recipes`. Use a recipe's `action` in the input buttons array. Check `players[i].craft[action]` for costs already met, placement and any blocker. Buttons `interact`, `shelter`, `mend`, `ward`, `bind`, `decoy`, `evolve` and `shroud` pulse once per step. Hold `scope` to magnify. The alien uses `focus` for a pulse and `strike` for contact.

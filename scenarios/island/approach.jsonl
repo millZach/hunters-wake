@@ -1,2 +1,3 @@
 {"op":"reset","seed":3971,"roster":["rook","sail"]}
-{"op":"step","ticks":4500,"until":"result","p0":{"bot":true},"p1":{"bot":true}}
+{"op":"step","ticks":18000,"until":"result","p0":{"bot":true},"p1":{"bot":true}}
+{"op":"expect","path":"/phase","equals":"result"}

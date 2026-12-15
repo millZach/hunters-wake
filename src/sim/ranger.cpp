@@ -163,13 +163,13 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     const float side=seat?-1.f:1.f;
     Input cmd{p.ack+1,0,0,p.yaw,p.pitch*.85f,0};
     auto done=[&](const char* activity) {
-        // Blend into the approach before a rival sees us. A sprint on the
-        // exposed sand, a nearby threat or a pulse always takes precedence.
-        if(alien&&m.phase==Phase::Hunt&&m.remaining>beaconTicks&&tactic!=Tactic::Rush&&
+        // A rushing alien blends on the last wooded stretch. It takes
+        // deeper cover to slow this approach than a stalking one.
+        if(alien&&m.phase==Phase::Hunt&&m.remaining>beaconTicks&&
            !recovering(p)&&!p.escape&&!k.cooldown&&!k.snared&&!k.wound&&
            (cmd.buttons&Sprint)&&!(cmd.buttons&(Interact|craftMask|Jump|Strike|Focus))&&
-           !seenTicks&&std::abs(p.feet.z-w.divideZ)<122.f&&
-           (s.canopy(p.feet)>.58f||(k.hushed()&&k.shade>34))) {
+           !seenTicks&&std::abs(p.feet.z-w.divideZ)<(tactic==Tactic::Rush?63.f:122.f)&&
+           (s.canopy(p.feet)>(tactic==Tactic::Rush?.72f:.58f)||(k.hushed()&&k.shade>34))) {
             cmd.buttons=(cmd.buttons&~Sprint)|Crouch;
         }
         // A turn while running to a waypoint must not spend the dodge.
@@ -343,6 +343,13 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     const bool supplies=k.goods[0]&&k.goods[1]>2;
     const bool stocked=k.goods[0]>=2&&k.goods[1]>=5;
     const float watchRange=supplies?11.f:7.f;
+    const bool offCooldown=m.tick>=buildAttempt;
+    auto craft=[&](int index) {
+        Vec3 v{};
+        if((cmd.buttons&craftMask)||!offCooldown||craftCheck(w,m,seat,recipes[index],v)!=FieldEvent::None)return false;
+        cmd.buttons|=recipes[index].action;buildAttempt=m.tick+16;
+        return true;
+    };
     const Shorebear* beast=nullptr;
     float nearest=alien?13.f:28.f;
     for(const auto& b:m.field.bears) {
@@ -373,10 +380,19 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             if(duel&&!p.pulse&&gap>8&&gap<19&&alert&&(!k.hushed()||k.shade<56||tracked))
                 cmd.buttons|=Focus;
             else if(duel&&gap>(k.hushed()?10.f:16.f)&&!(cmd.buttons&Focus)&&!recovering(p)&&!k.wound&&
-                    (s.canopy(feet)>.56f||(k.hushed()&&k.shade>25))&&(k.hushed()||tactic!=Tactic::Rush))
+                    (s.canopy(feet)>.56f||(k.hushed()&&k.shade>25))&&
+                    (k.hushed()||tactic!=Tactic::Rush||gap>45.f))
                 cmd.buttons|=Crouch;
         } else {
             face(target,true);
+            // When a visible pursuit closes, use a spare ring during
+            // recovery. Leave time to react and keep the treatment reserve.
+            if(duel&&alert&&supplies&&k.cooldown&&gap>4.2f&&gap<9.f&&
+               arcToRival<.39f&&m.tick>=regroupUntil&&craft(2)) {
+                regroupUntil=m.tick+11*tickRate;
+                cmd.forward=-1;
+                return done("guard snare");
+            }
             if(duel&&alert&&stocked&&gap<watchRange)cmd.forward=-1.f;
             else if(gap<7.f)cmd.forward=-.71f;
             if(duel&&gap<4.f&&alert&&seenTicks>23&&p.focus<.57f&&
@@ -410,13 +426,6 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
                     isGloam(unsigned(beast-m.field.bears.data()))?"gloam":"shorebear");
     }
     const bool start=m.phase==Phase::Prepare;
-    auto offCooldown=m.tick>=buildAttempt;
-    auto craft=[&](int index) {
-        Vec3 v{};
-        if((cmd.buttons&craftMask)||!offCooldown||craftCheck(w,m,seat,recipes[index],v)!=FieldEvent::None)return false;
-        cmd.buttons|=recipes[index].action;buildAttempt=m.tick+16;
-        return true;
-    };
     if(!p.deployed&&!p.recalled&&k.goods[0]>=2&&k.goods[1]>=1) {
         if(craft(0))return done("shelter");
     }
