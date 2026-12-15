@@ -51,6 +51,8 @@ namespace sim {
 void report(Hunter&,FieldEvent);
 void salvage(const World&,Match&,int,std::uint16_t);
 void wildlife(const World&,Match&,const std::array<Input,2>&);
+// Post-movement constraint only. The server alone emits either event.
+bool catchInRing(Phase,Works&,Hunter&);
 void finishWild(Match&,int victim,bool animal);
 void conceal(const World&,const Match&,Hunter&,const Input&);
 }

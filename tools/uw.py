@@ -467,7 +467,12 @@ def sweep(args):
 
 
 def bench(args):
-    require_game()
+    if args.render:
+        require_game()
+    if os.name != "nt" or not all(path.is_file() for path in (GAME, SERVER, LEVEL)):
+        raise FileNotFoundError("Build the Windows client, server and level with uw.cmd build.")
+    if args.record and not (BIN / "undertow_agent.exe").is_file():
+        raise FileNotFoundError("Recording verification requires undertow_agent.exe. Run uw.cmd build.")
     from playtest import measure
     emit(ok=True, **measure(args))
 

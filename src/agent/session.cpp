@@ -144,7 +144,8 @@ void fieldState(const World& w,const Match& m,Json& result) {
     for(unsigned i=0;i<supplyCount;++i)result["pickups"][i]["id"]=cacheCount+i;
     result["island"]={{"rain",rainfall(m)},{"depleted",used},{"shorebears",bears},{"barricades",walls},{"snares",rings}};
 }
-Json snapshot(const World& w, const Match& m) {
+enum class Labels { Current, BeforeGloam };
+Json snapshot(const World& w,const Match& m,Labels labels=Labels::Current) {
     Json players=Json::array(),pickups=Json::array();
     for(int i=0;i<2;i++){
         const auto& p=m.players[i];
@@ -183,6 +184,17 @@ Json snapshot(const World& w, const Match& m) {
         {"beacon_active",beaconActive(m)},{"control_ticks",m.control},{"outcome",outcomeName(m.outcome)},
         {"water",m.water},{"winner",int(m.winner)},{"score",m.score},{"players",players},{"pickups",pickups}};
     if(w.land)fieldState(w,m,result);
+    // Older island checkpoints stored the same ten animals but only the
+    // guard flag. Restore exactly those labels when verifying an old hash.
+    // Keep every position, timer and input-derived field in the comparison.
+    if(w.land && labels==Labels::BeforeGloam) {
+        for(auto& animal:result["island"]["shorebears"])animal.erase("species");
+        for(int seat=0;seat<2;++seat) {
+            auto& name=result["players"][seat]["field"]["event"];
+            if(m.players[seat].pack.event==FieldEvent::Wildlife)name="Shorebear struck";
+            if(m.players[seat].pack.event==FieldEvent::Defeated)name="Shorebear down";
+        }
+    }
     // Cosmetics must not invalidate a deterministic physics recording.
     std::uint64_t h=w.mapId;
     for(unsigned char c:result.dump()) {h^=c;h*=1099511628211ull;}
@@ -619,6 +631,8 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
         const auto& expected=j.at("equals");
         const bool exists=snap.contains(ptr);
         bool same=exists && snap.at(ptr)==expected;
+        if(!same && world.land && path=="/digest" && expected.is_string())
+            same=snapshot(world,state,Labels::BeforeGloam).at("digest")==expected;
         if(j.contains("tolerance")) {
             const auto& tol=j.at("tolerance");
             if(!tol.is_number() || tol.get<double>()<0 || !expected.is_number())

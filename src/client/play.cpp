@@ -1,5 +1,5 @@
 #include "play.hpp"
-#include "undertow/island.hpp"
+#include "undertow/field.hpp"
 #include "motion.hpp"
 #include <algorithm>
 #include <cmath>
@@ -45,7 +45,14 @@ void Play::advance(const Input& input) {
     projected.players[seat]=predicted;
     predict(world,projected,seat,predicted,input);
     if(projected.phase!=Phase::Hunt||!rival.active)return;
-    if(projected.wild){forecastRival(world,projected,1-seat,rival,.82f);return;}
+    if(projected.wild) {
+        forecastRival(world,projected,1-seat,rival,.82f);
+        // A sprint across a known ring can otherwise run a metre past
+        // the catch before confirmation. Consume only the forecast copy.
+        for(auto& ring:projected.field.rings[1-seat])
+            if(sim::catchInRing(projected.phase,ring,predicted))break;
+        return;
+    }
     const auto delta=xyz(rival.feet)-xyz(predicted.feet);
     if(glm::dot(delta,delta)>27.f){predicted.reachAge=0;return;}
     // Coast only on observed momentum. A landing, wall or the other

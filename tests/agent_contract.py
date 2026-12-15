@@ -69,6 +69,10 @@ def island():
         bot = {"bot": True}
         state = match.reset(seed=78, swapped=True, roster=["rook", "sail"])
         assert [p["hunter"] for p in state["players"]] == ["sail", "rook"]
+        # This opening was recorded before guard dens reported a species.
+        match.expect("/digest", "0fd146cc9aef9909")
+        assert match.observe() == state
+        assert not match.send(json.dumps({"op": "expect", "path": "/digest", "equals": "0fd146cc9aef9908"}))["ok"]
         assert not any(p["field"]["sees_rival"] for p in state["players"])
         assert all(not p["craft"]["shroud"]["available"] for p in state["players"])
         state = match.step(750, p0=bot, p1=bot)

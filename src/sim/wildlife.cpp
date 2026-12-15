@@ -80,8 +80,7 @@ void snares(Match& m) {
     for(int owner=0;owner<2;++owner)for(auto& ring:m.field.rings[owner]) {
         if(!ring.active)continue;
         auto& p=m.players[1-owner];
-        if(m.phase==Phase::Hunt&&!p.escape&&!p.pack.snared&&insideRing(ring,p.feet,.91f)) {
-            p.pack.snared=126;p.pack.shade=0;p.burst=0;p.pulse=0;p.velocity.x=p.velocity.z=0;
+        if(catchInRing(m.phase,ring,p)) {
             report(p,E::Snared);report(m.players[owner],E::Tripped);
             continue;
         }
@@ -310,6 +309,11 @@ void beast(const World& w,Match& m,unsigned id) {
     }
 }
 } // namespace
+bool sim::catchInRing(Phase phase,Works& ring,Hunter& p) {
+    if(phase!=Phase::Hunt||p.escape||p.pack.snared||!insideRing(ring,p.feet,.91f))return false;
+    p.pack.snared=126;p.pack.shade=0;p.burst=0;p.pulse=0;p.velocity.x=p.velocity.z=0;
+    return true;
+}
 bool canStrikeRival(const World& w,const Match& m,int seat,bool completes) {
     const auto& p=m.players[seat];
     if(!m.wild||p.role!=Role::Alien||m.phase!=Phase::Hunt||p.escape||p.vault||recovering(p)||p.pack.cooldown)return false;

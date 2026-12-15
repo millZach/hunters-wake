@@ -93,6 +93,30 @@ void prepare(const World& w) {
     step(w,reset,{});
     check(reset.phase==Phase::Hunt&&reset.remaining==islandHunt,"timed release");
 }
+void snareForecast(const World& w) {
+    // Ten unacknowledged sprint inputs, just before the bend at Rain Hall.
+    auto m=alive(w);m.phase=Phase::Hunt;m.remaining=islandHunt;
+    auto& runner=m.players[1];
+    runner.feet=ground(w,-25.39235f,7.012731f);
+    runner.velocity={-7.029193f,0,1.253014f};
+    auto& ring=m.field.rings[0][0];
+    ring={ground(w,-26.05311f,7.729862f),true};
+    auto pending=ring;
+    auto predicted=runner;
+    std::array<Input,2> move{};
+    move[1].yaw=-1.747202f;move[1].forward=1;move[1].buttons=Sprint;
+    for(int tick=0;tick<10;++tick) {
+        predict(w,m,1,predicted,move[1]);
+        const bool caught=sim::catchInRing(m.phase,pending,predicted);
+        check(caught==(tick==0)&&!pending.active,"snare forecast must catch once");
+        check(ring.active==(tick==0),"forecast touched confirmed snare");
+        step(w,m,move);
+        check(predicted.feet.x==runner.feet.x&&predicted.feet.y==runner.feet.y&&
+              predicted.feet.z==runner.feet.z&&predicted.pack.snared==runner.pack.snared,
+              "forecast ran past confirmed snare");
+    }
+    check(!predicted.pack.serial&&runner.pack.event==FieldEvent::Snared,"predicted snare feedback");
+}
 void workshop(const World& w) {
     auto m=alive(w);auto& p=m.players[0];
     p.pack.goods={5,8,2};p.pack.health=44;
@@ -393,7 +417,7 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        overhead(w);prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceInventory(w);practiceDodge(w);
+        overhead(w);prepare(w);snareForecast(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceInventory(w);practiceDodge(w);
         std::cout<<"Island opening, split, contested supply, build, craft, Rain Hall, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
