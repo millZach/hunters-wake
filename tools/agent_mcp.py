@@ -12,6 +12,7 @@ from undertow import INSPECT_AGENT, Session
 Tactic = Literal["auto", "stalk", "rush", "flank", "ambush"]
 Level = Literal["relaxed", "standard", "veteran"]
 Spare = Literal["auto", "none", "lure", "seals"]
+Bond = Literal["auto", "none", "evolve", "shroud"]
 
 
 class Input(BaseModel):
@@ -57,9 +58,9 @@ def serve(render, capture, *, island=False):
             @server.tool()
             def reset(seed: int = 1, swapped: bool = False, tactics: tuple[Tactic, Tactic] | None = None,
                       levels: tuple[Level, Level] | None = None, spares: tuple[Spare, Spare] | None = None,
-                      delay_ticks: int = 0,
+                      delay_ticks: int = 0, bonds: tuple[Bond, Bond] | None = None, full_prep: bool = False,
                       roster: tuple[Literal["kestrel", "rook"], Literal["mantle", "sail"]] | None = None) -> dict[str, Any]:
-                """Start at tick zero. Roster always lists cyborg then alien. Tactics, levels and spare preferences use seat order. Bots must collect the cells. swapped puts the alien first."""
+                """Start at tick zero. Roster always lists cyborg then alien. Tactics, levels, bonds and spares use seat order. On the island full_prep keeps all five minutes. Bots gather their own supplies. swapped puts the alien first."""
                 with lock:
                     if not 0 <= seed <= 4294967295:
                         raise ValueError("Seed must fit uint32")
@@ -69,7 +70,8 @@ def serve(render, capture, *, island=False):
                         sim.log.seek(0)
                         sim.log.truncate()
                     return sim.reset(seed, swapped=swapped, tactics=tactics, levels=levels,
-                                     spares=spares, delay_ticks=delay_ticks, roster=roster)
+                                     spares=spares, delay_ticks=delay_ticks, roster=roster,
+                                     bonds=bonds, full_prep=full_prep)
 
             @server.tool()
             def step(ticks: int = 1, p0: Input | None = None, p1: Input | None = None,

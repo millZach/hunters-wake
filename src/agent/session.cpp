@@ -45,6 +45,7 @@ const char* phase(Phase p) {
 constexpr std::array tactics{"auto","stalk","rush","flank","ambush"};
 constexpr std::array levels{"relaxed","standard","veteran"};
 constexpr std::array spares{"auto","none","lure","seals"};
+constexpr std::array bonds{"auto","none","evolve","shroud"};
 template<std::size_t N> unsigned option(const Json& j,const char* name,int seat,
                                        const std::array<const char*,N>& values,unsigned fallback) {
     if(!j.contains(name))return fallback;
@@ -288,7 +289,9 @@ Json info(const World& world){
         rules["sidestep"]="Cyborg, sprint sideways without focus. Release before the next dodge.";
         options["practice"].erase("spares");
         options["practice"]["example"].erase("spares");
-        options["practice"]["preparation"]="Both bots collect supplies, build and move toward the central reserve.";
+        options["practice"]["preparation"]="Set full_prep to suppress the early ready action. Both must still earn their resources.";
+        options["practice"]["bonds"]=bonds;
+        options["practice"]["example"]["bonds"]={"evolve","shroud"};
         options["state"]["tag_available"]="Alien is free of cooldown, recovery, vault and escape restrictions in a hunt.";
         options["state"]["can_tag"]="A strike at the current poses would land on the rival next tick. A hit can remove health, consume a shelter or end the hunt.";
         options["state"]["field"]="Target -1 means none, 0 to 9 are shorebears, 10 is the rival. Times are ticks, health and shade use 0..100.";
@@ -531,17 +534,23 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
                 " (expected "+expected.dump()+(j.contains("tolerance")?" +/- "+j.at("tolerance").dump():"")+
                 ", observed "+(exists?snap.at(ptr).dump():"missing")+")");
     } else if(op=="reset"){
-        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels","spares","delay_ticks","roster"});
+        checkFields(j,{"op","id","seed","swapped","tick","tactics","levels","spares","delay_ticks","roster","bonds","full_prep"});
         const Roster roster{option(j,"roster",0,std::array{"kestrel","rook"},0)!=0,
                             option(j,"roster",1,std::array{"mantle","sail"},0)!=0};
         const auto delay=j.contains("delay_ticks")?j.at("delay_ticks"):Json(0);
         if(!delay.is_number_integer() || delay<0 || delay>24)
             throw std::invalid_argument("delay_ticks must be an integer in 0..24");
+        if(!world.land&&(j.contains("bonds")||j.contains("full_prep")))
+            throw std::invalid_argument("bonds and full_prep are island practice options");
+        if(j.contains("full_prep")&&!j.at("full_prep").is_boolean())
+            throw std::invalid_argument("full_prep must be a boolean");
         std::array<PracticePlan,2> plans;
         for(int seat=0;seat<2;++seat) {
             plans[seat].tactic=Tactic(option(j,"tactics",seat,tactics,0));
             plans[seat].difficulty=Difficulty(option(j,"levels",seat,levels,1));
             plans[seat].spare=SparePlan(option(j,"spares",seat,spares,0));
+            plans[seat].bond=BondPlan(option(j,"bonds",seat,bonds,0));
+            plans[seat].fullPrep=j.value("full_prep",false);
         }
         const auto origin=j.contains("tick")?j.at("tick"):Json(0);
         if(!origin.is_number_integer() || origin<0 || origin>4294967295ull)

@@ -155,7 +155,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             cmd.forward=.29f;cmd.strafe=failures%2?1.f:-1.f;cmd.buttons&=~Sprint;
         }
     };
-    if(p.deployed&&rival.deployed&&m.phase==Phase::Prepare&&!p.ready&&k.harvests>=6 &&
+    if(!plan.fullPrep&&p.deployed&&rival.deployed&&m.phase==Phase::Prepare&&!p.ready&&k.harvests>=6 &&
        (rival.ready||m.remaining<unsigned(islandPrep-52*tickRate)))cmd.buttons|=Ready;
     const auto feet=p.feet;
     const float other=flatDistance(feet,rival.feet);
@@ -248,10 +248,10 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     // A recall consumes the original workbench. A hunter carrying glass
     // still has to move the last few metres back to the starting camp.
     const auto home=w.spawns[seat].feet;
-    const bool upgrade=!start&&!k.bonded()&&k.goods[1]>=2&&k.goods[2]>=2;
+    const bool upgrade=!start&&plan.bond!=BondPlan::None&&!k.bonded()&&k.goods[1]>=2&&k.goods[2]>=2;
     if(upgrade) {
-        const bool quiet=(tactic==Tactic::Stalk||tactic==Tactic::Ambush)&&
-                         !(key&64u)&&!p.recalled;
+        const bool adaptive=(tactic==Tactic::Stalk||tactic==Tactic::Ambush)&&!(key&64u)&&!p.recalled;
+        const bool quiet=plan.bond==BondPlan::Shroud||(plan.bond==BondPlan::Auto&&adaptive);
         if(craft(quiet?6:5))return done(quiet?"shroud":"bond");
         if(p.escape||flatDistance(feet,home)<19.f) {
             walk(home,false);

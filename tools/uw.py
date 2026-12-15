@@ -428,7 +428,8 @@ def sweep(args):
     from balance import measure
     result = measure(args.seed, args.pairs, args.details, args.matrix, args.cyborg, args.alien,
                      stream=emit if args.jsonl else None, delay_ticks=args.delay_ticks,
-                     spares=(args.cyborg_spare, args.alien_spare), island=args.island)
+                     spares=(args.cyborg_spare, args.alien_spare), island=args.island,
+                     bonds=(args.cyborg_bond, args.alien_bond), full_prep=args.full_prep)
     if args.jsonl:
         result["kind"] = "summary"
     emit(ok=True, **result)
@@ -604,7 +605,10 @@ def cli():
     p.add_argument("--delay-ticks", type=int, default=0,
                    help="Delay both pilots by 1..24 ticks, at 30 Hz. No simulated packet loss. Zero uses full rate.")
     p.add_argument("--matrix", action="store_true", help="Repeat each pair for all 16 tactic matchups.")
+    p.add_argument("--full-prep", action="store_true", help="Use all five minutes of preparation on Wild Island.")
     for role in ("cyborg", "alien"):
+        p.add_argument("--" + role + "-bond", choices=["auto", "none", "evolve", "shroud"], default="auto",
+                       help="Island bond goal for this role. Still requires glass, fibre and a return to camp.")
         p.add_argument("--" + role, choices=["relaxed", "standard", "veteran"], default="standard")
         p.add_argument("--" + role + "-spare", choices=["auto", "none", "lure", "seals"], default="auto",
                        help="What this role tries to prepare. Travel and fitting time count.")

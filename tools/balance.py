@@ -45,7 +45,7 @@ def seed_stats(records):
     return [round(max(0., center-half), 5), round(min(1., center+half), 5)]
 
 
-def island_pairs(start, pairs, details, policies, levels, stream, delay):
+def island_pairs(start, pairs, details, policies, levels, stream, delay, bonds, full_prep):
     # Keep the same seeds across all four pairings and both starting camps.
     # Use the phase event, as the pilots can leave preparation early.
     rosters = list(itertools.product(("kestrel", "rook"), ("mantle", "sail")))
@@ -55,14 +55,15 @@ def island_pairs(start, pairs, details, policies, levels, stream, delay):
         rate = meta["capabilities"]["ticks_per_second"]
         group = dict(map_id=meta["map_id"], content_id=meta["content_id"],
                      first_seed=start, seed_count=pairs, levels=levels, delay_ticks=delay,
-                     role_order=["cyborg", "alien"], hz=rate)
+                     role_order=["cyborg", "alien"], bond_plans=bonds, full_prep=full_prep, hz=rate)
         if stream:
             stream(kind="start", rounds=pairs*len(rosters)*len(policies)*2, **group)
         trials = itertools.product(range(start, start+pairs), rosters, policies, (False, True))
         for seed, roster, policy, swapped in trials:
             session.reset(seed, swapped=swapped, delay_ticks=delay, roster=roster,
                           tactics=policy[::-1] if swapped else policy,
-                          levels=levels[::-1] if swapped else levels)
+                          levels=levels[::-1] if swapped else levels,
+                          bonds=bonds[::-1] if swapped else bonds, full_prep=full_prep)
             events = []
             for _ in range(4):
                 data = session.request("step", ticks=18000, p0={"bot": True}, p1={"bot": True}, until="result")
@@ -110,7 +111,7 @@ def island_pairs(start, pairs, details, policies, levels, stream, delay):
 
 
 def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien="standard", stream=None, delay_ticks=0,
-            spares=("auto", "auto"), island=False):
+            spares=("auto", "auto"), island=False, bonds=("auto", "auto"), full_prep=False):
     if not 1 <= pairs <= 10000 or not 0 <= start <= 2**32 - pairs:
         raise ValueError("Use 1..10000 pairs with seeds that fit unsigned 32-bit integers")
     if matrix and pairs > 625:
@@ -122,7 +123,9 @@ def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien=
             raise ValueError("Spare cells are a Tide Station rule. Island hunters use field crafting.")
         tactics = ("stalk", "rush", "flank", "ambush")
         policies = list(itertools.product(tactics, repeat=2)) if matrix else [("auto", "auto")]
-        return island_pairs(start, pairs, details, policies, (cyborg, alien), stream, delay_ticks)
+        return island_pairs(start, pairs, details, policies, (cyborg, alien), stream, delay_ticks, bonds, full_prep)
+    if full_prep or bonds != ("auto", "auto"):
+        raise ValueError("Bonds and five-minute preparation apply to Wild Island only")
     actions, causes = Counter(), Counter()
     starts = set()
     groups = {name: defaultdict(list) for name in ("by_tactic", "by_lane", "by_route", "by_cyborg", "by_alien", "by_lure", "by_spare")}

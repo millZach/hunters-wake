@@ -131,10 +131,13 @@ enum class Difficulty : std::uint8_t { Relaxed, Standard, Veteran };
 // A preference drives the same collection and fitting actions used in play.
 // It never grants an item or extends preparation.
 enum class SparePlan : std::uint8_t { Auto, None, Lure, Seals };
+enum class BondPlan : std::uint8_t { Auto, None, Evolve, Shroud };
 struct PracticePlan {
     Tactic tactic{Tactic::Auto};
     Difficulty difficulty{Difficulty::Standard};
     SparePlan spare{SparePlan::Auto};
+    BondPlan bond{BondPlan::Auto};
+    bool fullPrep{};
 };
 // Each player owns its own memory. No process-wide mutable navigation or RNG.
 struct PracticePilot {

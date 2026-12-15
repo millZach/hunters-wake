@@ -43,6 +43,18 @@ def island():
         assert all(p["field"]["bond"] == "none" for p in state["players"])
         assert not any(state["island"][k] for k in ("depleted", "barricades", "snares"))
         assert all(b["health"] == 100 for b in state["island"]["shorebears"])
+        match.reset(seed=84535, swapped=True, bonds=["none", "shroud"], full_prep=True)
+        state = match.step(17999, p0=bot, p1=bot)
+        assert state["phase"] == "prepare" and state["remaining"] == 1
+        assert not any(p["ready"] or p["field"]["upgraded"] for p in state["players"])
+        state = match.step(p0=bot, p1=bot)
+        assert state["phase"] == "hunt" and state["remaining"] == 54000
+        for _ in range(3):
+            state = match.step(18000, p0=bot, p1=bot, until="result")
+            if state["phase"] == "result":
+                break
+        assert state["players"][0]["field"]["bond"] == "none"
+        assert state["players"][1]["field"]["bond"] in {"none", "shroud"}
     print("Wild Island / camps, paired crafting, autonomous hunt and a clean rematch passed")
 
 
