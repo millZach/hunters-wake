@@ -158,12 +158,13 @@ python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1451 
 
 ## Build and inspect
 
-Double-click **Preview Waterfall.cmd** for a 30-second, five-camera tour of Wild Island. It runs the live renderer with the HUD and audio off. The cameras follow the drops from above and below, then look along the creek.
+Double-click **Preview Waterfall.cmd** for a 30-second, five-camera tour of Wild Island. It runs the live renderer with the HUD off. The sound follows each camera. Add `--silent` to mute the preview. The cameras follow the drops from above and below, then look along the creek.
 
 ```powershell
 .\uw.cmd build
 .\uw.cmd build --offline
 .\uw.cmd gallery --island waterfall gorge lip plunge spray riffle creek surf --at-ms 7860 --output out/river
+.\uw.cmd listen --island --view waterfall plunge riffle --output out/river.wav
 .\uw.cmd pace --island --view waterfall --fps 60 --frames 91 --at-ms 7860 --output out/falls.png
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
 .\uw.cmd gallery sluice tunnel passage oculus --output out/water

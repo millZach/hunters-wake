@@ -116,12 +116,18 @@ add_executable(undertow_client src/client/hunt_setup.cpp src/client/arrival.cpp 
   src/client/device.cpp src/client/swapchain.cpp src/client/pipelines.cpp src/client/visibility.cpp
   src/client/overlay.cpp src/client/audio.cpp src/client/play.cpp src/client/telemetry.cpp src/client/motion.cpp src/client/gait.cpp src/client/controls.cpp)
 file(GLOB FOLEY CONFIGURE_DEPENDS "content/audio/*.wav" "content/audio/*.txt" "content/audio/ears.bin")
-add_custom_command(OUTPUT "${MAP_DIR}/audio/ready"
-  COMMAND "${CMAKE_COMMAND}" -E make_directory "${MAP_DIR}/audio"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${FOLEY} "${MAP_DIR}/audio"
-  COMMAND "${CMAKE_COMMAND}" -E touch "${MAP_DIR}/audio/ready"
-  DEPENDS ${FOLEY} VERBATIM)
-add_custom_target(undertow_audio DEPENDS "${MAP_DIR}/audio/ready")
+# Track each runtime file so an existing build also picks up new clips.
+set(AUDIO_FILES)
+foreach(clip IN LISTS FOLEY)
+  get_filename_component(name "${clip}" NAME)
+  set(dest "${MAP_DIR}/audio/${name}")
+  add_custom_command(OUTPUT "${dest}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${MAP_DIR}/audio"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${clip}" "${dest}"
+    DEPENDS "${clip}" VERBATIM)
+  list(APPEND AUDIO_FILES "${dest}")
+endforeach()
+add_custom_target(undertow_audio DEPENDS ${AUDIO_FILES})
 add_dependencies(undertow_client undertow_map undertow_shaders undertow_materials undertow_audio)
 target_include_directories(undertow_client PRIVATE "${PROJECT_SOURCE_DIR}/docs")
 target_include_directories(undertow_client SYSTEM PRIVATE "${STB_INCLUDE_DIR}")

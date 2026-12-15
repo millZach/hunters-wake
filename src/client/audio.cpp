@@ -4,6 +4,7 @@
 #include "telemetry.hpp"
 #include "undertow/session.hpp"
 #include "undertow/field.hpp"
+#include "undertow/cascade.hpp"
 #ifndef UNDERTOW_NO_WINDOW
 #include <SDL3/SDL.h>
 #endif
@@ -97,6 +98,28 @@ Samples readClip(const fs::path& file,int channels) {
     std::transform(data.begin(),data.end(),out.begin(),[](auto x){return x*(1.f/32768);});
     return out;
 }
+// A stereo bed follows the whole source. Interpolate gains at sample
+// rate so a quick turn, a camera cut or a bank crossing cannot click.
+struct WaterBed {
+    Samples sound;
+    std::size_t index{};
+    float gain[2]{},target[2]{},low[2]{},clarity{},open{};
+    void aim(float volume,float pan,float detail) {
+        target[0]=volume*(1-pan);target[1]=volume*(1+pan);
+        open=detail;
+    }
+    float next(int c) {
+        gain[c]+=.00021f*(target[c]-gain[c]);
+        const float x=sound[index+c];
+        low[c]+=.084f*(x-low[c]);
+        if(c==1) {
+            clarity+=.00018f*(open-clarity);
+            index+=2;if(index>=sound.size())index=0;
+        }
+        return std::lerp(low[c],x,clarity)*gain[c];
+    }
+};
+
 struct Voice {
     int clip{-1};
     float age{},speed{1},gainL{},gainR{},delayL{},delayR{},lpL{},lpR{},filterL{},filterR{};
@@ -124,12 +147,13 @@ class Mixer {
     const World& world;
     ears::Field field;
     Samples rain,shore;
+    WaterBed falls,creek;
     std::array<Samples,ClipCount> clips;
     std::array<Voice,36> voices{};
     std::array<Tone,20> notes{};
     std::array<std::array<float,2>,5189> delay{};
     std::array<float,2> walked{},rainLow{};
-    float roof{},gain{},track{},pitch{},pulseMix{},breath{},surf{},gust{},wash{},wind{},currentPan{};
+    float roof{},gain{},track{},pitch{},pulseMix{},breath{},surf{},gust{},wash{},wind{};
     float exertion{},interval{},lockRhythm{};
     std::array<float,2> surfLow{};
     unsigned pant{},shoreIndex{},lastStrain{};
@@ -526,6 +550,43 @@ class Mixer {
         }
         last=m;
     }
+    void aimWater(Vec3 ear,float yaw) {
+        const float rx=std::cos(yaw),rz=std::sin(yaw);
+        // The four receiving pools radiate separately. The nearer pool
+        // usually sets the direction, but the upper tiers carry over a ridge.
+        float volume=0,bearing=0,brightness=0;
+        for(const auto& drop:cascade::drops) {
+            const float dx=drop.foot.x-ear.x,dz=drop.foot.z-ear.z;
+            const float dy=drop.foot.y+.78f-ear.y;
+            const float rr=dx*dx+dz*dz+dy*dy;
+            if(rr>=14400.f)continue;
+            const float range=std::sqrt(rr);
+            const float weight=drop.half*std::clamp((120.f-range)/46.f,0.f,1.f)/(1.f+rr*.00157f);
+            volume+=weight;
+            bearing+=weight*(rx*dx+rz*dz)/std::max(range,drop.half);
+            brightness+=weight/(1.f+rr*.00091f);
+        }
+        const float norm=1.f/std::max(.01f,volume);
+        falls.aim(volume*.031f,.372f*bearing*norm,.13f+.83f*brightness*norm);
+
+        // Find the nearest reach, including water round a bend. Blend all
+        // nearby sections instead of flipping sides at a segment boundary.
+        float presence=0,turn=0;
+        const auto foot=cascade::drops.back().foot;
+        if(ear.x>foot.x-19.f&&ear.x<61.f&&std::abs(ear.z-72.f)<34.f) {
+            for(float x=std::max(foot.x,std::floor(ear.x*.5f)*2.f-18.f);x<=std::min(42.f,ear.x+18.f);x+=2.f) {
+                const auto bed=Island::runoff(x);
+                const float dx=x-ear.x,dz=bed.z-ear.z,dy=bed.level+.64f-ear.y;
+                const float r=std::sqrt(dx*dx+dz*dz+dy*dy);
+                const float distance=std::max(0.f,r-bed.half*.81f);
+                const float weight=std::max(0.f,1.f-distance/14.f)/(1.f+distance*distance*.027f);
+                presence+=weight;
+                turn+=weight*(rx*dx+rz*dz)/std::max(r,bed.half);
+            }
+        }
+        const float near=std::min(1.f,presence*.172f);
+        creek.aim(.179f*near,.449f*turn/std::max(presence,.01f),.19f+.73f*near);
+    }
 public:
     explicit Mixer(const World& w):world(w){}
     Mixer(const World& w,const fs::path& root,bool speakers):Mixer(w) {load(root,speakers);}
@@ -536,6 +597,8 @@ public:
         shore=readClip(root/"shore.wav",2);
         clips[Sweep]=swipeSound();
         if(world.land) {
+            falls.sound=readClip(root/"falls.wav",2);
+            creek.sound=readClip(root/"creek.wav",2);
             clips[Bellow]=wildSound(true);
             for(int j=0;j<5;++j)clips[Bough+j]=wildSound(false,j);
         }
@@ -547,11 +610,12 @@ public:
         for(auto name:{"exhale0","exhale1","exhale2","resonate","strain","gill"})
             clips[id++]=readClip(root/(std::string(name)+".wav"),1);
     }
-    void mix(const View& v,bool audible,std::span<float> output) {
-        events(v);
+    void mix(const View& v,bool audible,std::span<float> output,bool ambience=false) {
+        if(!ambience)events(v);
+        if(output.empty())return;
         const auto& me=v.match.players[v.seat];
         const auto& other=v.match.players[1-v.seat];
-        if(!output.empty() && field.ready()) {
+        if(field.ready()) {
             auto listener=xyz(bodyOrigin(me));
             listener.y+=me.crouched?eyeLow:eyeStanding;
             for(auto& q:voices)if(q.clip>=0 && q.direction.active)
@@ -560,28 +624,21 @@ public:
         const bool warning=focusWarning(v.match,other)>0;
         const float showerGain=v.match.wild?.58f+.62f*rainfall(v.match):1.f;
         const float target=audible&&v.connected?1.88f*v.volume:0;
-        const bool deck=!v.match.wild||std::abs(me.feet.z+2.f)<23.f;
-        const float canopy=v.match.wild?world.land->canopy(me.feet):0.f;
-        const float covered=deck&&sheltered(me.feet)?1.f:.49f*canopy;
-        const float water=v.match.wild?Island::waterAt(me.feet,v.match.water):v.match.water;
-        const float depth=std::clamp((water-me.feet.y+.05f)*1.25f,0.f,1.f);
-        const auto bed=Island::runoff(me.feet.x);
-        const float fall=v.match.wild?1.f/(1.f+.0015f*((me.feet.x+120)*(me.feet.x+120)+(me.feet.z-72)*(me.feet.z-72))):0.f;
-        const float stream=v.match.wild&&me.feet.x>-128.f&&me.feet.x<42.f?
-            std::clamp(1.f-(std::abs(me.feet.z-bed.z)-bed.half)*.078f,0.f,1.f):0.f;
-        const float apron=std::clamp((std::abs(me.feet.x-3.f)-8.f)*.107f,0.f,1.f);
-        const float exposure=std::clamp(.052f+depth*.096f+apron*.109f-.009f*me.feet.y,.012f,.245f)+.136f*stream+.332f*fall;
+        const auto feet=ambience?Vec3{v.eye.x,v.eye.y-eyeStanding,v.eye.z}:me.feet;
+        const bool deck=!v.match.wild||std::abs(feet.z+2.f)<23.f;
+        const float canopy=v.match.wild?world.land->canopy(feet):0.f;
+        const float covered=deck&&sheltered(feet)?1.f:.49f*canopy;
+        const float water=v.match.wild?Island::waterAt(feet,v.match.water):v.match.water;
+        const float depth=std::clamp((water-feet.y+.05f)*1.25f,0.f,1.f);
+        const float apron=std::clamp((std::abs(feet.x-3.f)-8.f)*.107f,0.f,1.f);
+        const float exposure=std::clamp(.052f+depth*.096f+apron*.109f-.009f*feet.y,.012f,.245f);
         const float windward=std::sin(v.yaw-.721f);
-        const float dx=-120.f-me.feet.x,dz=72.f-me.feet.z;
-        const float riverSide=std::clamp((bed.z-me.feet.z)/std::max(2.f,bed.half),-1.f,1.f)*std::sin(v.yaw);
-        const float cascadeSide=(dx*std::cos(v.yaw)+dz*std::sin(v.yaw))/std::max(2.f,std::hypot(dx,dz));
-        const float pan=.36f*stream*riverSide+.44f*fall*cascadeSide;
+        if(v.match.wild)aimWater({feet.x,feet.y+(me.crouched?eyeLow:eyeStanding),feet.z},v.yaw);
         for(size_t frame=0;frame+1<output.size();frame+=2) {
             gain+=.003f*(target-gain);
             roof+=.00028f*(covered-roof);
             surf+=.00013f*(exposure-surf);
             wind+=.00029f*(windward-wind);
-            currentPan+=.00023f*(pan-currentPan);
             track+=.002f*(std::max(me.focus,warning?other.focus:0.f)-track);
             pulseMix+=.0017f*((veiled(me)?1.f:0.f)-pulseMix);
             const float hz=warning?92+13*track:237+24*track;
@@ -640,7 +697,8 @@ public:
                 surfLow[c]+=.083f*(wave-surfLow[c]);
                 const float coast=std::lerp(surfLow[c],wave,.29f+.34f*depth);
                 field[c]=std::lerp(wet,rainLow[c]*.64f,roof)*shower*showerGain*(1+(c?.081f:-.081f)*wind)
-                    +coast*surf*(1-.51f*roof)*(1+(c?1.f:-1.f)*(.14f*wind+currentPan));
+                    +coast*surf*(1-.51f*roof)*(1+(c?1.f:-1.f)*.14f*wind);
+                if(v.match.wild)field[c]+=(falls.next(c)+creek.next(c))*(1-.37f*roof);
                 // Cross-feed the delayed reflections. Exterior tails decay faster.
                 auto at=[&](int n)->float {return delay[(head+delay.size()-n)%delay.size()][1-c];};
                 const float echo=.6f*at(1919+241*c)+.45f*at(4561-151*c);
@@ -715,10 +773,10 @@ Sound::~Sound() {
     if(stream)SDL_DestroyAudioStream(stream);
 #endif
 }
-void Sound::update(View& v,bool inFocus) {
+void Sound::update(View& v,bool inFocus,bool ambience) {
     // Keep observing even on silent devices so toggling captions mid-round
     // cannot replay every event that occurred since the last toggle.
-    mixer->mix(v,inFocus,{});
+    mixer->mix(v,inFocus,{},ambience);
     v.cue=mixer->soundCue();
 #ifndef UNDERTOW_NO_WINDOW
     if(!stream)return;
@@ -726,29 +784,21 @@ void Sound::update(View& v,bool inFocus) {
     if(bytes<0)return;
     std::array<float,2*512> block{};
     while(bytes<3*int(sizeof(block))) {
-        mixer->mix(v,inFocus,block);
+        mixer->mix(v,inFocus,block,ambience);
         if(!SDL_PutAudioStreamData(stream,block.data(),sizeof(block)))break;
         bytes+=sizeof(block);
     }
 #endif
 }
 void renderAudio(const World& w,const fs::path& data,const fs::path& replay,const fs::path& output,
-                 int seat,int firstTick,bool speakers) {
+                 int seat,int firstTick,bool speakers,std::span<const View> views) {
     if(fs::exists(output))throw std::runtime_error("Audio output already exists. Choose a new path.");
-    std::ifstream input(replay);
-    if(!input)throw std::runtime_error("Cannot read audio replay");
     Mixer mixer(w,data/"audio",speakers);
-    Session sim(w);
     std::array<float,2*rate/tickRate> tmp{};
-    View v{};v.seat=seat;v.connected=true;
     std::vector<int16_t> samples;
     std::size_t peak=0,clipped=0;
-    sim.onTick=[&](const Match& m) {
+    auto append=[&] {
         if(samples.size()>=2*rate*240)throw std::runtime_error("Choose up to 240 seconds of game audio");
-        v.match=m;v.yaw=m.players[seat].yaw;v.pitch=m.players[seat].pitch;
-        // Warm the filters, loop positions and active voices before cutting a clip.
-        mixer.mix(v,true,tmp);
-        if(m.tick<=firstTick)return;
         for(float n:tmp) {
             const int value=int(std::lround(n*32767));
             peak=std::max(peak,std::size_t(std::abs(value)));
@@ -756,8 +806,26 @@ void renderAudio(const World& w,const fs::path& data,const fs::path& replay,cons
             samples.push_back(std::int16_t(std::clamp(value,-32767,32767)));
         }
     };
-    sim.replay(input);
-    if(samples.empty())throw std::runtime_error("No audio ticks after the requested start");
+    if(!views.empty()) {
+        // Six seconds per angle, matching the live waterfall preview.
+        for(const auto& camera:views)for(int t=0;t<6*tickRate;++t) {
+            mixer.mix(camera,true,tmp,true);
+            append();
+        }
+    } else {
+        std::ifstream input(replay);
+        if(!input)throw std::runtime_error("Cannot read audio replay");
+        View v{};v.seat=seat;v.connected=true;
+        Session sim(w);
+        sim.onTick=[&](const Match& m) {
+            v.match=m;v.yaw=m.players[seat].yaw;v.pitch=m.players[seat].pitch;
+            // Keep the filters and active sounds warm before a replay cut.
+            mixer.mix(v,true,tmp);
+            if(m.tick>firstTick)append();
+        };
+        sim.replay(input);
+        if(samples.empty())throw std::runtime_error("No audio ticks after the requested start");
+    }
     fs::create_directories(output.parent_path());
     std::ofstream dst(output,std::ios::binary);
     auto put=[&](std::uint32_t n,int bytes=4){dst.write(reinterpret_cast<const char*>(&n),bytes);};

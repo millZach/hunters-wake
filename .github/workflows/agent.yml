@@ -73,6 +73,7 @@ jobs:
           test -f "$VK_DRIVER_FILES"
           python tests/mcp_session.py --render
           python tests/audio_replay.py
+          python tools/uw.py listen --island --view waterfall plunge riffle --output out/water.wav
           python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1460 1463 --width 640 --height 360
           python tools/uw.py gallery --island waterfall surf --at-ms 7510 --width 640 --height 360 --output out/island-water
   replay-parity:

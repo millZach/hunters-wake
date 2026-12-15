@@ -29,6 +29,7 @@ python tools/uw.py check --island --file out/approach.jsonl
 python tools/uw.py sweep --island --pairs 2 --seed 251 --jsonl
 python tools/uw.py sweep --island --pairs 2 --seed 251 --full-prep --cyborg-bond shroud --alien-bond evolve
 python tools/uw.py gallery --island waterfall gorge lip plunge spray cascade riffle ford creek outflow surf --at-ms 7860 --output out/water
+python tools/uw.py listen --island --view waterfall gorge plunge riffle cascade --output out/cascade.wav
 python tools/uw.py gallery --island camp camp-north bower river fieldcraft wood-bundle timber hidden --output out/woods
 python tools/uw.py gallery --island shorebear bear-head bear-step bear-warning bond bond-alien bond-locked --output out/details
 ```
@@ -58,6 +59,7 @@ with Session(island=True) as match:
 - The two camp recipes are mutually exclusive. Both cost two fibre and two tideglass. Read `field.bond` for `none`, `evolve` or `shroud`. The role-specific names are in `capabilities.recipes`. A failed payment leaves inventory unchanged. Rematches clear the bond and exchange player seats.
 - `map.rain_hall.approach` lists the bridge waypoints from east to west in metres. The shared pool accepts either bond in the hunt. `map.rain_hall.cache` indexes the only deposit inside. Check `state.island.depleted` before committing to the crossing.
 - Use `--at-ms` on a named `gallery` or `capture` view to compare the same instant in the rain, surf and falls. `pace --view waterfall --island --at-ms 7860` begins its motion sample there. The range is 0 to 3,600,000 milliseconds. Replay views take their time from the recorded tick.
+- `listen --view` writes six seconds of stereo ambience per camera in order, with the same mixer as live play. Use `listen --replay` for footsteps and match events. Both paths keep existing output files intact.
 - The four drops share [one profile](include/undertow/cascade.hpp) with the terrain and [stream mesh](src/client/runoff.hpp). The [spray shader](shaders/falls.hlsl) follows each stream from its lip to impact. Inspect `lip` for shelf contact, `plunge` for spray and `ford` for a crossing.
 - The UTW3 world file includes foliage density and solid overhead surfaces. Rebuild the cooker, server and clients together when updating an older checkout. After a change to island ground, cover or supplies, regenerate frozen island recordings from their input scenarios. Replaying a recording against a different map ID fails by design.
 - `map.creek` samples the western stream from the falls to the river. `players[i].water_depth_m` uses the local stream or tide. Use `gallery --island creek causeway aisle pool overlook --output out/crossing` for the ground-level route.

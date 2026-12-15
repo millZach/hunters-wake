@@ -161,6 +161,7 @@ int run(Options opt) {
             "  --metrics  Print a local timing report. --probe --join --frames N runs without a GPU.\n"
             "  --width W --height H --fps N --no-vsync --no-taa --silent --hud --captions --stats\n"
             "  --listen file.wav --replay input.jsonl [--seat 0|1] [--from-tick N]  Offline stereo mix\n"
+            "  --listen file.wav --island --view waterfall --view riffle  Six seconds per view\n"
             "  --speakers  Use conventional stereo instead of measured headphone responses\n"
             "  --audio-devices  List playback devices. --audio-device N routes this player even in the background.\n"
             "  --pad N  controller number 1 to 8, 0 disables. Duel assigns the first pad to the right window.\n"
@@ -231,7 +232,8 @@ int run(Options opt) {
     Telemetry metrics;
     Renderer renderer(win,opt.map.parent_path(),scene,world,opt.vsync,opt.metrics?&metrics:nullptr);
     scene={};
-    Sound audio(world,opt.map.parent_path(),!opt.silent&&!inspect&&(!opt.hidden||opt.audioDevice>=0),opt.audioDevice,opt.speakers);
+    const bool tour=opt.motion&&opt.island&&!opt.shot.empty()&&!opt.hidden;
+    Sound audio(world,opt.map.parent_path(),!opt.silent&&(!inspect||tour)&&(!opt.hidden||opt.audioDevice>=0),opt.audioDevice,opt.speakers);
     PracticeServer server;
     RivalWindow rival;
     PracticePilot pilot;
@@ -423,6 +425,7 @@ int run(Options opt) {
             }
             audio.update(view,!opt.hidden && !(view.paused && view.help) && (focused||opt.audioDevice>=0));
         }
+        if(tour)audio.update(view,focused,true);
         inspection.prepare(view,frame,screenshot);
         if(renderer.present(view,screenshot)) {
             ++frame;screenshot.clear();

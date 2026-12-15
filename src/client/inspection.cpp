@@ -700,9 +700,15 @@ void Inspection::report(Telemetry& metrics,const View& view) const {
 
 int inspectOffscreen(const Options& opt,const World& world) {
     if(!opt.listen.empty()) {
-        if(opt.replay.empty() || opt.listen.extension()!=L".wav")
-            throw std::runtime_error("Use --listen file.wav with --replay commands.jsonl");
-        renderAudio(world,opt.map.parent_path(),opt.replay,opt.listen,opt.seat,opt.fromTick,opt.speakers);
+        if((opt.replay.empty()&&opt.studies.empty())||opt.listen.extension()!=L".wav"||
+           opt.studies.size()>24||(!opt.studies.empty()&&(opt.fromTick||opt.seat||opt.studyTime>=0)))
+            throw std::runtime_error("Use --listen file.wav with a replay or 1..24 named views");
+        std::vector<View> views;
+        if(!opt.studies.empty()) {
+            const auto rigs=readScene(opt.map,world.fingerprint).bind;
+            for(const auto& name:opt.studies)views.push_back(stationStudy(world,name,rigs));
+        }
+        renderAudio(world,opt.map.parent_path(),opt.replay,opt.listen,opt.seat,opt.fromTick,opt.speakers,views);
         return 0;
     }
     using Clock=std::chrono::steady_clock;

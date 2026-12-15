@@ -1,6 +1,7 @@
 #pragma once
 #include "view.hpp"
 #include <memory>
+#include <span>
 #include <filesystem>
 
 struct SDL_AudioStream;
@@ -15,11 +16,11 @@ public:
     ~Sound();
     Sound(const Sound&)=delete;
     Sound& operator=(const Sound&)=delete;
-    void update(View& view,bool inFocus);
+    void update(View& view,bool inFocus,bool ambience=false);
 private:
     SDL_AudioStream* stream{};
     std::unique_ptr<Mixer> mixer;
 };
 void renderAudio(const World&,const std::filesystem::path& data,const std::filesystem::path& replay,
-                 const std::filesystem::path& output,int seat,int firstTick,bool speakers);
+                 const std::filesystem::path& output,int seat,int firstTick,bool speakers,std::span<const View> views);
 } // namespace undertow

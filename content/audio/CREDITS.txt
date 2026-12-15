@@ -42,6 +42,17 @@ Water Splash and sand footsteps by peludo
 https://opengameart.org/content/water-splash-and-sand-footsteps
 Trimmed and resampled splash layers.
 
+falls.wav
+Waterfall_1.wav by kr-sound
+https://freesound.org/people/kr-sound/sounds/545507/
+A Scottish waterfall, filtered and crossfaded into a 29-second stereo loop.
+
+creek.wav
+Babbling brook by giddster
+https://freesound.org/people/giddster/sounds/805661/
+A stream in northern Sweden, filtered and crossfaded into a 23-second stereo loop.
+Both field recordings use the high-quality MP3 previews, resampled to 48 kHz.
+
 shore.wav
 Sea and river wave sounds by RandomMind
 https://opengameart.org/content/sea-and-river-wave-sounds

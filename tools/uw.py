@@ -427,10 +427,16 @@ def listen(args):
     render = inspector(island=args.island)
     if args.output.exists() or args.output.suffix.lower() != ".wav":
         raise ValueError("Choose a new .wav file for audio")
-    if not args.replay.is_file():
-        raise FileNotFoundError(args.replay)
-    command = [*render, "--replay", args.replay, "--seat", str(args.seat), "--listen", args.output,
-               "--from-tick", str(args.from_tick)]
+    command = [*render, "--listen", args.output]
+    if args.view:
+        if len(args.view) > 24 or args.seat or args.from_tick:
+            raise ValueError("Choose 1..24 named views without --seat or --from-tick")
+        for name in args.view:
+            command.extend(["--view", name])
+    else:
+        if not args.replay.is_file():
+            raise FileNotFoundError(args.replay)
+        command.extend(["--replay", args.replay, "--seat", str(args.seat), "--from-tick", str(args.from_tick)])
     if args.speakers:
         command.append("--speakers")
     run = subprocess.run(command, capture_output=True, text=True, timeout=120, errors="replace")
@@ -439,7 +445,7 @@ def listen(args):
     import wave
     metrics = next((json.loads(line[9:]) for line in run.stdout.splitlines() if line.startswith("UW_AUDIO ")), None)
     with wave.open(str(args.output), "rb") as mix:
-        emit(ok=True, path=str(args.output.resolve()), seat=args.seat, hz=mix.getframerate(),
+        emit(ok=True, path=str(args.output.resolve()), seat=None if args.view else args.seat, views=args.view, hz=mix.getframerate(),
              mix="speakers" if args.speakers else "headphones",
              channels=mix.getnchannels(), frames=mix.getnframes(),
              duration=mix.getnframes()/mix.getframerate(), metrics=metrics,
@@ -616,9 +622,11 @@ def cli():
     p = command("freeze", freeze, "Save and verify exact inputs so changes to practice AI cannot alter a replay.")
     p.add_argument("--file", type=Path, required=True, help="Existing scenario or recording.")
     p.add_argument("--output", type=Path, required=True, help="New .jsonl replay.")
-    p = command("listen", listen, "Export stereo game audio from a replay without opening a window.")
+    p = command("listen", listen, "Export a stereo replay or six seconds of ambience per view without an audio device.")
     p.add_argument("--speakers", action="store_true", help="Use the speaker mix. Default is headphones.")
-    p.add_argument("--replay", type=Path, required=True)
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--replay", type=Path)
+    source.add_argument("--view", nargs="+", choices=VIEWS, metavar="NAME", help="One to 24 cameras, in order.")
     p.add_argument("--seat", type=int, choices=(0,1), default=0)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--from-tick", type=int, default=0, help="Skip ticks through this tick before starting the mix.")
