@@ -18,6 +18,7 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
     :map(bin/"data"/"station.utw") {
     setup=argc==1;
     std::wstring first=L"kestrel",second;
+    bool choseHunter=false;
     for(int i=1;i<argc;++i) {
         const auto a=fs::path(argv[i]).wstring();
         auto argument=[&]() -> fs::path {
@@ -38,8 +39,8 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
         else if(a==L"--port")network.port=std::uint16_t(number(1,65535));
         else if(a==L"--impaired")network.impaired=true;
         else if(a==L"--practice")join=false;
-        else if(a==L"--role")first=value();
-        else if(a==L"--opponent")second=value();
+        else if(a==L"--role"){first=value();choseHunter=true;}
+        else if(a==L"--opponent"){second=value();choseHunter=true;}
         else if(a==L"--difficulty") {
             const auto mode=value();
             if(mode==L"relaxed")network.difficulty=Difficulty::Relaxed;
@@ -138,7 +139,7 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
         if(join||pilot||hidden||frames||!side.empty()||!replay.empty()||!shot.empty()||!listen.empty()||offscreen||probe)
             throw std::runtime_error("Open --setup without a replay, connection or automated run");
         island=true;
-        if(argc==1||(argc==2&&(std::wstring_view(argv[1])==L"--setup"||std::wstring_view(argv[1])==L"--duel-setup"))) {
+        if(!choseHunter) {
             first=L"rook";second=L"sail";
         }
     }
