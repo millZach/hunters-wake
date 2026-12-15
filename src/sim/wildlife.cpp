@@ -33,10 +33,16 @@ void sim::conceal(const World& w,const Match& m,Hunter& p,const Input& in) {
     // The original cyborg is steadier at distance. Kestrel cycles her
     // lateral evasion faster without changing its travel or animation.
     if(p.role==Role::Cyborg) {
-        if(!m.roster.rook&&p.burst&&!sidestepping(p)&&p.burst%3==1)--p.burst;
+        if(p.burst&&!sidestepping(p)) {
+            if(!m.roster.rook&&p.burst%3==1)--p.burst;
+            if(k.hushed()&&p.burst>1)--p.burst;
+        }
         return;
     }
-    if(m.roster.sail&&p.pulse&&!recovering(p)&&p.pulse%4==2)--p.pulse;
+    if(p.pulse&&!recovering(p)) {
+        if(m.roster.sail&&p.pulse%4==2)--p.pulse;
+        if(k.hushed()&&p.pulse>1)--p.pulse;
+    }
     const bool broken=p.escape||p.vault||k.snared||k.wound>45||k.cooldown||veiled(p)||
                       (in.buttons&(Strike|Focus|Jump|Interact|craftMask));
     if(broken){k.shade=0;return;}
@@ -48,7 +54,7 @@ void sim::conceal(const World& w,const Match& m,Hunter& p,const Input& in) {
     // Starting in the open grants no pigment. Standing still out of cover
     // bleeds it off as well, and the same revealing actions still break it.
     const bool held=k.hushed()&&p.grounded&&p.crouched;
-    int next=std::clamp(goal,int(k.shade)-(held?1:5),int(k.shade)+(m.roster.sail?3:2));
+    int next=std::clamp(goal,int(k.shade)-(held?1:5),int(k.shade)+(m.roster.sail?3:2)+(held?2:0));
     k.shade=std::uint8_t(next);
 }
 
@@ -123,10 +129,20 @@ Mark acquire(const World& w,const Match& m,int seat,const Input& in) {
             auto base=bodyOrigin(q);
             bool low=q.crouched;
             const auto age=m.tick-in.viewTick;
-            if(far&&in.viewTick&&age&&age<=maxViewAge) {
-                const auto& t=m.trail[in.viewTick%maxViewAge];
-                if(t.tick==in.viewTick && t.visible && flatDistance(eye,base)<=span &&
-                   lineOfSight(w,m,eye,above(base,.67f*height(q)))) {base=t.base;low=t.low;}
+            if(in.viewTick&&age&&age<=maxViewAge) {
+                const auto& t=(far?m.trail:m.cyborgTrail)[in.viewTick%maxViewAge];
+                // Use only server-recorded poses. For close contact allow a
+                // small change in bearing, never a completed dodge or a hit
+                // through today's terrain, wall, recall or height change.
+                const float gap=flatDistance(eye,base);
+                const Vec3 from=far?eye:above(p.feet,.76f);
+                const bool near=!far&&!sidestepping(q)&&!q.vault&&
+                    gap<=clawReach(m,p)+.19f&&flatDistance(base,t.base)<.69f&&
+                    std::abs(base.y-t.base.y)<.39f;
+                if(t.tick==in.viewTick&&t.visible&&(far?gap<=span:near)&&
+                   lineOfSight(w,m,from,above(base,(far?.67f:.64f)*height(q)))) {
+                    base=t.base;low=t.low;
+                }
             }
             test(rivalId,base,(low?sim::low:standing)-.059f,.337f,concealment(q));
         }
@@ -147,14 +163,29 @@ void attack(const World& w,Match& m,int seat,const Input& input) {
     auto clear=[&]{p.focus=0;p.grace=p.reachAge=0;k.target=-1;};
     if(!active||busy){clear();return;}
     Mark target=acquire(w,m,seat,input);
-    if(target.id<0){clear();return;}
+    // Stillwake can keep a partial track through a brief aim correction.
+    // Cover, a broken hold and a veil discard it immediately. No progress
+    // is earned during the correction, and changing targets starts over.
+    if(target.id<0) {
+        if(longRange&&k.hushed()&&p.grace&&k.target==rivalId) {
+            const auto& q=m.players[1-seat];
+            const auto point=bodyOrigin(q);
+            if(!q.escape&&!veiled(q)&&flatDistance(p.feet,point)<=sightRange(m,p)&&
+               lineOfSight(w,m,eyes(p),above(point,.67f*height(q)))) {
+                --p.grace;return;
+            }
+        }
+        clear();return;
+    }
     if(k.target!=target.id){clear();k.target=std::int8_t(target.id);}
     if(longRange) {
         // A ray blocked by terrain or a broken track never completes a tag.
         // The prism is strongest at distance. Reduce its tracking rate
         // smoothly inside ten metres without changing its wildlife response.
         const float nearCost=target.id==rivalId?9.f*std::clamp((10.f-target.quality)/7.f,0.f,1.f):0.f;
-        const float duration=(k.scoped?26.f:34.f)-(k.empowered()?5.f:0.f)+nearCost;
+        const bool still=k.hushed()&&p.crouched&&p.grounded;
+        p.grace=k.hushed()?focusGrace:0;
+        const float duration=(k.scoped?26.f:34.f)-(still?6.f:k.empowered()?3.f:0.f)+nearCost;
         p.focus=std::min(1.f,p.focus+1.f/duration);
         if(p.focus<1.f-eps)return;
     } else {
@@ -163,12 +194,12 @@ void attack(const World& w,Match& m,int seat,const Input& input) {
         if(p.reachAge<reachTicks||target.quality>clawReach(m,p))return;
     }
     clear();
-    k.cooldown=std::uint8_t(longRange?(k.empowered()?26:32):m.roster.sail?32:36);
+    k.cooldown=std::uint8_t(longRange?(k.hushed()?23:k.empowered()?29:32):m.roster.sail?32:34);
     k.hit=23;k.shade=0;
     report(p,E::Landed);
     if(target.id==rivalId) {
-        int value=longRange?(k.scoped?38:34):m.roster.sail?39:46;
-        if(k.empowered())value+=longRange?9:12;
+        int value=longRange?(k.scoped?38:37):m.roster.sail?39:46;
+        if(k.empowered())value+=longRange?6:10;
         hurt(m,1-seat,value,false);
     } else {
         auto& b=m.field.bears[target.id];

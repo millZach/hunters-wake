@@ -170,7 +170,7 @@ void tag(Match& m,int winner) {
     }
     // A shelter is a one-use anchor. Its own volume has already passed the
     // placement, support and overlap tests. Consume it before returning there.
-    m.trail={};m.sightAge=0;
+    m.trail={};m.cyborgTrail={};m.sightAge=0;
     if(m.wild) {
         auto& kit=victim.pack;
         kit.health=100;kit.hit=kit.wound=kit.snared=kit.shade=kit.cooldown=0;
@@ -276,8 +276,13 @@ bool advanceReach(const World& w,const Match& m,Hunter& a,const Hunter& c,bool s
 void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
     m.sightAge=0;
     if(m.phase==Phase::Hunt) {
-        const auto& mantle=m.players[m.players[0].role==Role::Alien?0:1];
+        const int alien=m.players[0].role==Role::Alien?0:1;
+        const auto& mantle=m.players[alien];
         m.trail[m.tick%maxViewAge]={bodyOrigin(mantle),m.tick,mantle.crouched,!veiled(mantle)&&!mantle.escape};
+        if(m.wild) {
+            const auto& c=m.players[1-alien];
+            m.cyborgTrail[m.tick%maxViewAge]={bodyOrigin(c),m.tick,c.crouched,!sidestepping(c)&&!c.escape};
+        }
     }
     ++m.tick;
     for (int i = 0; i < 2; ++i) {

@@ -214,7 +214,7 @@ class Server {
                 return;
             }
             const auto age=match.tick+1-input.viewTick;
-            if(!(input.buttons&Focus) || match.players[c.seat].role!=Role::Cyborg ||
+            if(!needsView(match,match.players[c.seat],input) ||
                !age || age>(c.impaired?maxViewAge:9u))input.viewTick=0;
         }
         if (options.practice && match.players[1].active) in[1] = pilot.sample(world,match,1);

@@ -98,11 +98,17 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     const bool alien=p.role==Role::Alien;
     if(round!=m.round||last>m.tick||m.phase==Phase::Waiting||!p.active) {
         reset(seed,plan);round=m.round;
-        key=seed*982451653u+unsigned(seat)*113u+round*721u;
+        // Keep each role's plan and temperament when a test swaps camps.
+        key=seed*982451653u+unsigned(alien)*113u+round*721u;
         key^=key>>15;key*=0x9e3779b9u;key^=key>>16;
         tactic=plan.tactic==Tactic::Auto?Tactic(1+key%4):plan.tactic;
         lastProgress=p.feet;last=m.tick;
-    } else if(last==m.tick)return previous;
+    } else if(last==m.tick) {
+        // A second render of one snapshot cannot spend another kit item.
+        auto held=previous;
+        held.buttons&=~onceMask;
+        return held;
+    }
     const auto lapse=std::clamp(m.tick-last,1u,6u);
     last=m.tick;
     const bool easy=plan.difficulty==Difficulty::Relaxed;
@@ -163,7 +169,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     const float arcToRival=std::abs(std::remainder(bearing(feet,sight)-p.yaw,tau));
     // Both hunters can hear the start of a track, but a warning alone
     // conveys neither a position nor the hidden rival's aim.
-    const bool tracked=alien&&rival.pack.target==int(herdSize)&&rival.focus>0;
+    const bool tracked=alien&&focusWarning(m,rival)>0;
     if(tracked&&!warningSince)warningSince=m.tick;
     if(!tracked)warningSince=0;
     const bool alarm=warningSince&&m.tick-warningSince>=(hard?13u:easy?28u:21u)+(key^warningSince)%14u;
@@ -209,20 +215,23 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             }
             float arc=std::abs(std::remainder(bearing(feet,target)-cmd.yaw,tau));
             if(arc<1.02f&&alert&&gap<clawReach(m,p)+.63f)cmd.buttons|=Strike;
-            if(duel&&!p.pulse&&gap>7&&gap<21&&alert)cmd.buttons|=Focus;
-            else if(duel&&gap>16&&!recovering(p)&&!k.wound&&(s.canopy(feet)>.56f||(k.hushed()&&k.shade>25))&&tactic!=Tactic::Rush)
+            if(duel&&!p.pulse&&gap>7&&gap<21&&alert&&(!k.hushed()||k.shade<56||tracked))
+                cmd.buttons|=Focus;
+            else if(duel&&gap>(k.hushed()?10.f:16.f)&&!recovering(p)&&!k.wound&&
+                    (s.canopy(feet)>.56f||(k.hushed()&&k.shade>25))&&(k.hushed()||tactic!=Tactic::Rush))
                 cmd.buttons|=Crouch;
         } else {
             face(target,true);
             if(gap<7.f)cmd.forward=-.71f;
-            if(duel&&gap<4.f&&!p.burst&&alert&&seenTicks>23) {
+            if(duel&&gap<4.f&&!p.burst&&alert&&seenTicks>23&&p.focus<.57f) {
                 cmd.buttons|=Sprint;cmd.strafe=(key&1)?1.f:-1.f;cmd.forward=0;
             } else if(alert) {
                 if(gap>13||!duel)cmd.buttons|=Scope;
+                if(duel&&k.hushed()&&!sidestepping(p))cmd.buttons|=Crouch;
                 if(duel) {
                     const float jitter=hard?.0036f:easy?.015f:.0081f;
                     const float fatigue=.42f+.58f*math::cos(float(m.tick%8192)*.025f);
-                    cmd.yaw+=jitter*fatigue*math::sin(float(m.tick%8192)*.081f+seat);
+                    cmd.yaw+=jitter*fatigue*math::sin(float(m.tick%8192)*.081f+float((key>>15)&7u));
                     // Reposition when a rail or a trunk defeats an otherwise
                     // plausible track, rather than waiting out the whole hunt.
                     if(seenTicks>253&&k.hit==0&&k.cooldown==0&&p.focus<.18f) {

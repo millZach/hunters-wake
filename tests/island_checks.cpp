@@ -121,6 +121,13 @@ void bindings(const World& w) {
     for(int i=0;i<24;++i) {step(w,m,in);step(w,control,in);}
     check(m.players[0].velocity.z<control.players[0].velocity.z-.38f,"Stillwake speed");
     check(m.players[1].pack.shade>=56&&control.players[1].pack.shade==0,"Brineveil needs prior cover");
+    auto& source=m.players[0];
+    source.pack.target=int(herdSize);source.focus=.34f;
+    check(!focusWarning(m,source),"Stillwake revealed the start of a low track");
+    source.focus=.54f;
+    check(focusWarning(m,source)>0,"Stillwake removed the whole warning");
+    source.pack.target=1;
+    check(!focusWarning(m,source),"tracking wildlife warned the rival");
     in[1].buttons=Strike;
     step(w,m,in);
     check(!m.players[1].pack.shade,"Brineveil survived commitment");
@@ -173,8 +180,42 @@ void duel(const World& w) {
     for(int i=0;i<35;++i)step(w,m,input);
     check(m.players[1].pack.health==65&&m.players[0].pack.cooldown,"Mantle armor");
     m=face(1.47f);m.roster.sail=true;m.players[0].pack.bond=Bond::Power;
-    for(int i=0;i<30;++i)step(w,m,input);
-    check(m.players[1].pack.health==53&&m.players[0].pack.cooldown,"tideglass bond");
+    for(int i=0;i<31;++i)step(w,m,input);
+    check(m.players[1].pack.health==100,"prism finished before its close focus time");
+    step(w,m,input);
+    check(m.players[1].pack.health==56&&m.players[0].pack.cooldown,"tideglass bond");
+
+    // The contact at the end of a tap uses the displayed cyborg pose.
+    // A fresh wall, dodge, stale date or larger escape wins immediately.
+    m=face(1.91f);input={};input[1].yaw=3.14159265f;input[1].buttons=Strike;
+    for(int i=0;i<reachTicks-1;++i)step(w,m,input);
+    input[1].buttons=0;input[1].viewTick=m.tick-6;
+    check(needsView(m,m.players[1],input[1]),"tap lost its displayed pose");
+    auto delayed=[&](Match test,unsigned date) {
+        auto dated=input;dated[1].viewTick=date;
+        step(w,test,dated);return test.players[0].pack.health;
+    };
+    m.players[0].feet.z+=.19f;
+    check(delayed(m,0)==100&&delayed(m,input[1].viewTick)==54,"bounded close contact");
+    auto blocked=m;blocked.field.walls[0][0]={{origin.x,origin.y,origin.z-.84f},true};
+    check(delayed(blocked,input[1].viewTick)==100,"delayed through barricade");
+    blocked=m;blocked.players[0].burst=sidestepCycle;
+    check(delayed(blocked,input[1].viewTick)==100,"delayed through dodge");
+    check(delayed(m,m.tick-maxViewAge)==100,"stale contact");
+    m.players[0].feet.z+=.14f;
+    check(delayed(m,input[1].viewTick)==100,"delayed contact too far");
+
+    m=face(3.2f);m.players[0].pack.bond=Bond::Stealth;
+    input={};input[0].buttons=Focus|Crouch;
+    for(int i=0;i<14;++i)step(w,m,input);
+    const float held=m.players[0].focus;
+    input[0].yaw=1.f;step(w,m,input);
+    check(held>0&&m.players[0].focus==held&&m.players[0].grace==focusGrace-1,"brief correction");
+    auto interrupted=m;interrupted.field.walls[0][0]={{origin.x,origin.y,origin.z-1.6f},true};
+    step(w,interrupted,input);
+    check(!interrupted.players[0].focus,"Stillwake tracked through a wall");
+    for(int i=0;i<focusGrace;++i)step(w,m,input);
+    check(!m.players[0].focus,"correction exceeded its window");
 }
 void cover(const World& w) {
     auto m=alive(w);auto& alien=m.players[1];Vec3 shade{};

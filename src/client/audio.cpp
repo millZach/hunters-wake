@@ -393,10 +393,10 @@ class Mixer {
             chime(v,"Ready tone");
             tone(i==v.seat?542.f:723.f,.18f,.071f,50);
         }
-        if((me.focus>0 && !last.players[v.seat].focus) ||
-           (m.players[1-v.seat].focus>0 && !last.players[1-v.seat].focus))lockRhythm=0;
-        if(m.players[1-v.seat].focus>0 && last.players[1-v.seat].focus==0 &&
-           (!m.wild||m.players[1-v.seat].pack.target==int(herdSize))) {
+        const bool newTrack=focusWarning(m,m.players[1-v.seat])>0 &&
+                            !focusWarning(last,last.players[1-v.seat]);
+        if((me.focus>0 && !last.players[v.seat].focus)||newTrack)lockRhythm=0;
+        if(newTrack) {
             caption(v,"Tracking warning",4,local,1.f,false,Hint::Tracking);
             tone(265,.22f,.046f,114);play(Servo+2,local,.17f,.69f);
         }
@@ -526,7 +526,7 @@ public:
             for(auto& q:voices)if(q.clip>=0 && q.direction.active)
                 q.direction.aim(field,q.direction.origin-listener,v.yaw,v.pitch);
         }
-        const bool warning=other.focus>0&&(!v.match.wild||other.pack.target==int(herdSize));
+        const bool warning=focusWarning(v.match,other)>0;
         const float showerGain=v.match.wild?.58f+.62f*rainfall(v.match):1.f;
         const float target=audible&&v.connected?1.88f*v.volume:0;
         const float covered=sheltered(me.feet)?1.f:0.f;

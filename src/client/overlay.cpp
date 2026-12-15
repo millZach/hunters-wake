@@ -204,7 +204,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
             "Recover 48 health once the wound settles.",
             "Leave a trail of false footsteps for eight seconds.",
             synth?"Focus faster and reach farther.":"Reach farther and strike harder.",
-            synth?"Muffle steps and move faster while crouched.":"Keep camouflage briefly between bushes."};
+            synth?"Quiet steps. Crouch to delay the tracking cue.":"Keep camouflage in gaps. Recover pulse sooner."};
         label(info[pick],372,16,white);
         Vec3 site;
         const auto why=craftCheck(*world,m,v.seat,selected,site);
@@ -389,7 +389,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         } else {
             const float breath=s*(50+2*std::sin(v.seconds*2.2f));
             const auto& foe=m.players[1-v.seat];
-            const float tracked=m.wild&&foe.pack.target!=int(herdSize)?0.f:foe.focus;
+            const float tracked=focusWarning(m,foe);
             for(float a:{0.f,pi}) {
                 arc(middle,breath,a-.36f,a+.36f,{.064,.042,.018,.79},4.f*s);
                 arc(middle,breath,a-.36f,a+.36f,amber,(v.contrast?3.1f:2.f)*s);
@@ -403,7 +403,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         const char* hint=nullptr;
         const auto& rival=m.players[1-v.seat];
         if(me.escape||rival.escape)hint=me.escape?"Recalled   /   Break away":"Rival recalled";
-        else if(!synth && rival.focus>0&&(!m.wild||rival.pack.target==int(herdSize))) {
+        else if(!synth && focusWarning(m,rival)>0) {
             if(!caption || v.cue.hint!=View::Cue::Hint::Tracking)hint="Tracked";
         } else if(!synth && recovering(me)) {
             if(!veiled(me))hint="Recovering";
@@ -467,7 +467,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                     std::snprintf(buf,sizeof buf,"%s    Build recall shelter",v.pad?"Y":v.keys[8].c_str());hint=buf;
                 } else if(k.goods[2]>=2&&!k.bonded())hint="Bind tideglass at camp or shelter";
                 else if(prep&&k.harvests==0)hint="Look for bound wood and tall fibre stalks";
-                else if(synth||(!recovering(me)&&!rival.focus))hint=nullptr;
+                else if(synth||(!recovering(me)&&!focusWarning(m,rival)))hint=nullptr;
             }
             if(hint)msg(hint,float(height)-68*s,17,white);
             char stat[128];

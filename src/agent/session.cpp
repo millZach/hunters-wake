@@ -202,6 +202,7 @@ Json snapshot(const World& w, const Match& m) {
         auto pose=m.players[seat];
         const bool mantle=pose.role==Role::Alien;
         if(w.land) {
+            player["field"]["tracking_warning"]=focusWarning(m,m.players[1-seat])>0;
             player["can_reach"]=canStrikeRival(w,m,seat,false);
             player["can_tag"]=canStrikeRival(w,m,seat,true);
             player["tag_available"]=player["tag_available"].get<bool>()&&!p.pack.cooldown;
@@ -298,7 +299,7 @@ Json info(const World& world){
         options["step"]="1 to 18000 ticks. until=result stops on the first result. Craft, interact, jump and ready pulse once per step.";
         rules["cyborg"]="Hold focus to charge. Scope extends range. Each hit has a cooldown. Rook projects farther. Kestrel sidesteps sooner.";
         rules["alien"]="Strike at close range, focus pulses. Crouch in foliage for camouflage. Sail blends sooner and creeps faster. Mantle has more reach and resists damage.";
-        rules["bonds"]="At camp or shelter choose one bond for this hunt. Evolve improves reach and power. Shroud gives the cyborg quieter travel and a faster crouch or preserves alien camouflage between bushes.";
+        rules["bonds"]="At camp or shelter choose one bond for this hunt. Evolve improves reach and power. Shroud shortens the evasive cooldown. It gives cyborgs quiet steps and a delayed focus cue while crouched, or carries alien camouflage across gaps.";
         rules["shelter"]="One reserve life at a crafted shelter. Open the hunt early by readying after both hunters have built one.";
         rules["lure"]="Decoy spends one fibre to draw nearby shorebears away.";
         rules["beacon"]="The centre deck opens for control in the final 75 seconds. Hold for seven uncontested seconds.";

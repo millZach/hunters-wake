@@ -203,7 +203,7 @@ void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
                 peer.send(input,true);
                 continue;
             }
-            if(!input.viewTick && !remote.empty() && (input.buttons&Focus)) {
+            if(!input.viewTick && !remote.empty() && needsView(state,state.players[seat],input)) {
                 // Date the pose on the previous frame, not a newly polled
                 // snapshot which the player has not yet seen.
                 const float at=std::clamp(time-delta-clockOffset-2.15f/snapshotRate,

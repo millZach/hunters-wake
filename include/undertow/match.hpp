@@ -90,12 +90,26 @@ struct Match {
     std::array<std::uint16_t, 2> score{};
     // Authoritative target history. Never accept target positions from peers.
     struct Sight {Vec3 base; std::uint32_t tick; bool low, visible;};
-    std::array<Sight,maxViewAge> trail{};
+    std::array<Sight,maxViewAge> trail{},cyborgTrail{};
     std::uint8_t sightAge{};
     Roster roster{};
     bool wild{};
     Wilderness field{};
 };
+// A tap starts a committed reach. Keep dating the displayed pose
+// throughout that movement, including the frames after the release.
+inline bool needsView(const Match& m,const Hunter& p,const Input& in) {
+    if(p.role==Role::Cyborg)return (in.buttons&Focus)!=0;
+    return m.wild&&((in.buttons&Strike)||(p.reachAge&&p.reachAge<reachTicks));
+}
+// One source for the cue in the sound mix, captions, optional senses
+// and practice opponent. Wildlife focus never warns a hidden rival.
+inline float focusWarning(const Match& m,const Hunter& source) {
+    if(!m.wild)return source.focus;
+    if(source.pack.target!=int(herdSize))return 0;
+    if(source.crouched&&source.pack.hushed()&&source.focus<.5f)return 0;
+    return source.focus;
+}
 // Quiet the steps that would have made noise. Dry travel, standing still,
 // crouching and the louder pulse leave the rest of the charge intact.
 inline bool quietWading(const Match& m,const Hunter& p) {
