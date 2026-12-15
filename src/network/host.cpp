@@ -80,6 +80,9 @@ class Server {
     std::ofstream recording;
     std::vector<FrameInputs> frames;
     bool firstBlock=true;
+    void resetPilot() {
+        pilot.reset(options.seed,{.difficulty=options.difficulty,.readiness=Readiness::FollowPlayer});
+    }
     void flushFrames() {
         if(frames.empty())return;
         recording << encodeRecording(world,match,frames,firstBlock) << std::flush;
@@ -137,7 +140,7 @@ class Server {
             fresh.players[other].ack = previous.ack;
         }
         match = fresh;
-        pilot.reset(options.seed,{Tactic::Auto,options.difficulty});
+        resetPilot();
         client.seat = -1;
     }
 
@@ -232,7 +235,7 @@ class Server {
 public:
     Server(const World& w, NetworkOptions opts,const std::filesystem::path& path)
         : world(w),options(opts),match(initialMatch()) {
-        pilot.reset(options.seed,{Tactic::Auto,options.difficulty});
+        resetPilot();
         if(!path.empty()) {
             if(path.extension()!=L".jsonl" || std::filesystem::exists(path))
                 throw std::runtime_error("Choose a new .jsonl recording file");

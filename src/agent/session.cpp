@@ -661,7 +661,7 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
             plans[seat].difficulty=Difficulty(option(j,"levels",seat,levels,1));
             plans[seat].spare=SparePlan(option(j,"spares",seat,spares,0));
             plans[seat].bond=BondPlan(option(j,"bonds",seat,bonds,0));
-            plans[seat].fullPrep=j.value("full_prep",false);
+            if(j.value("full_prep",false))plans[seat].readiness=Readiness::FullTime;
         }
         const auto origin=j.contains("tick")?j.at("tick"):Json(0);
         if(!origin.is_number_integer() || origin<0 || origin>4294967295ull)

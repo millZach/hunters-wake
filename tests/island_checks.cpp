@@ -254,7 +254,39 @@ void practiceTrail(const World& w) {
     q.feet.x=x-2.2f;
     check(e.yaw>left.sample(w,m,0).yaw,"missed a later footfall");
 }
+void practiceReadiness(const World& w) {
+    auto staging=alive(w);
+    staging.tick=61*tickRate;staging.remaining-=staging.tick;
+    for(auto& hunter:staging.players) {hunter.deployed=true;hunter.pack.harvests=6;}
+    PracticePilot solo,automatic,timed;
+    solo.reset(2,{.readiness=Readiness::FollowPlayer});
+    timed.reset(2,{.readiness=Readiness::FullTime});
+    check(!(solo.sample(w,staging,1).buttons&Ready),"solo opponent offered release early");
+    check(automatic.sample(w,staging,1).buttons&Ready,"two independent pilots wait for each other");
+    staging.players[0].ready=true;
+    ++staging.tick;
+    auto go=solo.sample(w,staging,1);
+    check(go.buttons&Ready,"solo opponent ignored the player's signal");
+    check(!(timed.sample(w,staging,1).buttons&Ready),"timed rehearsal ended early");
+    step(w,staging,{{{},go}});
+    check(staging.phase==Phase::Hunt,"confirmed solo release");
+}
 void practiceInventory(const World& w) {
+    // Two different supplies can be picked up on consecutive decisions,
+    // even while an older snapshot still shows the first one.
+    auto gathering=alive(w);
+    auto& scout=gathering.players[0];
+    scout.feet=w.land->caches[0].feet;
+    gathering.tick=88;
+    PracticePilot collector;
+    check(collector.samplePredicted(w,gathering,0,scout).buttons&Interact,"missed starter supply");
+    gathering.tick+=8;
+    check(!(collector.samplePredicted(w,gathering,0,scout).buttons&Interact),"collected stale supply twice");
+    scout.feet=w.land->caches[1].feet;
+    gathering.tick+=2;
+    check(collector.samplePredicted(w,gathering,0,scout).buttons&Interact,"blocked a different supply");
+    gathering.tick+=26;
+    check(collector.samplePredicted(w,gathering,0,scout).buttons&Interact,"lost pickup cannot be retried");
     // With a delayed snapshot a second bandage at 96 health can waste
     // the fibre needed for a bond. A single wound should spend one pair.
     auto m=alive(w);
@@ -444,7 +476,7 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        overhead(w);prepare(w);snareForecast(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceInventory(w);practiceDodge(w);practiceTrail(w);
+        overhead(w);prepare(w);snareForecast(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceReadiness(w);practiceInventory(w);practiceDodge(w);practiceTrail(w);
         std::cout<<"Island opening, split, contested supply, build, craft, Rain Hall, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

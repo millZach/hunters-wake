@@ -148,12 +148,13 @@ enum class Difficulty : std::uint8_t { Relaxed, Standard, Veteran };
 // It never grants an item or extends preparation.
 enum class SparePlan : std::uint8_t { Auto, None, Lure, Seals };
 enum class BondPlan : std::uint8_t { Auto, None, Evolve, Shroud };
+enum class Readiness : std::uint8_t { Offer, FollowPlayer, FullTime };
 struct PracticePlan {
     Tactic tactic{Tactic::Auto};
     Difficulty difficulty{Difficulty::Standard};
     SparePlan spare{SparePlan::Auto};
     BondPlan bond{BondPlan::Auto};
-    bool fullPrep{};
+    Readiness readiness{Readiness::Offer};
 };
 // Each player owns its own memory. No process-wide mutable navigation or RNG.
 struct PracticePilot {
@@ -174,7 +175,7 @@ private:
     std::uint32_t round{}, key{}, last{}, perceived{}, stimulus{}, nextPlan{}, nextScan{}, began{}, nextDecision{};
     std::uint32_t concealUntil{},coverCheck{},warningSince{},regroupUntil{},listenUntil{},lureUntil{};
     std::uint32_t notice{},switchAt{};
-    int watchSide{},breach{};
+    int watchSide{},breach{},lastPickup{-1};
     Vec3 memory{}, waypoint{}, goal{}, lastProgress{}, lastSample{},refuge{},searchPoint{};
     std::vector<Vec3> path,walkable;
     std::uint64_t walkMap{};

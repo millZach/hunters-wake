@@ -236,8 +236,9 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         }
     };
     const auto readyAt=tickRate*(46u+(key>>13)%7u);
-    if(!plan.fullPrep&&p.deployed&&rival.deployed&&m.phase==Phase::Prepare&&!p.ready&&k.harvests>=6 &&
-       (rival.ready||m.remaining<islandPrep-readyAt))cmd.buttons|=Ready;
+    const bool offer=plan.readiness==Readiness::Offer&&m.remaining<islandPrep-readyAt;
+    if(plan.readiness!=Readiness::FullTime&&m.phase==Phase::Prepare&&!p.ready&&
+       p.deployed&&rival.deployed&&k.harvests>=6&&(rival.ready||offer))cmd.buttons|=Ready;
     const auto feet=p.feet;
     const float other=flatDistance(feet,rival.feet);
     const auto sight=above(bodyOrigin(rival),height(rival)*.66f);
@@ -327,8 +328,15 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     }
     // Collect a passing cache even when responding to wildlife. Avoid
     // giving away a concealed approach to pick up a spare item.
-    if(m.tick>=nextDecision&&(!alien||!k.shade||m.phase==Phase::Prepare)&&fieldPickup(w,m,seat)>=0) {
-        cmd.buttons|=Interact;nextDecision=m.tick+7;
+    if(m.tick>=nextDecision&&(!alien||!k.shade||m.phase==Phase::Prepare)) {
+        // A delayed inventory may still show the last cache as available.
+        // Wait for that pickup to settle, but allow a different one now.
+        const int site=fieldPickup(w,m,seat);
+        if(site>=0&&(site!=lastPickup||m.tick>=nextDecision+15)) {
+            cmd.buttons|=Interact;
+            lastPickup=site;
+            nextDecision=m.tick+7;
+        }
     }
     // Save two fibre for treatment or a bond. With enough for both
     // rings and a decoy as well, play for space earlier in the approach.
