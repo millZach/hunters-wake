@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Hunters Wake · Tideglass prototype</title>
+<!-- Three throwaway versions of the field kit. Where can two exclusive upgrades live without hiding the hunt? ?variant=A, B, C -->
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>
+*{box-sizing:border-box}body{margin:0;background:#071315;font:500 16px "Segoe UI",system-ui,sans-serif;color:#edf1ef}button{font:inherit;cursor:pointer;color:inherit;border:0;background:none}button:focus-visible{outline:2px solid var(--ink,#92e7dd)}main{height:calc(100dvh - 60px);min-height:405px;overflow:hidden;display:flex;position:relative;background:linear-gradient(#010a1233,transparent 47%,#020e1840),url(../../docs/wild-river.png) center/cover;--ink:#91efe8;--tint:rgba(4,20,24,.93);font-size:clamp(12px, min(1.5vw,2.45vh),22px)}
+h1,h2,p{margin:0}h2,.small{font-size:.8em;letter-spacing:.12em;text-transform:uppercase;color:var(--ink)}h1{font-size:2.28em;font-weight:400;line-height:1.25}.panel{padding:2em 3em;display:flex;flex-direction:column;justify-content:center;gap:.65em;background:var(--tint)}header{display:flex;justify-content:space-between;align-items:center;gap:2em;border-bottom:1px solid #f0f7f438;padding:0 0 .9em}header p{margin-top:.55em}.good{color:var(--ink)}.cost{color:#bdcecb;font-size:.87em;white-space:nowrap}.muted{color:#b0c5c4;font-size:.86em}.row{display:flex;justify-content:space-between;align-items:center;gap:1em;width:100%;line-height:1;padding:.52em .15em .52em .5em;text-align:left;border-inline-start:2px solid transparent}.on{border-color:var(--ink);color:var(--ink)}.row:hover{background:#fff1}.accent{color:var(--ink);margin:.9em 0 .47em}.action{background:var(--ink);color:#041417;padding:.68em 1.2em;font-weight:600;align-self:start;min-width:8em}.action:disabled{background:#344346;color:#bad0d0;cursor:default}.why{color:#ffc183}.desc{min-height:3.38em;margin:.6em 0 0;line-height:1.5}.desc p{font-size:.91em}.A{width:min(100%,32em);box-shadow:2em 0 6em #011513c9}.B{width:min(100%,57em);margin:auto;gap:1.25em}.split{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:2em}.detail{display:flex;flex-direction:column;justify-content:center;gap:1.12em;border-left:1px solid #ffffff30;padding-left:2em}.C{width:100%;align-self:end;padding:1.45em 2em}.rail{display:flex;gap:1em;justify-content:space-between}.rail .row{width:auto;display:grid;gap:.6em;border:none;border-top:2px solid transparent;padding:.75em 0 0}.rail .on{border-color:var(--ink)}.foot{display:flex;align-items:center;justify-content:space-between}.foot .action{align-self:center}nav{position:fixed;left:50%;bottom:7px;transform:translateX(-50%);padding:5px 10px;background:#eaf3f5;border-radius:25px;color:#0c1e21;display:flex;gap:.55em;align-items:center;white-space:nowrap;font-size:14px;box-shadow:0 1px 12px #0007}nav button{border-radius:22px;padding:6px 12px;background:#d2dfe1}nav b{min-width:10em;text-align:center}nav button:hover{background:#b6c8cc}
+@media(max-width:780px){.rail{display:grid;grid-template-columns:repeat(4,1fr)}.panel{padding:1.6em}.split{gap:.65em}nav{font-size:11px;gap:.1em;flex-wrap:wrap;width:max-content;max-width:100%;justify-content:center}nav button{padding:.5em .65em}.detail{padding-left:.82em}}
+</style></head><body><main></main>
+<nav aria-label="Prototype controls"><button id="prev">←</button><b></b><button id="next">→</button><button id="hunter">Switch hunter</button><button id="place">Leave camp</button><button id="reset">Reset</button></nav>
+<script>
+const $=selector=>document.querySelector(selector),u=new URL(location.href),q=u.searchParams
+let which=Math.max(0,['A','B','C'].indexOf(q.get('variant'))),alien=q.get('role')==='sail',selected=5,atCamp=true
+let inventory,bond,used,health
+const reset=()=>{inventory=[4,5,2];bond=-1;used=[];health=62}
+reset()
+const names=['wood','fibre','glass']
+function draw(){
+ const choices=[
+ ['Recall shelter',[2,1,0],'Return here once when your health runs out.'],
+ ['Barricade',[2,0,0],'Block movement and sight. Two per hunter.'],
+ ['Tide snare',[1,1,0],'Slow the first rival or shorebear to step inside.'],
+ ['Field dressing',[0,2,0],'Restore up to 48 health once the wound settles.'],
+ ['Echo lure',[0,1,0],'Leave eight seconds of false footsteps.'],
+ [alien?'Undertide spurs':'Orison prism',[0,2,2],alien?'Reach farther and strike harder.':'Focus faster and reach farther.'],
+ [alien?'Brineveil':'Stillwake',[0,2,2],alien?'Keep your camouflage briefly between bushes.':'Muffle steps and move faster while crouched.']]
+ const cost=values=>values.map((v,i)=>v?v+' '+names[i]:'').filter(Boolean).join('　')
+ const [title,need,desc]=choices[selected],gear=selected>=5
+ const why=gear&&bond!==-1?(bond===selected?'Equipped for this hunt':'Already bound to '+choices[bond][0]):gear&&!atCamp?'Return to camp or your shelter':used[selected]?'Already made':need.some((v,i)=>inventory[i]<v)?'More supplies needed':''
+ const sub=why|| (gear?'Choose one bond for this hunt.':'Ready to craft')
+ const header='<header><div><h2>Field kit　 /　 '+(alien?'Sail':'Rook')+'</h2><p>'+cost(inventory)+'</p></div><div>'+health+' HP</div></header>'
+ function rows(a,b){return choices.slice(a,b).map(([item,price],i)=>'<button data-i="'+(a+i)+'" class="row '+(selected===a+i?'on':'')+'">'+item+'<span class="cost">'+(a+i===bond?'Equipped':cost(price))+'</span></button>').join('')}
+ const list=rows(0,5)+'<div class="accent small">Tideglass  /  Choose one</div>'+rows(5,7)
+ const copy='<div class="desc"><p>'+desc+'</p><p class="'+(why&&bond!==selected?'why':'good')+'">'+sub+'</p></div>'
+ const make='<button class="action" '+(why?'disabled':'')+'>Enter　'+(gear?'Bind':'Craft')+'</button>'
+ const tip='<p class="muted">↑ ↓　Select　　 Tab　Close</p>'
+ function VariantA(){return '<section class="panel A">'+header+'<div>'+list+'</div>'+copy+make+tip+'</section>'}
+ function VariantB(){return '<section class="panel B">'+header+'<div class="split"><div>'+list+'</div><div class="detail"><h2>'+(gear?'Camp or shelter':'Fieldcraft')+'</h2><h1>'+title+'</h1>'+copy+make+'</div></div>'+tip+'</section>'}
+ function VariantC(){return '<section class="panel C">'+header+'<div class="rail">'+rows(0,7)+'</div><div class="foot">'+copy+make+'</div>'+tip+'</section>'}
+ const letter='ABC'[which];$('main').innerHTML=[VariantA,VariantB,VariantC][which]();$('main').style.setProperty('--ink',alien?'#ffc587':'#91efe8')
+ document.querySelectorAll('.row').forEach(el=>el.onclick=()=>{selected=+el.dataset.i;draw()})
+ $('.action').onclick=()=>{if(why)return;need.forEach((v,i)=>inventory[i]-=v);if(gear)bond=selected;used[selected]=true;if(selected===3)health=100;draw()}
+ $('nav b').textContent=letter+' · '+['Field guide','Comparison','Lower strip'][which]
+ $('#place').textContent=atCamp?'Leave camp':'Return to camp'
+ q.set('variant',letter);q.set('role',alien?'sail':'rook');history.replaceState(null,'',u)
+}
+function cycle(n){which=(which+n+3)%3;draw()}
+$('#prev').onclick=()=>cycle(-1);$('#next').onclick=()=>cycle(1)
+$('#place').onclick=()=>{atCamp=!atCamp;draw()}
+$('#hunter').onclick=()=>{alien=!alien;reset();draw()}
+$('#reset').onclick=()=>{reset();draw()}
+onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return
+ if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter'].includes(e.key))e.preventDefault()
+ if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1)
+ if(e.key==='ArrowUp'||e.key==='ArrowDown'){selected=(selected+(e.key==='ArrowUp'?6:1))%7;draw()}
+ if(e.key==='Enter')$('.action').click()}
+draw()
+</script></body></html>
