@@ -50,6 +50,12 @@ std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal,
     }
 
     auto base = bounds(w);
+    if(w.land) {
+        // Inside the station both modes use the same platform, ramps and
+        // underpass. Restrict the fine grid to that original concrete slab.
+        for(const auto& b:w.solids)if(b.shape==Shape::Solid&&b.hi.y<=.05f&&
+           overlaps(b,w.beacon,0,0)&&b.hi.x-b.lo.x>30) {base=b;break;}
+    }
     constexpr float spacing = .75f;
     const int nx = static_cast<int>((base.hi.x-base.lo.x)/spacing);
     const int nz = static_cast<int>((base.hi.z-base.lo.z)/spacing);
@@ -88,6 +94,10 @@ std::vector<Vec3> route(const World& w, const Match& m, int seat, Vec3 goal,
         bool free=true;
         for(const auto& hunter:m.players)if(hunter.deployed) {
             const auto b=cover(hunter.shelter);
+            if(overlaps(b,v)&&v.y<b.hi.y-eps&&v.y+standing>b.lo.y+eps)free=false;
+        }
+        if(m.wild)for(const auto& row:m.field.walls)for(const auto& part:row)if(part.active) {
+            const auto b=cover(part.at);
             if(overlaps(b,v)&&v.y<b.hi.y-eps&&v.y+standing>b.lo.y+eps)free=false;
         }
         if(!free)continue;

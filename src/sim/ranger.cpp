@@ -116,12 +116,26 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     const float side=seat?-1.f:1.f;
     Input cmd{p.ack+1,0,0,p.yaw,p.pitch*.85f,0};
     auto done=[&](const char* activity) {
+        // Blend into the approach before a rival sees us. A sprint on the
+        // exposed sand, a nearby threat or a pulse always takes precedence.
+        if(alien&&m.phase==Phase::Hunt&&m.remaining>beaconTicks&&tactic!=Tactic::Rush&&
+           !recovering(p)&&!p.escape&&!k.cooldown&&!k.snared&&!k.wound&&
+           (cmd.buttons&Sprint)&&!(cmd.buttons&(Interact|craftMask|Jump|Strike|Focus))&&
+           !seenTicks&&std::abs(p.feet.z-w.divideZ)<122.f&&
+           (s.canopy(p.feet)>.58f||(k.hushed()&&k.shade>34))) {
+            cmd.buttons=(cmd.buttons&~Sprint)|Crouch;
+        }
         intent=activity;previous=cmd;
         return cmd;
     };
     if(m.phase==Phase::Waiting)return done("arrival");
     if(m.phase==Phase::Result){cmd.buttons=Ready;return done("return");}
-    if(k.health<=63&&k.goods[1]>=2&&!k.wound&&!k.snared&&p.grounded)cmd.buttons|=Mend;
+    // A delayed snapshot can report the same wound for several decisions.
+    // Wait for inventory feedback before spending another two fibre.
+    if(k.health<=63&&k.goods[1]>=2&&!k.wound&&!k.snared&&p.grounded&&m.tick>=buildUntil) {
+        cmd.buttons|=Mend;
+        buildUntil=m.tick+26;
+    }
     auto face=[&](Vec3 target,bool aim=false) {
         const float rate=(easy?.056f:hard?.124f:.085f)*float(lapse);
         cmd.yaw=direction(p.yaw,bearing(p.feet,target),rate);
@@ -129,6 +143,24 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         cmd.pitch=direction(p.pitch,aim?pitch:std::clamp(pitch,-.27f,.23f),rate*.81f);
     };
     auto walk=[&](Vec3 to,bool fast=true) {
+        // The bridge has a single entrance. A local path search starting
+        // outside the cliffs must aim at that entrance, not at the wall
+        // nearest the pool. Use the same portal when returning to shore.
+        const auto inHall=[](Vec3 a) {
+            return a.x< -19.48f&&a.x> -54&&a.z>4.47f&&a.z<10.71f&&a.y>-.15f;
+        };
+        const Vec3 gate{-18.26f,-.14f,6.6f};
+        if(inHall(to)!=inHall(p.feet)&&flatDistance(p.feet,gate)>1.41f)to=gate;
+        const auto here=p.feet;
+        const bool station=here.x> -13.4f&&here.x<17.2f&&std::abs(here.z-w.beacon.z)<16.7f;
+        if(station!=hasSearch){nextPlan=0;hasSearch=station;path.clear();next=0;}
+        if(station) {
+            // Use both walkable floors here. A position under the receiver
+            // has exactly the same XZ as a position on the beacon.
+            turnTicks=lapse;
+            steer(w,m,seat,cmd,to,fast);
+            return;
+        }
         if(flatDistance(p.feet,to)<.68f)return;
         if(m.tick>=nextPlan || flatDistance(goal,to)>2.5f || next>=path.size()) {
             goal=to;trail(w,m,seat,to,path);next=0;nextPlan=m.tick+173;
@@ -161,8 +193,9 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             cmd.forward=.29f;cmd.strafe=failures%2?1.f:-1.f;cmd.buttons&=~Sprint;
         }
     };
+    const auto readyAt=tickRate*(46u+(key>>13)%7u);
     if(!plan.fullPrep&&p.deployed&&rival.deployed&&m.phase==Phase::Prepare&&!p.ready&&k.harvests>=6 &&
-       (rival.ready||m.remaining<unsigned(islandPrep-52*tickRate)))cmd.buttons|=Ready;
+       (rival.ready||m.remaining<islandPrep-readyAt))cmd.buttons|=Ready;
     const auto feet=p.feet;
     const float other=flatDistance(feet,rival.feet);
     const auto sight=above(bodyOrigin(rival),height(rival)*.66f);
@@ -172,16 +205,19 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     const bool tracked=alien&&focusWarning(m,rival)>0;
     if(tracked&&!warningSince)warningSince=m.tick;
     if(!tracked)warningSince=0;
-    const bool alarm=warningSince&&m.tick-warningSince>=(hard?13u:easy?28u:21u)+(key^warningSince)%14u;
-    if(alarm&&!p.pulse&&!k.snared)cmd.buttons|=Focus;
+    const bool alarm=warningSince&&m.tick-warningSince>=(hard?10u:easy?25u:14u)+(key^warningSince)%9u;
+    // Crossing the forest at a run gives a much poorer look at movement in
+    // distant foliage than a steady scan. Keep a sighting while tracking.
+    const bool scanning=k.scoped||seenTicks||math::hypot(p.velocity.x,p.velocity.z)<3.8f;
+    const float look=alien?87.f:scanning?(m.roster.rook?152.f:124.f):(m.roster.rook?112.f:94.f);
     const bool sees=m.phase==Phase::Hunt&&!rival.escape&&!veiled(rival)&&
         (arcToRival<1.57f||other<4.8f||seenTicks>0)&&
-        other<(alien?64.f:m.roster.rook?152.f:124.f)*(1.086f-.204f*rainfall(m))*(1.f-.95f*concealment(rival))+1.5f &&
+        other<look*(1.086f-.204f*rainfall(m))*(1.f-.95f*concealment(rival))+1.5f &&
         lineOfSight(w,m,eyes(p),sight);
     // Pursue the last seen location. Neither the planner nor the aim
     // routine uses a current rival position after sight has been lost.
     if(sees) {
-        memory=sight;stimulus=m.tick;seenTicks+=lapse;
+        memory=bodyOrigin(rival);stimulus=m.tick;seenTicks+=lapse;
     } else {
         seenTicks=0;
         const bool noisy=rival.splashing||math::hypot(rival.velocity.x,rival.velocity.z)>5.3f;
@@ -190,6 +226,42 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             memory=rival.feet;stimulus=m.tick;
         } else if(m.phase==Phase::Hunt&&lureBeat(rival)>=0&&flatDistance(rival.lureOrigin,feet)<24.f) {
             memory=rival.lureOrigin;stimulus=m.tick;
+        }
+    }
+    // If there is no visible source, the warning can still be answered.
+    // Hold a pulse at arm's length where its recovery would prevent a hit.
+    if(alarm&&!p.pulse&&!k.snared&&(!sees||other>5.4f))cmd.buttons|=Focus;
+    // A footfall below a platform is a poor reason to hold a corner.
+    // Step clear after a stalled pursuit, then acquire the next sighting
+    // from a fresh angle. Never abandon active control of the beacon.
+    if(m.phase==Phase::Hunt && !p.escape && !p.vault && !k.snared &&
+       !(m.remaining<=beaconTicks+25*tickRate&&onBeacon(w,p))) {
+        if(!perceived||flatDistance(lastSample,feet)>1.85f||k.hit||k.wound>48) {
+            perceived=m.tick;lastSample=feet;
+        }
+        if(m.tick-perceived>(alien?176u:239u)+(key>>5)%68u) {
+            float best=-1e6f;
+            const float away=stimulus?bearing(memory,feet):p.yaw;
+            for(int j=0;j<12;++j) {
+                const float offset=(j+(key&1?1:-1)*.44f)*(tau/12);
+                const float angle=away+offset;
+                const auto dx=math::sin(angle),dz=-math::cos(angle);
+                Vec3 at{feet.x+dx*4.8f,feet.y,feet.z+dz*4.8f};
+                if(!freeStep(w,m,seat,at))continue;
+                Vec3 near{feet.x+dx*1.6f,feet.y,feet.z+dz*1.6f};
+                const float score=math::cos(offset)+.66f*std::abs(math::sin(offset))+
+                    (freeStep(w,m,seat,near)?3.f:0.f)+(straight(w,m,seat,feet,at)?4.f:0.f);
+                if(score>best){best=score;refuge=at;}
+            }
+            if(best>-1e5f)listenUntil=m.tick+58;
+            perceived=m.tick;nextPlan=0;
+        }
+        if(m.tick<listenUntil && flatDistance(feet,refuge)>.71f) {
+            face(above(refuge,1.34f));
+            const float dir=bearing(feet,refuge)-cmd.yaw;
+            cmd.forward=math::cos(dir);cmd.strafe=math::sin(dir);
+            if(cmd.forward>.65f)cmd.buttons|=Sprint;
+            return done("reposition");
         }
     }
     const Shorebear* beast=nullptr;
@@ -211,13 +283,17 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             else {
                 face(target,true);
                 if(gap>clawReach(m,p)-.36f)cmd.forward=1;
+                if(duel&&gap>clawReach(m,p)+.46f)cmd.buttons|=Sprint;
+                if(duel&&rival.feet.y-feet.y>.71f&&gap>1.f&&p.grounded) {
+                    cmd.forward=1;cmd.buttons|=Jump;
+                }
                 if(!duel&&beast->warn&&beast->warn<21&&beast->warn>4)cmd.forward=-1;
             }
             float arc=std::abs(std::remainder(bearing(feet,target)-cmd.yaw,tau));
             if(arc<1.02f&&alert&&gap<clawReach(m,p)+.63f)cmd.buttons|=Strike;
-            if(duel&&!p.pulse&&gap>7&&gap<21&&alert&&(!k.hushed()||k.shade<56||tracked))
+            if(duel&&!p.pulse&&gap>8&&gap<19&&alert&&(!k.hushed()||k.shade<56||tracked))
                 cmd.buttons|=Focus;
-            else if(duel&&gap>(k.hushed()?10.f:16.f)&&!recovering(p)&&!k.wound&&
+            else if(duel&&gap>(k.hushed()?10.f:16.f)&&!(cmd.buttons&Focus)&&!recovering(p)&&!k.wound&&
                     (s.canopy(feet)>.56f||(k.hushed()&&k.shade>25))&&(k.hushed()||tactic!=Tactic::Rush))
                 cmd.buttons|=Crouch;
         } else {
@@ -270,7 +346,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     if(m.tick>=nextDecision&&fieldPickup(w,m,seat)>=0) {
         cmd.buttons|=Interact;nextDecision=m.tick+7;
     }
-    if(start&&k.harvests<6&&flatDistance(feet,w.spawns[seat].feet)<18.f) {
+    if(start&&k.harvests<6&&flatDistance(feet,home)<18.f) {
         float best=1e4f;Vec3 target{};
         for(unsigned j=unsigned(seat)*6;j<unsigned(seat+1)*6;++j) {
             if(m.field.collected(j))continue;
@@ -284,7 +360,13 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     }
     if(start&&p.deployed&&k.goods[0]>=2&&k.harvests>=6&&!m.field.walls[seat][0].active&&
        flatDistance(feet,p.shelter)<13.f&&craft(1))return done("fortify");
-    if(!start&&stimulus&&m.tick-stimulus<690&&flatDistance(memory,feet)>1.29f) {
+    if(!start&&!p.escape&&m.tick>=lureUntil&&k.goods[1]>(k.bonded()?0:2)&&
+       std::abs(feet.z-w.divideZ)<33.f&&(!stimulus||m.tick-stimulus>42)&&craft(4)) {
+        lureUntil=m.tick+(41+key%29)*tickRate;
+        return done("echo");
+    }
+    if(!start&&stimulus&&m.tick-stimulus<690&&
+       (flatDistance(memory,feet)>1.29f||std::abs(memory.y-feet.y)>2.4f)) {
         walk(memory);
         return done("search");
     }
@@ -294,6 +376,61 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         const float route=tactic==Tactic::Flank?45.f:tactic==Tactic::Ambush?-27.f:
                           tactic==Tactic::Stalk?22.f:6.f;
         const Vec3 staging{route+float(int((key>>8)%21)-10),0,w.divideZ+side*(splitZone+8.f)};
+        const auto elapsed=islandPrep-m.remaining;
+        const bool extra=elapsed>52*tickRate&&m.remaining>46*tickRate&&!rival.ready;
+        const bool homeward=extra&&!returned&&elapsed>=119*tickRate&&elapsed<184*tickRate;
+        if(homeward&&flatDistance(feet,home)<16.f) {
+            if(!m.field.rings[seat][0].active&&k.goods[0]>1&&k.goods[1]>2&&craft(2))return done("guard camp");
+            if(!m.field.walls[seat][1].active&&k.goods[0]>2&&craft(1))return done("reinforce");
+            returned=true;routeId=0;
+        }
+        const auto station=homeward?home:staging;
+        if(k.harvests>=6&&elapsed>8*tickRate&&m.remaining>49*tickRate&&
+           k.harvests<(extra?20:9)&&!rival.ready) {
+            // Choose a known, affordable stop along the route. During a
+            // human's extended prep, explore a wider part of our own side.
+            if(routeId&&m.field.collected(routeId-1)) {routeId=0;switchAt=0;}
+            if(m.tick>=switchAt) {
+                const auto stale=routeId;
+                routeId=0;switchAt=m.tick+60;
+                float best=1e5f;
+                const float remaining=flatDistance(feet,station);
+                for(unsigned j=12;j<cacheCount-20;++j) {
+                    const auto& site=s.caches[j];
+                    if(j+1==stale||m.field.collected(j)||!homeSide(w,seat,site.feet.z,2.4f))continue;
+                    if(k.goods[unsigned(site.type)]>=bagLimit)continue;
+                    const float dist=flatDistance(feet,site.feet);
+                    const float extraMetres=dist+flatDistance(site.feet,station)-remaining;
+                    const float price=dist+extraMetres*.24f+(site.type==Material::Wood&&!k.goods[0]?-17.f:0.f);
+                    if(price>=best||dist>(extra?104.f:68.f)||extraMetres>(extra?120.f:13.f))continue;
+                    best=price;routeId=j+1;
+                    switchAt=m.tick+150+unsigned(12*dist);
+                }
+            }
+            if(routeId) {
+                const auto stop=s.caches[routeId-1].feet;
+                walk(stop);
+                return done("forage");
+            }
+        }
+        if(extra) {
+            if(homeward&&!returned) {walk(home);return done("return to camp");}
+            const int sweep=int((watchSide+(key>>7))%4);
+            const auto lookout=Vec3{staging.x+float(sweep%2?52:-43),0,
+                staging.z+side*float((sweep>=2?92:26)+(key>>3)%19)};
+            if(flatDistance(feet,lookout)<3.3f||m.tick>=coverCheck) {
+                ++watchSide;coverCheck=m.tick+28*tickRate;
+            }
+            walk(lookout);return done("scout");
+        }
+        if(elapsed>56*tickRate&&m.remaining>10*tickRate&&!rival.ready) {
+            const auto lookout=Vec3{staging.x+float(watchSide%2?29:-31),0,
+                                   staging.z+side*float((key>>3)%13)};
+            if(flatDistance(feet,lookout)<3.2f){++watchSide;nextPlan=0;}
+            walk(lookout,false);
+            if(alien)cmd.buttons|=Crouch;
+            return done("lookout");
+        }
         if(flatDistance(feet,staging)>4.f) {
             walk(staging);
             if(!p.deployed&&!p.recalled&&offCooldown&&k.goods[0]>=2&&k.goods[1]) {
@@ -304,18 +441,25 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         face(above(w.beacon,1.4f));if(alien)cmd.buttons|=Crouch;
         return done("watch");
     }
-    if(k.goods[0]>=1&&k.goods[1]>=1&&!m.field.rings[seat][0].active&&
-       std::abs(feet.z-w.divideZ)<38&&craft(2))return done("snare");
+    if(k.goods[0]>=1&&k.goods[1]>=1&&!m.field.rings[seat].back().active&&m.tick>=regroupUntil&&
+       std::abs(feet.z-w.divideZ)<38&&craft(2)){
+        regroupUntil=m.tick+11*tickRate;
+        return done("snare");
+    }
     if(m.remaining<=beaconTicks+25*tickRate) {
         if(onBeacon(w,p)){face(above({1.8f,2.f,w.divideZ-side*10.f},1.2f));return done("beacon");}
-        const auto dir=feet.z>w.divideZ?1.f:-1.f;
-        auto target=w.beacon;
-        if(std::abs(feet.x-w.beacon.x)>1.31f&&feet.y<3.1f)target.z+=dir*14.4f;
-        walk(target);
+        walk(w.beacon);
         return done("beacon");
     }
     // Some hunters bank their find, others contest the crossing. Stop
     // the return trip when the beacon becomes the last objective.
+    const bool early=(tactic==Tactic::Ambush||tactic==Tactic::Flank);
+    if(!p.escape&&!k.bonded()&&plan.bond!=BondPlan::None&&k.goods[1]>=2&&
+       ((early&&!m.field.collected(cacheCount-2)&&m.huntElapsed<39*tickRate)||
+        (upgrade&&flatDistance(feet,Island::pool)<flatDistance(feet,home)-21.f&&m.huntElapsed<264*tickRate))) {
+        walk(Island::pool);
+        return done("rain hall");
+    }
     if(upgrade&&(tactic==Tactic::Stalk||tactic==Tactic::Flank)) {
         walk(home);
         return done("return with glass");
@@ -335,11 +479,30 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     const auto away=w.spawns[1-seat].feet;
     const std::array<Vec3,6> tour{{{32,0,2},{9,0,-22.f*side},{-31.f*side,0,-139.f*side},
         away,{29.f*side,0,-91.f*side},{-18.f,0,31.f*side}}};
+    // Two mirrored patrols can miss each other indefinitely. Search the
+    // far camp once, then alternate a shared set of known river crossings,
+    // cache clearings and lookouts. No location comes from the other seat.
+    const std::array<Vec3,8> river{{{32,0,3},{-15.f,0,11.f},{-7.f,0,-58.f},
+        {30.f,0,-36.f},{22.f,0,31.f},{-11.f,0,64.f},{-21.4f,0,20.f},{6.f,0,-22.f}}};
+    auto landmark=[&] {
+        if(leg<tour.size())return tour[leg];
+        const unsigned index=leg-unsigned(tour.size());
+        const unsigned offset=(key>>14)%8;
+        return river[(offset+(alien?7u:1u)*index)%8];
+    };
     if(!began)began=m.tick;
-    if(flatDistance(feet,tour[leg%6])<3.6f||m.tick-began>90*tickRate) {
+    if(flatDistance(feet,landmark())<3.6f||m.tick-began>(leg<tour.size()?90u:25u)*tickRate) {
         ++leg;began=m.tick;
     }
-    walk(tour[leg%6]);
+    if(leg>=tour.size()&&m.tick-began<(tactic==Tactic::Ambush?239u:120u)) {
+        const auto arc=1.96f*math::sin(.034f*(m.tick-began));
+        cmd.yaw=direction(p.yaw,bearing(feet,w.beacon)+arc,.055f*lapse);
+        if(alien)cmd.buttons|=Crouch;
+        else cmd.buttons|=Scope;
+        perceived=m.tick;
+        return done("watch crossing");
+    }
+    walk(landmark());
     return done("patrol");
 }
 } // namespace undertow

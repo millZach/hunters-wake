@@ -151,6 +151,25 @@ void threats(const World& w) {
     for(int t=0;t<89&&m.phase!=Phase::Result;++t)step(w,m,{});
     check(m.outcome==Outcome::Wildlife&&m.winner==1,"wildlife result");
 }
+void practiceInventory(const World& w) {
+    // With a delayed snapshot a second bandage at 96 health can waste
+    // the fibre needed for a bond. A single wound should spend one pair.
+    auto m=alive(w);
+    auto& p=m.players[1];
+    p.pack.goods={0,4,0};p.pack.health=48;
+    m.tick=200;
+    auto delayed=m;
+    PracticePilot pilot;
+    for(int i=0;i<24;++i) {
+        delayed.tick=200+unsigned(i/2*2);
+        const auto cmd=pilot.samplePredicted(w,delayed,1,p);
+        check(bool(cmd.buttons&Mend)==(i==0),"duplicate bandage on a delayed inventory");
+        step(w,m,{{{},cmd}});
+    }
+    check(p.pack.health==96&&p.pack.goods[1]==2,"fibre held for a bond");
+    m.tick+=5;p.pack.health=41;
+    check(pilot.sample(w,m,1).buttons&Mend,"bandage still works after a later wound");
+}
 void highlands(const World& w) {
     const auto& l=*w.land;
     check(l.elevation(-154,44)>130&&l.cliff(-154,44),"broken western crest");
@@ -305,7 +324,7 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);
+        prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceInventory(w);
         std::cout<<"Island opening, split, contested supply, build, craft, Rain Hall, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
