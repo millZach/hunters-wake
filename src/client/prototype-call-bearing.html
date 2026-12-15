@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunters Wake · Turning toward a call</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c1417;color:#edf2ef;font:15px/1.5 system-ui,sans-serif;--dim:#afbfbe;--light:#91e3d1}
+main{max-width:800px;margin:auto;padding:clamp(16px,4vw,42px)}
+h1{font-size:clamp(26px,4vw,37px);line-height:1.1;letter-spacing:-.04em;margin:12px 0}
+p{color:var(--dim);margin:.6rem 0 1.3rem}
+small,h2{display:block;font-weight:600;color:var(--light);font-size:12px;text-transform:uppercase;letter-spacing:.13em}
+h2{margin:1.6rem 0 .75rem}
+section{background:#122328;border:1px solid #254043;border-radius:12px;padding:16px}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+button{font:inherit;font-size:14px;font-weight:500;color:inherit;background:#1c2f33;cursor:pointer;padding:9px 13px;border:1px solid #304447;border-radius:7px}
+button[aria-pressed=true],button.next{background:var(--light);color:#071916;border-color:var(--light)}
+button:hover,button:focus-visible{border-color:var(--light)}
+button:disabled{opacity:.57;cursor:auto}
+#demo{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:16px}
+#caption{min-height:43px;display:grid;place-items:center;text-align:center}
+#cue{font-size:18px;background:#071314c2;border-radius:3px;padding:4px 15px;white-space:nowrap}
+#cue:empty{display:none}
+#demo svg{width:100%;max-height:183px}
+dt{font-size:12px;letter-spacing:.025em;color:var(--dim)}
+dd{font-variant-numeric:tabular-nums;margin:0 0 6px}
+dl{margin:0}
+#mode{margin-bottom:15px}
+#status{font-size:13px;color:var(--dim);text-align:center}
+#slides{border-top:1px solid #344343;margin-top:25px}
+@media(max-width:485px){#demo{grid-template-columns:1fr 1.15fr;gap:6px}button{padding:8px}#cue{font-size:16px}section{padding:10px}dd{font-size:13px}}
+</style>
+<main>
+<small>Hunters Wake · Caption prototype</small>
+<h1>Turning toward a call</h1>
+<p>When you turn after hearing a predator, should the caption point to where the call came from, hold the original direction, or drop the direction? The circle below explains the sound. Only the single line would appear in play.</p>
+<div id="mode" class="row"></div>
+<section>
+<div id="demo"><svg viewBox="-110 -110 220 220" aria-label="Your view points up. A halo shows the last sound.">
+<g fill="none" stroke="#42605f"><circle r="86"/><circle r="48" stroke-dasharray="2 6"/><path d="M0 -87V87M-87 0H87"/></g>
+<path d="M0 0L-47 -72Q0 -103 47 -72Z" fill="#82e1d61f"/>
+<path fill="#d2fff8" d="M0 -15L11 11L0 6L-11 11Z"/>
+<g id="source" fill="#91e3d1"><circle cy="-75" r="6"/><g fill="none" stroke="#91e3d1"><circle cy="-75" r="12"/><circle cy="-75" r="19" opacity=".43"/></g></g></svg>
+<dl id="state"></dl></div>
+<div aria-live="polite" id="caption"><span id="cue"></span></div><div id="status"></div>
+</section>
+<h2>Try a turn</h2><div id="actions" class="row"></div>
+<div id="slides"><h2>Replay a situation</h2><div class="row" id="tabs"></div>
+<p id="story"></p><div class="row" id="steps"></div></div>
+</main>
+<script>
+const model=(()=>{
+ const initial=()=>({yaw:0,age:0,call:null,animal:0});
+ const angle=a=>((a+540)%360+360)%360-180;
+ const sector=a=>Math.abs(a)<=33?'Ahead':Math.abs(a)>=147?'Behind':a<0?'Left':'Right';
+ function act(s,key) {
+  if(key==='reset')return initial();
+  if(key==='huff'||key==='growl') {
+   const a=key==='huff'?-36:75;
+   return {...s,age:0,animal:angle(s.yaw+a),call:{at:angle(s.yaw+a),original:sector(a),name:key==='huff'?'Shorebear huff':'Gloam growl'}};
+  }
+  if(key==='move')return {...s,animal:angle(s.animal+86)};
+  if(key==='wait')return {...s,age:s.age+75};
+  if(key==='rustle'&&s.call&&s.age<75)return s;
+  if(key==='rustle')return {...s,age:0,call:{at:angle(s.yaw+180),original:'Behind',name:'Soft steps'}};
+  return {...s,yaw:angle(s.yaw+({left:-36,right:36,back:180})[key]),age:s.age+6};
+ }
+ function display(s,mode){
+  const live=s.call&&s.age<(s.call.name==='Soft steps'?49:75);
+  if(!live)return {line:'',bearing:null};
+  const bearing=angle(s.call.at-s.yaw);
+  const dir=mode===0?sector(bearing):mode===1?s.call.original:null;
+  return {line:s.call.name+(dir?'　/　'+dir:''),bearing};
+ }
+ return {act,initial,angle,display};
+})();
+</script>
+<script>
+const $=s=>document.querySelector(s),labels={huff:'Hear bear on left',growl:'Hear Gloam on right',left:'Turn left 36°',right:'Turn right 36°',back:'Turn around',move:'Predator moves silently',rustle:'Hear soft steps',wait:'Wait 1.25 s',reset:'Reset'};
+const stories=[
+ ['Turn toward it','Face the place where the bear called. Try switching modes without resetting the scene.',['huff','left','back']],
+ ['It moves away','The Gloam goes quiet and moves. Its call should give no clues about its next position.',['growl','move','right','wait']],
+ ['Two noises','A quieter footstep overlaps a growl. Keep the growl for its brief lifetime, then let the next sound through.',['growl','rustle','wait','rustle']]];
+let s=model.act(model.initial(),'huff'),mode=0,tab=0,step=0,notice='A shorebear just called to your left.';
+function add(id,str,fn,pressed){let b=document.createElement('button');b.textContent=str;b.onclick=fn;if(pressed!=null)b.setAttribute('aria-pressed',String(pressed));$(id).append(b);return b}
+function choose(idx){tab=idx;step=0;s=model.initial();notice='Ready for the first sound.';draw()}
+function fire(k){let next=model.act(s,k);notice=next===s?'The louder call still has priority.':labels[k]+'.';s=next;draw()}
+function meas(n){return Math.round(Math.abs(n))+'° '+(n<0?'left':n>0?'right':'ahead')}
+function draw(){
+ const view=model.display(s,mode);
+ $('#cue').textContent=view.line;
+ $('#source').style.display=view.line?'':'none';$('#source').setAttribute('transform','rotate('+(view.bearing||0)+')');
+ $('#state').innerHTML=[['Your turn',meas(s.yaw)],['Call relative to you',view.line?meas(view.bearing):'Silent'],['Time since call',s.call?(s.age/60).toFixed(2)+' s':'—'],['Predator in this example',s.call?meas(model.angle(s.animal-s.yaw)):'Unknown']].map(([a,b])=>'<dt>'+a+'</dt><dd>'+b+'</dd>').join('');
+ $('#status').textContent=notice;
+ for(const id of ['#mode','#tabs','#steps'])$(id).replaceChildren();
+ ['Point to the sound','Hold first direction','Name only'].forEach((m,i)=>add('#mode',m,()=>{mode=i;draw()},mode===i));
+ stories.forEach((t,i)=>add('#tabs',t[0],()=>choose(i),i===tab));
+ const [,text,keys]=stories[tab];$('#story').textContent=text;
+ keys.forEach((k,i)=>{const b=add('#steps',(i+1)+'. '+labels[k],()=>{if(!step)s=model.initial();step++;fire(k)});b.disabled=i!==step;if(i===step)b.className='next'});
+ add('#steps','Restart',()=>choose(tab));
+}
+Object.keys(labels).forEach(k=>add('#actions',labels[k],()=>{step=0;fire(k)}));draw();
+</script></html>
