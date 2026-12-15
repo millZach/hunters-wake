@@ -32,8 +32,8 @@ float leafDepth(const World& w,Vec3 from,Vec3 to) {
         const float dist=foliage::band(local.Length(),foliage::variation(id));
         if(!tree&&dist>(brush?foliage::brushEnd:foliage::fernEnd))return;
         const auto g=tree?foliage::crown:foliage::shrub;
-        const int level=foliage::level(dist);
-        const float spread=tree?foliage::spread(id,level):1.f;
+        const auto sprays=tree?foliage::sprays(dist):foliage::Sprays{};
+        const float spread=tree?foliage::spread(id):1.f;
         const float radius=scale*(tree?6.f*std::max(spread,1.f):brush?1.04f:1.38f);
         float enter,leave;
         JPH::RayAABox(local,ray,{-radius,tree?2.f*scale:0.f,-radius},
@@ -42,10 +42,13 @@ float leafDepth(const World& w,Vec3 from,Vec3 to) {
         leave=std::min(leave,1.f);
         if(enter>=leave)return;
         const float c=sim::math::cos(plant.yaw),s=sim::math::sin(plant.yaw);
-        const int asset=tree?3*int(plant.kind)+level:(brush?11:9)+int(!(id&1));
+        const int asset=tree?3*int(plant.kind)+2:(brush?11:9)+int(!(id&1));
         const auto* field=w.leafArea.data()+foliage::start(asset);
         const float span=(leave-enter)*length/(g.pitch*scale);
-        const int n=int(span*1.5f)+1;
+        // A full-width crown spans an integral number of steps. Round
+        // before adding the end sample so a submillimetre change in ray
+        // length can't shift every sample as we pass the same tree.
+        const int n=int(span*1.5f+.5f)+1;
         float sum=0;
         for(int i=0;i<n;++i) {
             const float t=enter+(leave-enter)*((i+.5f)/n);
@@ -59,14 +62,19 @@ float leafDepth(const World& w,Vec3 from,Vec3 to) {
             const float y=(h+.75f*k*(spread-1))/g.pitch-.5f;
             if(u<0||v<0||y<0||u>=g.edge-1||v>=g.edge-1||y>=g.levels-1)continue;
             const int a=int(u),b=int(y),d=int(v);
-            const auto* p=field+g.index(a,b,d);
+            const auto* cell=field+g.index(a,b,d);
             auto plane=[&](const std::uint8_t* row) {
                 const float lo=row[0]+(u-a)*(row[1]-row[0]);
                 const float hi=row[g.edge]+(u-a)*(row[g.edge+1]-row[g.edge]);
                 return lo+(v-d)*(hi-lo);
             };
-            const float lo=plane(p);
-            sum+=lo+(y-b)*(plane(p+g.edge*g.edge)-lo);
+            auto density=[&](const std::uint8_t* p) {
+                const float lo=plane(p);
+                return lo+(y-b)*(plane(p+g.edge*g.edge)-lo);
+            };
+            sum+=density(cell);
+            if(sprays.side>0)sum+=sprays.side*density(cell-g.size());
+            if(sprays.fine>0)sum+=sprays.fine*density(cell-2*g.size());
         }
         depth+=sum*span/(n*foliage::units);
     };

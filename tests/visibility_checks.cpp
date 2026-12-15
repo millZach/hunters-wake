@@ -1,4 +1,5 @@
 #include "visibility.hpp"
+#include "woodland.hpp"
 #include "waterline.hpp"
 #include "lamp_field.hpp"
 #include "../src/cook/skylight.hpp"
@@ -10,7 +11,59 @@
 
 using namespace undertow;
 
+// The same tree must not change silhouette while turning, crossing a
+// bark threshold or rendering its reflection. Only secondary sprays thin.
+static void checkStand() {
+    Island land;
+    land.ground.resize(Island::nx*Island::nz);
+    land.grid.resize(Island::cx*Island::cz);
+    land.plants.push_back({{5,0,5},.36f,1,Growth::Cedar});
+    auto& cell=land.grid[Island::row(5)*Island::cx+Island::col(5)];
+    cell.low=-3;cell.high=27;cell.plants={0};
+    woodland::Stands stands;
+    auto collect=[&](float z,float yaw,bool mirror=false) {
+        const glm::vec3 eye(5,2,5+z),look(std::sin(yaw),0,-std::cos(yaw));
+        const Frustum fr(glm::perspectiveRH_ZO(1.2f,1.78f,.04f,840.f)*
+                         glm::lookAtRH(eye,eye+look,{0,1,0}));
+        stands.collect(land,fr,eye,mirror,false,false);
+    };
+    const auto& base=stands.lists[Cedar2N-Fir0B];
+    collect(8.f,0);
+    if(base.size()!=1)throw std::runtime_error("Missing primary boughs");
+    const auto first=base.front();
+    for(float z:{8.f,24.3f,24.5f,35.f,80.7f,81.f,106.f})for(float yaw:{-.65f,.65f}) {
+        collect(z,yaw);
+        if(base.size()!=1 || base[0].turn!=first.turn || base[0].root!=first.root || base[0].grade.x!=1)
+            throw std::runtime_error("Crown shape changed with camera motion");
+        const auto widths=foliage::sprays(foliage::band(std::hypot(z,2.f),foliage::variation(0)));
+        auto matches=[&](Asset mesh,float width) {
+            const auto& layer=stands.lists[mesh-Fir0B];
+            return !width?layer.empty():layer.size()==1 && layer[0].turn==first.turn &&
+                     layer[0].root==first.root && std::abs(layer[0].grade.x-width)<.0001f;
+        };
+        if(!matches(Cedar0N,widths.fine)||!matches(Cedar1N,widths.side))
+            throw std::runtime_error("Secondary spray lost its attachment");
+    }
+    collect(24.3f,0,true);
+    if(base.size()!=1||base.front().turn!=first.turn)
+        throw std::runtime_error("Water reflected a different tree");
+
+    // A ridge can hide the stand. A gap through it must restore the tree,
+    // including when the centre of the cell is still hidden.
+    for(int j=0;j<Island::nz;++j)for(int i=0;i<Island::nx;++i) {
+        const int z=Island::minZ+j*Island::spacing;
+        if(z>=39&&z<=73)land.ground[j*Island::nx+i]=35.f;
+    }
+    collect(100.f,0);
+    if(!base.empty())throw std::runtime_error("Hidden stand submitted");
+    for(int j=0;j<Island::nz;++j)
+        land.ground[j*Island::nx+(8-int(Island::minX))/Island::spacing]=0;
+    collect(100.f,0);
+    if(base.empty())throw std::runtime_error("A gap in the ridge lost a visible stand");
+}
+
 int main() try {
+    checkStand();
     Scene s;
     const auto add=[&](unsigned joint,unsigned weights) {
         const auto base=std::uint32_t(s.vertices.size());

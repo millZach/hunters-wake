@@ -1,5 +1,6 @@
 #include "undertow/field.hpp"
 #include "undertow/cascade.hpp"
+#include "undertow/foliage.hpp"
 #include "../src/network/wire.hpp"
 #include <algorithm>
 #include <cmath>
@@ -446,7 +447,37 @@ void duel(const World& w) {
     for(int i=0;i<focusGrace;++i)step(w,m,input);
     check(!m.players[0].focus,"correction exceeded its window");
 }
+// Step across the two old model seams with the same line through a single
+// crown. The nearest metre is open and the observer stays clear of the tree.
+void stableCrown(const World& w) {
+    World grove;
+    grove.leafArea=w.leafArea;
+    auto land=std::make_shared<Island>();
+    land->grid.resize(Island::cx*Island::cz);
+    auto& c=land->grid[Island::row(0)*Island::cx+Island::col(0)];
+    c.low=-2;c.high=27;c.plants={0};
+    land->plants.push_back({{},0,1,Growth::Fir});
+    grove.land=land;
+    for(auto kind:{Growth::Fir,Growth::Cedar,Growth::Pine}) {
+        land->plants[0].kind=kind;
+        for(float seam:{23.f,76.f}) {
+            float deepest=0,change=0;
+            for(float h:{8.f,10.f,14.f})for(float x:{-1.f,0.f,1.f}) {
+                auto through=[&](float range) {
+                    const float r=range/foliage::band(1.f,foliage::variation(0));
+                    const float z=std::sqrt(r*r-h*h-x*x);
+                    return leafDepth(grove,{x,h,z},{x,h,-8.f});
+                };
+                const float nearSide=through(seam-.01f),farSide=through(seam+.01f);
+                deepest=std::max(deepest,nearSide);
+                change=std::max(change,std::abs(nearSide-farSide));
+            }
+            check(deepest>.1f&&change<.01f,"crown cover jumped as trunk detail changed");
+        }
+    }
+}
 void cover(const World& w) {
+    stableCrown(w);
     auto m=alive(w);auto& alien=m.players[1];Vec3 shade{};
     for(const auto& a:w.land->plants)if(a.kind==Growth::Brush&&a.base.z<-244&&
         w.land->open(a.base)&&w.land->canopy(a.base)>.94f) {shade=a.base;break;}

@@ -249,9 +249,55 @@ struct Stands {
     static bool foliage(Asset a) {
         return (a<=Pine2N && (int(a)-int(Fir0B))%2!=0) || (a>=BrackenA&&a<=BrushB);
     }
+    // A plant can overhang its 10 m cell by the crown radius of a
+    // full-sized, rotated cedar. Use this box in both visibility tests.
+    static constexpr float cellReach=16.5f;
+    // At fraction t along the view rays, every ray into the cell passes
+    // through a square of half-width cellReach*t. If every vertex under
+    // that square is above the highest ray, the triangular ground hides
+    // the entire stand. The separately modelled gorge is never a witness.
+    static bool behindRidge(const Island& land,vec3 eye,vec3 delta,float high) {
+        using I=Island;
+        for(float t:{.10f,.18f,.27f,.38f,.50f,.64f,.79f,.90f}) {
+            const float span=cellReach*t;
+            const vec3 at=eye+delta*t;
+            const float top=eye.y+t*(high-eye.y)+.31f;
+            if(at.x-span<I::minX || at.x+span>=-I::minX ||
+               at.z-span<I::minZ || at.z+span>=-I::minZ)continue;
+            const int x=int((at.x-I::minX-span)/I::spacing),z=int((at.z-I::minZ-span)/I::spacing);
+            const int endX=int((at.x-I::minX+span)/I::spacing)+1;
+            const int endZ=int((at.z-I::minZ+span)/I::spacing)+1;
+            if(endX>=I::nx||endZ>=I::nz)continue;
+            if(land.ground[((z+endZ)/2)*I::nx+(x+endX)/2]<=top)continue;
+            if(x*I::spacing+I::minX<Gorge::east && endX*I::spacing+I::minX>Gorge::west &&
+               z*I::spacing+I::minZ<Gorge::north && endZ*I::spacing+I::minZ>Gorge::south)continue;
+            bool hidden=true;
+            for(int j=z;j<=endZ&&hidden;++j)for(int i=x;i<=endX;++i)
+                if(land.ground[j*I::nx+i]<=top){hidden=false;break;}
+            if(hidden)return true;
+        }
+        return false;
+    }
     void collect(const Island& island,const Frustum& fr,vec3 eye,bool reflected,bool shadow,bool overview) {
         for(auto& l:lists)l.clear();
         auto add=[&](Asset id,Planted p){lists[id-Fir0B].push_back(p);};
+        // Each N section contributes different branches. Keep 2N in every
+        // pass and add finer sprays without rescaling the original boughs.
+        // Bark uses grade for the roots. Needle cards use it for width.
+        auto evergreen=[&](unsigned trunk,unsigned level,Planted plant,float range) {
+            add(Asset(trunk+level*2),plant);
+            const auto width=foliage::sprays(range);
+            plant.grade={1,0,0,0};
+            add(Asset(trunk+5),plant);
+            if(width.side>0) {
+                plant.grade.x=width.side;
+                add(Asset(trunk+3),plant);
+            }
+            if(width.fine>0) {
+                plant.grade.x=width.fine;
+                add(Asset(trunk+1),plant);
+            }
+        };
         // Inaccessible shelves collect soil on the exposed shoulders.
         // The crown starts inside the same stone used to build the wall.
         if(!reflected&&fr.sees({-139.f,67.f,72.f},{25.f,45.f,38.f})&&
@@ -267,17 +313,15 @@ struct Stands {
                 const bool tree=!lower&&id%6==0&&std::abs(p.z-72.f)>7.54f&&stone.span.x>.91f;
                 if(!tree&&(id%4==1||shadow))continue;
                 const auto root=p+vec3(0,stone.span.y*(tree?.682f:.82f),0);
-                if(!fr.sees(root+vec3(0,tree?4.f:1.f,0),tree?vec3(3,7,3):vec3(2)))continue;
+                if(!fr.sees(root+vec3(0,tree?6.5f:1.f,0),tree?vec3(4,7.75f,4):vec3(2)))continue;
                 const float size=tree?.201f+.325f*scatter:lower?.351f+.673f*scatter:.546f+1.017f*scatter;
                 const float yaw=stone.yaw+id%17;
                 Planted plant{{root,size},{std::cos(yaw),std::sin(yaw),.748f+.395f*scatter,0}};
                 if(tree) {
-                    const unsigned level=glm::length(root-eye)>62.f||shadow?2:1;
+                    const float range=glm::length(root-eye);
                     const unsigned trunk=std::array{Fir0B,Cedar0B,Pine0B}[id/41%3];
-                    const unsigned slot=trunk+level*2;
-                    plant.turn.w=foliage::spread(id,level);
-                    add(Asset(slot),plant);
-                    add(Asset(slot+1),plant);
+                    plant.turn.w=foliage::spread(id);
+                    evergreen(trunk,range>62.f||shadow?2:1,plant,range/std::max(.28f,size));
                 } else if(glm::length(root-eye)<85.f) {
                     add(id%9==0?(id&128?BrushA:BrushB):(id&32?BrackenA:BrackenB),plant);
                 }
@@ -291,6 +335,9 @@ struct Stands {
             };
             return vec4(rise(1,0),rise(0,1),rise(-1,0),rise(0,-1));
         };
+        const bool ridges=!shadow&&!reflected&&!overview&&
+            std::abs(eye.x)<-Island::minX&&std::abs(eye.z)<-Island::minZ&&
+            eye.y>island.soil(eye.x,eye.z);
         for(int j=0;j<Island::cz;++j)for(int i=0;i<Island::cx;++i) {
             const auto& cell=island.grid[j*Island::cx+i];
             if(cell.plants.empty())continue;
@@ -299,7 +346,8 @@ struct Stands {
             const vec3 delta=center-eye;
             const float flat=delta.x*delta.x+delta.z*delta.z;
             const float radius=overview?990.f:reflected?130.f:shadow?135.f:337.f;
-            if(flat>radius*radius || !fr.sees(center,{14.f,(cell.high-cell.low)*.5f,14.f}))continue;
+            if(flat>radius*radius || !fr.sees(center,{cellReach,(cell.high-cell.low)*.5f,cellReach}))continue;
+            if(ridges && flat>66.f*66.f && behindRidge(island,eye,delta,cell.high))continue;
             for(auto id:cell.plants) {
                 const auto& p=island.plants[id];
                 const vec3 at(p.base.x,p.base.y,p.base.z);
@@ -310,20 +358,17 @@ struct Stands {
                 const float dist=foliage::band(r*(reflected?2.41f:shadow?1.63f:1.f),scatter);
                 if(!tree&&!rock&&dist>(p.kind==Growth::Brush?foliage::brushEnd:p.kind==Growth::Fern?foliage::fernEnd:27.f))continue;
                 if(rock && dist>163.f&&!overview)continue;
-                const vec3 extent=tree?vec3(6.76f,14.45f,6.76f)*s:vec3(2.2f*s);
+                // Include the widest rotated cedar and its wind travel.
+                const float radiusXZ=tree?5.61f*std::max(1.f,foliage::spread(id)):2.2f;
+                const vec3 extent=vec3(radiusXZ,tree?14.45f:2.2f,radiusXZ)*s;
                 if(!fr.sees(at+vec3(0,tree?12.63f*s:.36f*s,0),extent))continue;
                 Planted instance{{at,s},{std::cos(p.yaw),std::sin(p.yaw),.815f+.372f*scatter,0}};
                 if(tree) {
-                    const unsigned level=foliage::level(dist,shadow||reflected?16.f:23.f);
-                    if(!level)instance.grade=grades(at,1.27f*s);
-                    // Change the crown without shrinking the collision trunk.
-                    instance.turn.w=foliage::spread(id,level);
+                    const unsigned level=foliage::trunk(dist,shadow||reflected?16.f:23.f);
+                    if(level<2)instance.grade=grades(at,1.27f*s);
+                    instance.turn.w=foliage::spread(id);
                     if(p.kind==Growth::Snag)add(Asset(Snag0B+level),instance);
-                    else {
-                        const unsigned slot=Fir0B+int(p.kind)*6+level*2;
-                        add(Asset(slot),instance);
-                        add(Asset(slot+1),instance);
-                    }
+                    else evergreen(Fir0B+int(p.kind)*6,level,instance,dist);
                 } else if(rock) {
                     // Sink the loose footing into the bank and vary its
                     // profile independently of the canopy transform.

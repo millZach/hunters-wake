@@ -71,6 +71,10 @@ void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights) {
     p=mul(blend,float4(p,1)).xyz;
     n=mul((float3x3)blend,n);
 }
+float needleTip(float2 uv) {
+    // Full boughs point right in the lower atlas, individual twigs up.
+    return saturate(uv.y>.5?(uv.x-.296875)/.671875:(.44-uv.y)*2.45);
+}
 void bend(inout float3 p,InVertex v) {
     // Slide the rigid shutter out of the runner. Keep the concealed
     // section underneath the guide, including in the shadow pass.
@@ -114,7 +118,7 @@ void bend(inout float3 p,InVertex v) {
     }
     if(v.kind!=32)return;
     float gust=sin(f.eyeTime.w*1.56+p.x*.42+p.z*.32)+.4*sin(f.eyeTime.w*2.34+p.y*1.85+p.z);
-    float tip=saturate((.44-v.uv.y)*2.45);
+    float tip=needleTip(v.uv);
     p.xz+=float2(.032,.011)*gust*tip;
 }
 // The lid margins share a curve with the sculpted tear line. Keep each
@@ -409,7 +413,17 @@ float3 growAt(inout float3 p,inout float3 n,uint id) {
     p=p*tree.root.w+tree.root.xyz;
     return tree.turn.z;
 }
+// The main fan stays intact. On subsidiary sprays, narrow the visible
+// portion of the atlas around its midrib as the observer moves away.
+// Keep the wind phase in world space and the same mask in every pass.
+void needleWidth(inout InVertex v,uint id) {
+    if(v.kind==32 && v.uv.y<.5 && item.animation.y<0.) {
+        float width=forest[id].grade.x;
+        v.uv.x=.123+(v.uv.x-.123)/max(.0001,width);
+    }
+}
 Surface woodlandVS(InVertex v,uint id) {
+    needleWidth(v,id);
     if(v.kind==5)v.uv=float2(length(v.p.xz),v.p.y);
     float3 shade=growAt(v.p,v.n,id);
     Surface s=transformSurface(v,false);
@@ -437,6 +451,7 @@ float4 solidSunVS([[vk::location(0)]] float3 position:POSITION,uint id:SV_Instan
     return mul(item.animation.x>1.5?f.closeSun:f.sunProj,mul(item.model,float4(position,1)));
 }
 ShadowVertex shadowVS(InVertex v,uint id:SV_InstanceID) {
+    needleWidth(v,id);
     growAt(v.p,v.n,id);
     float3 p=v.p,n=v.n;
     expression(p,n,v.kind,v.uv);
@@ -452,7 +467,8 @@ float4 needles(float2 uv) {
     // Larger mips would mix unrelated islands of the twig atlas.
     float2 dx=ddx(uv),dy=ddy(uv);
     float footprint=max(length(dx),length(dy))*1024.;
-    float limit=min(1.,23./max(footprint,.01));
+    const bool bough=uv.y>.5;
+    float limit=min(1.,(bough?14.:23.)/max(footprint,.01));
     float4 twig=albedoMap.SampleGrad(wrapSampler,float3(uv,9),dx*limit,dy*limit);
     // The scanned twig shares an atlas with an opaque trunk. The last
     // centimetres of the stem taper between two white corners. Guard
@@ -462,7 +478,14 @@ float4 needles(float2 uv) {
     float span=lerp(.109,.025,stem);
     float edge=abs(uv.x-center);
     float shape=smoothstep(.027,.05,uv.y)*(1.-smoothstep(span-.015,span,edge));
-    clip(twig.a*shape-lerp(.384,f.field.w>.5?.159:.243,smoothstep(1,34,footprint)));
+    float edgeAlpha=lerp(.384,f.field.w>.5?.159:.243,smoothstep(1,34,footprint));
+    // A large fan contains many sub-pixel gaps. Preserve them when
+    // projecting an entire branch at a shallow angle.
+    if(bough) {
+        shape=1.;
+        edgeAlpha=lerp(.403,.268,smoothstep(2.,38.,footprint));
+    }
+    clip(twig.a*shape-edgeAlpha);
     return twig;
 }
 float4 frond(float2 uv,uint kind) {
@@ -755,14 +778,19 @@ float3 greenery(Surface i, bool mirror) {
         float4 tex=reliefMap.Sample(wrapSampler,float3(i.uv,9));
         // Young tips catch the grey sky, the inner needles sit beneath
         // their neighbours. Share the mask with the sun and mirror passes.
-        float tip=saturate((.427-i.uv.y)*2.614);
+        float tip=needleTip(i.uv);
         float light=.611+.238*tex.y+.172*tex.x;
         float3 dye=lerp(i.color,toDisplay(sprig.rgb)*float3(.71,.858,.806),.344);
         float3 foliage=dye*light*(.706+.577*tip);
         if(f.field.w>.5) {
             float mottling=noise(.044*p.xz+.053*p.y);
             foliage*=lerp(float3(.518,.685,.66),float3(1.07,1.11,.779),mottling);
-            foliage+=float3(.079,.067,.013)*smoothstep(.49,.86,mottling)*tip;
+            foliage+=float3(.061,.052,.016)*smoothstep(.49,.86,mottling)*tip;
+            foliage*=lerp(float3(.86,.934,1.04),float3(1.04,1.04,1.056),sprig.a);
+            if(i.uv.y>.5) {
+                float flank=saturate(abs(i.uv.y-.75)*4.5);
+                foliage*=.764+.27*flank+.19*tex.y;
+            }
         }
         float thin=pow(saturate(dot(f.sun.xyz,-view)),4);
         float facing=abs(dot(f.sun.xyz,normalize(i.normal)));

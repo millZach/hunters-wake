@@ -1,4 +1,4 @@
-"""Coastal evergreen stands. Each reduction keeps the same crown and wind bend."""
+"""Coastal evergreens with permanent boughs and two layers of fine growth."""
 import math
 from math import pi, tau, sin, cos
 from pathlib import Path
@@ -15,7 +15,15 @@ def sprig(a,b,width,shade,turn):
          uv=[(u,.445),(v,.445),(v,.031),(u,.031)])
 
 
-def old_growth(bark,axis,width,radius,height,rings,species):
+def bough(a,b,width,shade,turn):
+    # Full bough from the lower-right of the atlas. The smaller sprays
+    # still use individual scanned tips from the upper-left.
+    lo,hi=(.53125,.96875) if turn else (.96875,.53125)
+    geom((32,shade),[a-width,a+width,b+width*.64,b-width*.64],[(0,1,2,3)],
+         uv=[(.296875,lo),(.296875,hi),(.96875,hi),(.96875,lo)])
+
+
+def old_growth(bark,axis,width,radius,height,rings,species,level):
     """A buttressed bole with flutes continuous to the large surface roots."""
     up=V((0,1,0))
     rng=Random(471811+species*221)
@@ -27,7 +35,8 @@ def old_growth(bark,axis,width,radius,height,rings,species):
         lobes.append((a,rng.uniform(.43,1.02),rng.uniform(.17,.32),
                       rng.uniform(-.71,.71),rng.uniform(.69,1.39)))
     pts=[];faces=[]
-    turns=38
+    # Keep the same flutes and angular samples on each reduction.
+    turns=(36,12,6)[level]
     for layer,t in enumerate(rings):
         y=max(0.,height*t)
         foot=math.exp(-y*1.9)
@@ -47,6 +56,7 @@ def old_growth(bark,axis,width,radius,height,rings,species):
                 c=(layer-1)*turns+(j+1)%turns
                 faces.append((b,b+turns,c+turns,c))
     geom(bark,pts,faces,True)
+    if level==2:return
 
     # The ridge comes out of a flute in the trunk, bends around a stone
     # and divides into thinner laterals before it disappears underground.
@@ -63,7 +73,8 @@ def old_growth(bark,axis,width,radius,height,rings,species):
                (.16,.244,.682,.74),(.28,.098,.571,.72),(.41,.05,.459,.562),
                (.53,.047,.39,.499),(.65,.02,.32,.445),(.79,-.022,.276,.319),
                (.91,-.035,.188,.255),(1.,-.116,.131,.194),(1.085,-.26,.047,.069))
-        ridge=[];faces=[];sections=10
+        if level:cross=cross[::3]+cross[-1:]
+        ridge=[];faces=[];sections=5 if level else 10
         for k,(u,h,w,thick) in enumerate(cross):
             center=run(u)+up*(h*(.63+.47*rise)+base+.024*sin(14*u))
             along=(run(u+.015)-run(u-.015)).normalized()
@@ -87,7 +98,7 @@ def old_growth(bark,axis,width,radius,height,rings,species):
                   fork+tangent*step*.61+d*.064-up*.01,
                   fork+tangent*step*.78+d*.143-up*.042,
                   fork+tangent*step*.91+d*.18-up*.129]
-            strand(bark,path,[breadth*r for r in (.244,.185,.143,.078,.019)],6)
+            if not level:strand(bark,path,[breadth*r for r in (.244,.185,.143,.078,.019)],6)
 
 
 def evergreen(species,level):
@@ -108,18 +119,18 @@ def evergreen(species,level):
     def width(t):
         return radius*(1-.939*max(t,0)**1.3+.636*math.exp(-abs(t)*31))
     set_group(f'{seq}{level}B')
-    knots=((-1.5,-.11,.14,.36,.65,1.,1.5,2.,3.,4.,6.,9.),(-1.41,.6,3.,7.),(-1.53,5.))[level]
-    rings=[y/height for y in knots if y<height*.85]+[.822,.948,1.]
-    if level:
-        strand(bark,[axis(t) for t in rings],[width(t) for t in rings],(0,8,5)[level])
-    else:
-        old_growth(bark,axis,width,radius,height,rings,species)
+    knots=((-1.5,-.11,.14,.36,.65,1.,1.5,2.,3.,4.,6.,9.),(-1.5,.14,.65,2.,4.,9.),(-1.5,.65,9.))[level]
+    rings=[y/height for y in knots if y<height*.8]+([.822,1.] if level==2 else [.822,.948,1.])
+    old_growth(bark,axis,width,radius,height,rings,species,level)
+    if level<2:
         sub=Random(417+41*species)
         for j in range(16):
             t=sub.uniform(.076,.319)
             a=j*2.441
             p=axis(t);d=V((sin(a),sub.uniform(-.51,.76),cos(a)))
-            tube(bark,p,p+d*sub.uniform(.229,.791),sub.uniform(.022,.056),6,.008)
+            end=p+d*sub.uniform(.229,.791)
+            tube(bark,p,end,sub.uniform(.022,.056),3 if level else 6,.008,caps=not level)
+    if not level:
         for j in range(35):
             a=tau*j/35
             d=V((sin(a),0,cos(a)))
@@ -145,43 +156,54 @@ def evergreen(species,level):
             tip=begin+length*(d+up*sag)
             end=tip+length*(.194*d+up*(.158+.103*h))
             tint=colors[rng.randrange(3)]
-            if level==2 and ((layer+j)%2):continue
-            if level==0 or (level==1 and layer%2==0) or snag:
+            if level<2 or snag:
                 set_group(f'{seq}{level}B')
                 r=(.029 if not snag else .047)*(.38+.62*(1-h))
-                if level==0:
-                    strand(bark,[begin,mid,tip],[r*1.22,r*.72,.0056],5)
-                else:tube(bark,begin,tip,r,3,.004,caps=False)
+                if level==0 or (level==1 and layer<5):
+                    strand(bark,[begin,mid,tip],[r*1.22,r*.72,.0056],3 if level else 5)
+                elif snag:
+                    tube(bark,begin,tip,r,3,.004,caps=False)
             if snag:continue
             set_group(f'{seq}{level}N')
-            width=(up*(.296 if not cedar else .341)+s*(.24*sin(a*3)+.06))*(length+.62)
-            if level:
-                # Distant trees merge the bough into two projections. Only
-                # use compact branchlets at eye level in the close model.
-                sprig(begin,end,width*(1.74 if level==2 else 1.08),tint,j&1)
-                if level==1 or (layer+j)%4==0:
-                    sprig(begin,tip+d*length*.27,(s*.467+up*.069)*(length+.45),tint,layer%2)
+            # The N meshes are additive. Every branch has a permanent fan
+            # in 2N. It carries the skyline, the main shadow and the gaps.
+            # 1N adds lateral sprays, 0N the finer tips on the same stems.
+            if level==2:
+                droop=.342 if cedar else .291
+                width=(up*droop+s*(.249*sin(a*3)+.088))*(length+.51)
+                bough(begin,end,width,tint,j&1)
+                continue
+            if level==1:
+                # Three lateral growths catch the sky when the main
+                # bough is edge on. Keep the gaps between them.
+                side=1 if (j+layer)%2 else -1
+                twig=Random(901*layer+5151*j+species*97)
+                for hand in (-1,1):
+                    for k,t in enumerate((.28,.676)):
+                        if k and hand==side:continue
+                        root=begin.lerp(mid,t*2) if t<.5 else mid.lerp(tip,t*2-1)
+                        run=length*(.727-.322*t)*twig.uniform(.85,1.16)
+                        v=d*.717+hand*s*twig.uniform(.46,.734)
+                        slope=sag*.571-twig.uniform(.033,.37 if cedar else .19)
+                        reach=root+run*(v+up*slope)
+                        span=(up*.232+hand*s*(.243-.464*k))*(run+.197)
+                        sprig(root,reach,span,tint,(j+k)%2)
                 continue
             if cedar and layer<8 and (layer+j)%3==1:
-                # Strands of old man's beard hang from the lower, shadier
-                # boughs. Small forked tips keep the fringe irregular.
+                # Hanging lichen belongs to the fine foliage. Its fringes
+                # taper with the other sprays instead of arriving with bark.
                 lich=Random(214+213*layer+1144*j)
-                set_group(f'{seq}{level}B')
                 for k in range(7):
                     root=mid.lerp(tip,.11+.041*k)
                     amount=lich.uniform(.23,1.45)*(1.-.21*h)
-                    strand_points=[root+amount*(up*(-v)+s*(.033*sin(v*13.7+k)+.113*v)+d*.025*sin(6*v)) for v in (0,.23,.52,.77,1.)]
-                    strand((15,lich.choice(('8d9b41','717832','696a2e'))),strand_points,[.015,.019,.014,.009,.002],4)
+                    bend=root+amount*(s*(.04+.057*sin(k))-.53*up+d*.018)
+                    end=root+amount*(s*(.12+.061*cos(k))-up-d*.021)
+                    shade=lich.choice(('8d9b41','717832','696a2e'))
+                    span=.051*(d*cos(2.4*k)+s*sin(2.4*k))
+                    sprig(root,bend,span,shade,k&1)
+                    sprig(bend,end,.77*span,shade,k&1)
                     if k%2==0:
-                        a=strand_points[1]+s*.003
-                        strand((15,'899050'),[a,a+.12*s-.237*up,a+.123*s-.45*up],[.013,.011,.002],4)
-                set_group(f'{seq}{level}N')
-            if h>.34:
-                sprig(begin,end,width*.73,tint,j&1)
-            else:
-                for k,(p,q) in enumerate(((begin,mid),(mid,tip),(tip,end))):
-                    sprig(p,q,width*(.415-.089*k),tint,k%2)
-                    sprig(p,q,(s*.228+up*.065)*(q-p).length,tint,(k+layer)%2)
+                        sprig(bend,bend+.12*s-.39*up,.032*d,'899050',k%4==0)
             local=Random(20091*layer+67*j+species*208)
             for b in (-1,1):
                 for branch,t in enumerate((.19,.366,.532,.692,.808,.96)):
@@ -189,15 +211,15 @@ def evergreen(species,level):
                     run=(.552-.291*t)*length*local.uniform(.67,1.39)
                     hanging=local.uniform(.12,.48) if cedar else local.uniform(-.24,.196)
                     q=start+run*(d*local.uniform(.628,1.)+s*b*local.uniform(.53,.884)+up*(sag*.61-hanging))
-                    span=(up*local.uniform(.16,.291)+s*b*.185)*(run+.279)
+                    span=(up*local.uniform(.12,.229)+s*b*.146)*(run+.195)
                     sprig(start,q,span,tint,branch%2)
                     if branch%2==1:
-                        sprig(start,q+up*run*.17,(s*b*.27+up*.117)*(run+.57),colors[1],b>0)
+                        sprig(start,q+up*run*.17,(s*b*.176+up*.093)*(run+.245),colors[1],b>0)
                         if layer<8 and length>1.51:
                             set_group(f'{seq}{level}B')
                             tube(bark,start,q,.011,3,.0021,caps=False)
                             set_group(f'{seq}{level}N')
-    if not snag:
+    if not snag and level==2:
         set_group(f'{seq}{level}N')
         for j in range(3):
             a=j*1.045

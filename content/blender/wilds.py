@@ -62,6 +62,20 @@ for ob in bpy.context.scene.objects:
     ob.location.x+=(idx%6-2)*14
     ob.location.y+=(idx//6-2)*14
     ob.select_set(False)
+# Each closer tree keeps the sprays of the more distant groups. Instance
+# the same mesh data in the library after export, as the client does.
+for ob in list(bpy.context.scene.objects):
+    key=ob.name.split('_')[0]
+    if not key.startswith(('FIR','PINE','CEDAR')) or not key.endswith(('1N','2N')):continue
+    idx=group[key[:-1]]
+    for level in range(int(key[-2])):
+        dest=key[:-2]+str(level)
+        target_slot=group[dest]
+        shown=ob.copy()
+        shown.name=f'{dest} preview {ob.name}'
+        shown.location.x+=14*(target_slot%6-idx%6)
+        shown.location.y+=14*(target_slot//6-idx//6)
+        bpy.context.scene.collection.objects.link(shown)
 bpy.ops.wm.save_as_mainfile(filepath=str(art/'Wild Island.blend'),compress=True)
 print('Island groups',list(group.keys()))
 print(f"{target.name} saved, {target.stat().st_size:,} bytes.")

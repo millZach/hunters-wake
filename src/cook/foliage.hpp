@@ -10,6 +10,21 @@ namespace undertow::foliage {
 // little. Rounded to percent so building a server needs no image library.
 inline float opacity(int asset,float u,float v) {
     if(asset>=9)return asset<11?.42f:.62f; // bracken and brush
+    // Full boughs are stored horizontally, in texels [304,992) x [544,992).
+    // These are the mean alpha percentages in 43 by 56 texel blocks.
+    if(v>.5f) {
+        constexpr int fan[8][16]{
+            {0,0,0,0,8,1,0,0,0,0,0,0,0,0,0,0},
+            {0,0,0,16,87,43,11,13,11,14,0,0,0,0,0,0},
+            {0,0,0,41,88,81,84,73,69,67,17,20,59,20,16,1},
+            {11,14,28,34,27,31,36,44,37,31,13,67,83,68,73,27},
+            {8,6,14,21,21,23,50,55,51,56,39,43,67,79,63,28},
+            {0,0,1,68,81,26,45,87,45,83,81,77,52,51,1,0},
+            {0,0,12,69,39,1,19,40,10,11,12,6,2,0,0,0},
+            {0,0,7,12,0,0,0,0,0,0,0,0,0,0,0,0},
+        };
+        return .01f*fan[std::clamp(int((v*1024-544)/56),0,7)][std::clamp(int((u*1024-304)/43),0,15)];
+    }
     constexpr int coverage[16][8]{
         {0,0,1,9,1,1,0,0}, {0,11,33,31,11,17,6,0}, {0,39,75,73,46,58,59,3}, {0,23,64,70,91,63,70,11},
         {3,52,51,92,70,65,14,0}, {4,28,73,68,95,22,37,9}, {3,21,27,82,84,52,47,0}, {0,15,38,49,83,47,4,0},
