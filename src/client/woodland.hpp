@@ -21,8 +21,8 @@ inline void survey(Scene& scene,const World& w) {
     for(int j=0;j<I::nz;++j)for(int i=0;i<I::nx;++i) {
         const float x=i*gap+I::minX,z=j*gap+I::minZ;
         const float h=l.ground[std::size_t(j*I::nx+i)];
-        const auto n=glm::normalize(vec3(l.elevation(x-gap,z)-l.elevation(x+gap,z),
-                                 2*gap,l.elevation(x,z-gap)-l.elevation(x,z+gap)));
+        const auto n=glm::normalize(vec3(l.soil(x-gap,z)-l.soil(x+gap,z),
+                                 2*gap,l.soil(x,z-gap)-l.soil(x,z+gap)));
         const auto light=unsigned(std::round(255.f-127.f*l.canopy({x,h,z})));
         scene.vertices.push_back({{x,h,z},{n.x,n.y,n.z},(light<<24)|0x5b5841u,64});
     }

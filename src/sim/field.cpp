@@ -8,7 +8,7 @@ using E=FieldEvent;
 const char* eventName(FieldEvent e) {
     constexpr std::array names{"","Wood collected","Fibre collected","Tideglass collected",
         "Recall shelter built","Barricade built","Snare set","Health restored","Echo released",
-        "Tideglass bound","More supplies needed","Return to camp or shelter","Find clear, level ground",
+        "Tideglass bound","More supplies needed","Find camp, shelter or Rain Hall","Find clear, level ground",
         "Already full","Caught in a snare","Snare released","Shorebear struck","Still recovering",
         "Wounded","Hit","Recalled","Nothing in reach","Protected until the hunt","Pulse","Snare triggered","Shorebear down",
         "Already bound for this hunt"};
@@ -64,7 +64,8 @@ bool atCamp(const World& w,const Match& m,int seat) {
     const auto close=[&](Vec3 v,float radius){
         return flatDistance(p.feet,v)<=radius && std::abs(v.y-p.feet.y)<1.4f;
     };
-    return close(w.land->camps[seat],6.45f)||(p.deployed&&close(p.shelter,3.05f));
+    return close(w.land->camps[seat],6.45f)||(p.deployed&&close(p.shelter,3.05f))||
+           (m.phase==Phase::Hunt&&close(Island::pool,2.48f));
 }
 bool fieldBuildSite(const World& w,const Match& m,int seat,Vec3& pos,bool ring) {
     if(!w.land||seat<0||seat>1)return false;
@@ -77,6 +78,8 @@ bool fieldBuildSite(const World& w,const Match& m,int seat,Vec3& pos,bool ring) 
     if(m.phase==Phase::Prepare&&!homeSide(w,seat,pos.z,rz+radius))return false;
     if(flatDistance(pos,w.beacon)<beaconRadius+1.8f)return false;
     for(auto camp:l.camps)if(flatDistance(pos,camp)<2.8f)return false;
+    // A wall cannot permanently seal the only bridge. Snares still work.
+    if(!ring&&pos.x< -18.f&&pos.x> -55.f&&pos.z>3.5f&&pos.z<11.7f)return false;
     pos.y=l.elevation(pos.x,pos.z);
     // The receiver deck can carry a defense when an entire footprint fits.
     for(const auto& b:w.solids)if(b.shape==Shape::Solid&&b.lo.x<=pos.x-rx&&b.hi.x>=pos.x+rx&&

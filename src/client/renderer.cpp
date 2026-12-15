@@ -416,6 +416,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         }
         if(footing.land) {
             const auto& island=*footing.land;
+            if(frustum.sees({-36.f,2.16f,6.6f},{18.f,4.11f,3.f}))
+                draw(HallSteps,mat4(1));
             for(int j=0;j<2;++j) {
                 auto at=xyz(island.camps[j]);
                 if(frustum.sees(at+vec3(0,1.25f,0),vec3(2.56f,1.76f,2.46f)))

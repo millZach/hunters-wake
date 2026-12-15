@@ -50,7 +50,11 @@ void slide(const World& w, const Match& m, Hunter& p, bool x, float delta,
     coord = std::clamp(start+delta,minCoord+radius,maxCoord-radius);
     // Horizontal speeds are bounded to < 0.15 m/tick, well below the diameter.
     // Resolve each crossed face and retain the tangential component.
-    if(w.land && w.land->elevation(next.x,next.z)<shallows)coord=start;
+    if(w.land) {
+        const auto ground=w.land->elevation(next.x,next.z);
+        if(ground<shallows || (ground>p.feet.y+stepHeight &&
+           ground>w.land->elevation(p.feet.x,p.feet.z)+stepHeight))coord=start;
+    }
     localSolid(w,m,next,radius,[&](const Collider& b) {
         if (!overlaps(b,next) || b.lo.y >= next.y+height(p)-eps) return;
         const float y = surface(w,b,next);

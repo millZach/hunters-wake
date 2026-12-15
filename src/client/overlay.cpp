@@ -260,7 +260,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
             float y=181;
             for(auto& [a,b]:rows){row(a,0,y,16,color,.31f);row(b,108,y,b.size()>39?15.f:16.f,white);y+=27.f;}
             row("Shorebears hunt during preparation. Gather on your side.",0,360,15,white);
-            row("Find glass at the centre. Choose one bond at camp.",0,384,15,white);
+            row("Bind glass at camp, your shelter or Rain Hall.",0,384,15,white);
             row("In the last 75 s, hold the upper beacon alone for 7 s to win.",0,408,15,white);
         } else if(!v.options) {
             if(synth) {
@@ -465,7 +465,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
                     hint=me.ready?"Ready    /    Waiting for rival":v.pad?"D-pad up    Ready to hunt":"Enter    Ready to hunt";
                 else if(!me.deployed&&!me.recalled&&v.placeable) {
                     std::snprintf(buf,sizeof buf,"%s    Build recall shelter",v.pad?"Y":v.keys[8].c_str());hint=buf;
-                } else if(k.goods[2]>=2&&!k.bonded())hint="Bind tideglass at camp or shelter";
+                } else if(k.goods[2]>=2&&!k.bonded())hint="Bind at camp, shelter or Rain Hall";
                 else if(prep&&k.harvests==0)hint="Look for bound wood and tall fibre stalks";
                 else if(synth||(!recovering(me)&&!focusWarning(m,rival)))hint=nullptr;
             }

@@ -93,6 +93,40 @@ void attach(Island& land,Collider b) {
         land.grid[z*I::cx+x].solids.push_back(unsigned(land.trunks.size()));
     land.trunks.push_back(b);
 }
+// The projecting stair and shell gateway follow the stone courses in
+// causeway.span and vaults.rain_hall. The strip is narrow by design.
+// Preserve the actual flooded ground below it for the terrain mesh.
+struct Walk {
+    float z,y,half;
+};
+Walk hall(float x) {
+    if(x>=-24.6f)return {6.6f,mix(-.14f,1.44f,std::clamp((-x-19.4f)/5.2f,0.f,1.f)),1.88f};
+    if(x>-43.1f) {
+        const float t=(x+43.1f)/18.5f;
+        const float bend=sine(t*pi);
+        return {6.6f+2.13f*bend,4.53f-3.09f*t+.34f*bend,1.65f};
+    }
+    if(x>-46.035f)return {6.6f,4.468f+.064f*fade(-45.22f,-43.04f,x),1.655f};
+    return {6.6f,3.60f+.868f*std::clamp((x+47.875f)/1.84f,0.f,1.f),
+            1.53f+.31f*fade(-47.f,-49.f,x)-.43f*fade(-51.6f,-53.7f,x)};
+}
+void plinth(Island& s) {
+    attach(s,{{-56.f,-1,-21.f},{-53.57f,11.f,34.f}});
+    // Each pair meets its neighbours at the same X coordinate. Leave
+    // the river open on either side of the bridge's freestanding piers.
+    float x=-53.57f;
+    for(float end:{-37.6f,-24.6f,-19.4f}) {
+        while(x<end) {
+            float next=std::min(end,x+.5f);
+            const auto [mid,y,width]=hall(.5f*(x+next));
+            const bool wall=x<-37.6f;
+            const float edge=wall?11.f:y+.415f;
+            attach(s,{{x,-1,wall?-21.f:mid-width-.34f},{next,edge,mid-width}});
+            attach(s,{{x,-1,mid+width},{next,edge,wall?34.f:mid+width+.34f}});
+            x=next;
+        }
+    }
+}
 void place(Island& land,Plant g) {
     auto& c=land.grid[I::row(g.base.z)*I::cx+I::col(g.base.x)];
     c.plants.push_back(unsigned(land.plants.size()));
@@ -106,7 +140,7 @@ void grow(Island& s) {
     Dice rnd{74101};
     for(int j=-400;j<400;j+=5)for(int i=-300;i<300;i+=5) {
         const float x=i+rnd(.5f,4.5f),z=j+rnd(.5f,4.5f);
-        const auto y=s.elevation(x,z);
+        const auto y=s.soil(x,z);
         if(y<.81f || (std::abs(x-3)<23 && std::abs(z+2)<29) ||
            (std::abs(x+39)<21 && std::abs(z-6)<37))continue;
         bool clearing=false;
@@ -134,7 +168,7 @@ void grow(Island& s) {
         }
     }
     for(int j=-400;j<400;j+=3)for(int i=-300;i<300;i+=3) {
-        const float x=i+rnd(0,3),z=j+rnd(0,3),y=s.elevation(x,z);
+        const float x=i+rnd(0,3),z=j+rnd(0,3),y=s.soil(x,z);
         if(y<.35f || (std::abs(x-3)<19 && std::abs(z+2)<26) ||
            (std::abs(x+40)<18 && std::abs(z-6)<35))continue;
         bool clearing=false;
@@ -188,6 +222,13 @@ void supplies(Island& s) {
 } // namespace
 
 float Island::elevation(float x,float z) const {
+    if(x>=-53.57f&&x< -19.4f&&z>4.f&&z<11.2f) {
+        const auto [mid,height,width]=hall(x);
+        if(std::abs(z-mid)<=width+.15f)return height;
+    }
+    return soil(x,z);
+}
+float Island::soil(float x,float z) const {
     const auto u=std::clamp((x-minX)/spacing,0.f,float(nx-1));
     const auto v=std::clamp((z-minZ)/spacing,0.f,float(nz-1));
     int i=std::min(int(u),nx-2),j=std::min(int(v),nz-2);
@@ -280,10 +321,11 @@ void expandIsland(World& w) {
         post(0,1.02f,2.16f,.48f,1.75f);
         post(-1.36f,-.28f,.15f,.12f,1.88f);
     }
-    // The settlement rests on a flooded plinth. The west approach and
-    // central channel remain open on either side of the old retaining wall.
-    attach(s,{{-56.f,-1,-21.f},{-29.f,9.f,34.f}});
+    plinth(s);
     supplies(s);
+    // Move one bank deposit under the oculus. Its value and the island
+    // total stay fixed. Both roles pay the usual cost at the shared pool.
+    s.caches[cacheCount-2]={I::pool,Material::Glass,2};
     // Four dens overlook the shared river crossings, three more flank
     // each route out of camp. Dens live in the frozen survey, never on a peer.
     constexpr std::array<Vec3,herdSize> sites{{

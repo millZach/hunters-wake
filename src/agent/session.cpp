@@ -232,6 +232,12 @@ Json level(const World& w) {
         map["trees"]=trees;
         map["camps"]={vec(s.camps[0]),vec(s.camps[1])};
         map["reserve_m"]=splitZone;
+        auto& hall=map["rain_hall"];
+        hall={{"pool",vec(Island::pool)},{"radius_m",2.48f},{"cache",cacheCount-2},{"approach",Json::array()}};
+        for(auto p:std::array<Vec3,5>{{{-19.4f,0,6.6f},{-24.6f,0,6.6f},{-33.85f,0,8.73f},
+                                       {-43.1f,0,6.6f},{-47.9f,0,6.6f}}}) {
+            p.y=s.elevation(p.x,p.z);hall["approach"].push_back(vec(p));
+        }
         map["dens"]=Json::array();
         for(auto p:s.dens)map["dens"].push_back(vec(p));
         map["caches"]=Json::array();
@@ -299,7 +305,7 @@ Json info(const World& world){
         options["step"]="1 to 18000 ticks. until=result stops on the first result. Craft, interact, jump and ready pulse once per step.";
         rules["cyborg"]="Hold focus to charge. Scope extends range. Each hit has a cooldown. Rook projects farther. Kestrel sidesteps sooner.";
         rules["alien"]="Strike at close range, focus pulses. Crouch in foliage for camouflage. Sail blends sooner and creeps faster. Mantle has more reach and resists damage.";
-        rules["bonds"]="At camp or shelter choose one bond for this hunt. Evolve improves reach and power. Shroud shortens the evasive cooldown. It gives cyborgs quiet steps and a delayed focus cue while crouched, or carries alien camouflage across gaps.";
+        rules["bonds"]="At camp, shelter or the Rain Hall pool choose one bond for this hunt. Evolve improves reach and power. Shroud shortens the evasive cooldown. It gives cyborgs quiet steps and a delayed focus cue while crouched, or carries alien camouflage across gaps.";
         rules["shelter"]="One reserve life at a crafted shelter. Open the hunt early by readying after both hunters have built one.";
         rules["lure"]="Decoy spends one fibre to draw nearby shorebears away.";
         rules["beacon"]="The centre deck opens for control in the final 75 seconds. Hold for seven uncontested seconds.";

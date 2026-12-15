@@ -159,6 +159,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
                   name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" ||
                   name==L"shorebear" || name==L"bear-bank" || name==L"timber" || name==L"hidden" || name==L"kit" || name==L"kit-alien" ||
                   name==L"bond" || name==L"bond-alien" || name==L"bond-locked" ||
+                  name==L"causeway" || name==L"aisle" || name==L"pool" || name==L"overlook" ||
                   name==L"rainbreak" || name==L"fieldcraft")) {
         const bool north=name==L"north" || name==L"camp-north";
         auto stance=[&](float x,float z,float dy,float turn,float angle,float lens) {
@@ -172,6 +173,10 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             stance(spawn.feet.x-3.17f*s,spawn.feet.z-2.2f*s,1.36f,north?-.49f:2.65f,-.057f,48);
         } else if(name==L"wood")stance(-53,252,1.62f,.97f,-.053f,66);
         else if(name==L"river")stance(27,123,1.94f,-.33f,-.098f,63);
+        else if(name==L"causeway")stance(-17.49f,6.58f,eyeStanding,-1.703f,.206f,61);
+        else if(name==L"aisle")stance(-35.77f,8.57f,eyeStanding,-1.386f,.017f,64);
+        else if(name==L"pool")stance(-46.51f,6.622f,eyeStanding,-1.495f,-.16f,75);
+        else if(name==L"overlook")stance(-43.55f,6.285f,eyeStanding,1.77f,-.153f,70);
         else if(name==L"rise")stance(-152,82,23.5f,1.34f,-.307f,56);
         else if(name==L"valley")stance(70,207,54.6f,-.305f,-.25f,53);
         else if(name==L"island")stance(-344,277,432,.837f,-.855f,55);

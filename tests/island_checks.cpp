@@ -151,6 +151,44 @@ void threats(const World& w) {
     for(int t=0;t<89&&m.phase!=Phase::Result;++t)step(w,m,{});
     check(m.outcome==Outcome::Wildlife&&m.winner==1,"wildlife result");
 }
+void rainHall(const World& w) {
+    // Both hunters must be able to reach the same deposit from the tide,
+    // craft and descend again using ordinary movement and inventory rules.
+    for(int seat=0;seat<2;++seat) {
+        auto m=alive(w);
+        auto& p=m.players[seat];
+        p.feet=Island::pool;
+        check(!atCamp(w,m,seat),"pool should stay closed in preparation");
+        m.phase=Phase::Hunt;m.remaining=islandHunt;
+        for(auto& bear:m.field.bears)bear.health=0;
+        p.feet=ground(w,-17.8f,6.6f);p.pack.goods={4,2,0};
+        std::array<Input,2> input{};
+        auto& cmd=input[seat];
+        auto visit=[&](float x,float z) {
+            for(int t=0;t<192;++t) {
+                const float dx=x-p.feet.x,dz=z-p.feet.z;
+                if(std::hypot(dx,dz)<.22f)return;
+                cmd.yaw=std::atan2(dx,-dz);cmd.forward=1;cmd.buttons=Sprint;
+                float last=p.feet.y;
+                step(w,m,input);
+                check(std::abs(p.feet.y-last)<.12f,"bridge discontinuity");
+            }
+            throw std::runtime_error("impassable shell bridge");
+        };
+        visit(-24.6f,6.6f);visit(-33.85f,8.73f);visit(-43.1f,6.6f);
+        Vec3 pos{};
+        cmd={};cmd.yaw=1.57f;
+        check(!fieldBuildSite(w,m,seat,pos),"sealed the only route to the pool");
+        visit(-49.6f,6.6f);
+        check(atCamp(w,m,seat)&&fieldPickup(w,m,seat)==int(cacheCount)-2,"missing shared pool");
+        cmd={};cmd.buttons=Interact;step(w,m,input);
+        check(p.pack.goods[2]==2&&fieldPickup(w,m,seat)<0,"shared glass reused");
+        cmd.buttons=seat?Shroud:Evolve;step(w,m,input);
+        check(p.pack.bonded()&&!p.pack.goods[2]&&!p.pack.goods[1],"Rain Hall payment");
+        visit(-43.1f,6.6f);visit(-33.85f,8.73f);visit(-24.6f,6.6f);visit(-17.8f,6.6f);
+        check(!atCamp(w,m,seat)&&p.feet.y<0,"bridge return");
+    }
+}
 void duel(const World& w) {
     // Reuse the flat starting clearing. Use the real motor and cooldowns
     // for each tick, including a pulse interrupt and a swap of the seats.
@@ -244,8 +282,8 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);
-        std::cout<<"Island opening, split, contested supply, build, craft, snares, wildlife, recall, concealment, duels and wire checks passed\n";
+        prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);
+        std::cout<<"Island opening, split, contested supply, build, craft, Rain Hall, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

@@ -12,7 +12,7 @@ You start about **608 metres apart**. The map spans 600 by 800 metres, including
 
 **Prepare for up to five minutes.** Gather bound wood and tall fibre stalks near your camp with E. The central reserve stays closed, but six shorebears already roam the outer woods. Build a one-use recall shelter with Q. If both hunters have built one, they can both press Enter to open the hunt early.
 
-**Hunt for up to fifteen minutes.** Four more shorebears guard the reserve. Rare tideglass lies near the crossings and in the station. Recover fibre from a downed shorebear, lay a snare, or use an echo lure to draw a patrol away. A shelter will return you once when health runs out, including from wildlife. Without a shelter, losing your last health loses the round. In the final 75 seconds, seven uncontested seconds on the upper beacon also wins. A timeout compares control time, then recalls spent.
+**Hunt for up to fifteen minutes.** Four more shorebears guard the reserve. Rare tideglass lies near the crossings and in the station. On the west side of the station, climb the curved bridge into **Rain Hall**. The pool holds one shared tideglass deposit. Bring two fibre and you can bind an upgrade there. The bridge is exposed on the way back. Snares work on the crossing, but a wall cannot close it. Recover fibre from a downed shorebear, lay a snare, or use an echo lure to draw a patrol away. A shelter will return you once when health runs out, including from wildlife. Without a shelter, losing your last health loses the round. In the final 75 seconds, seven uncontested seconds on the upper beacon also wins. A timeout compares control time, then recalls spent.
 
 | Hunter | Island strengths |
 | --- | --- |
@@ -37,7 +37,7 @@ Press **Tab** or the right shoulder button to check supplies, see costs and choo
 | Orison prism or Undertide spurs | 2 fibre, 2 glass | Orison extends focus range and charges faster. Undertide gives the alien more reach and a stronger hit. |
 | Stillwake or Brineveil | 2 fibre, 2 glass | Stillwake muffles steps and steadies crouched focus. Brineveil builds camouflage faster and carries it across gaps in cover. |
 
-Choose **one tideglass bond per hunt** at your starting camp or your recall shelter. Returning after a defeat keeps the bond. Starting a new round clears it. Both stealth bonds shorten the wait between evasions. Stillwake also speeds up crouched travel, hides the first half of a crouched track and lets you correct a brief slip of aim. Solid cover and a pulse still break focus. Brineveil needs nearby foliage to build up colour. Stay crouched as you leave the brush. Attacking, jumping and taking a hit still break concealment.
+Choose **one tideglass bond per hunt** at your starting camp, your recall shelter or the Rain Hall pool. Returning after a defeat keeps the bond. Starting a new round clears it. Both stealth bonds shorten the wait between evasions. Stillwake also speeds up crouched travel, hides the first half of a crouched track and lets you correct a brief slip of aim. Solid cover and a pulse still break focus. Brineveil needs nearby foliage to build up colour. Stay crouched as you leave the brush. Attacking, jumping and taking a hit still break concealment.
 
 ## Tide Station practice
 

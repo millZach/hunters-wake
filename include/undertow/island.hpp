@@ -34,6 +34,8 @@ struct Island {
     };
     std::vector<Cell> grid;
     float dryArea{},usableArea{};
+    static constexpr Vec3 pool{-50.38f,3.60f,6.6f};
+    float soil(float x,float z) const;
     float elevation(float x,float z) const;
     bool clearGround(Vec3 a,Vec3 b) const;
     bool open(Vec3 p,float margin=.39f) const;

@@ -191,6 +191,7 @@ Asset group(std::string_view s) {
     if(s.starts_with("COROLLA_"))return Corolla;
     if(s.starts_with("NACRE_"))return Nacre;
     if(s.starts_with("RAVEL_"))return Ravel;
+    if(s.starts_with("HALLSTEPS_"))return HallSteps;
     if(s.starts_with("BREAK_"))return Rainbreak;
     if (s.starts_with("CYB_")) return CyborgBody;
     if (s.starts_with("ALI_")) return AlienBody;
