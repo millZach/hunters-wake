@@ -69,12 +69,14 @@ def island():
         bot = {"bot": True}
         state = match.reset(seed=78, swapped=True, roster=["rook", "sail"])
         assert [p["hunter"] for p in state["players"]] == ["sail", "rook"]
-        # This opening was recorded before guard dens reported a species.
-        match.expect("/digest", "0fd146cc9aef9909")
-        # Same opening after the Gloam arrived, before the Ratchet.
-        match.expect("/digest", "c7476df0f5829679")
+        # All three fixtures include the same map ID. Refresh them together
+        # when cover changes, keeping the old species labels on this map.
+        match.expect("/digest", "74f08ad1d48d504d")
+        match.expect("/digest", "6ff3c49824b5cc15")  # guard flag only
+        match.expect("/digest", "83c52471b91dbaa5")  # Gloam and shorebear
         assert match.observe() == state
-        assert not match.send(json.dumps({"op": "expect", "path": "/digest", "equals": "0fd146cc9aef9908"}))["ok"]
+        for wrong in ("6ff3c49824b5cc14", "0fd146cc9aef9909"):  # one bit off, previous map
+            assert not match.send(json.dumps({"op": "expect", "path": "/digest", "equals": wrong}))["ok"]
         assert not any(p["field"]["sees_rival"] for p in state["players"])
         assert all(not p["craft"]["shroud"]["available"] for p in state["players"])
         state = match.step(750, p0=bot, p1=bot)
