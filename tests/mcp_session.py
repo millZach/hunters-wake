@@ -10,6 +10,22 @@ from mcp.client.stdio import stdio_client
 ROOT = Path(__file__).resolve().parents[1]
 
 
+async def wilds():
+    args = [str(ROOT / "tools/uw.py"), "mcp", "--island"]
+    async with stdio_client(StdioServerParameters(command=sys.executable, args=args)) as streams:
+        async with ClientSession(*streams) as client:
+            await client.initialize()
+            assert "survey" in {t.name for t in (await client.list_tools()).tools}
+            result = await client.call_tool("survey", {"seat": 1, "radius": 3, "goal_xz": [0, 0]})
+            assert not result.isError, result.content
+            grid = result.structuredContent
+            assert grid["tick"] == 0 and len(grid["rows"]) == 7
+            assert grid["route"]["status"] == "restricted"
+            assert (await client.call_tool("survey", {"step_m": 0})).isError
+            assert (await client.call_tool("observe", {})).structuredContent["tick"] == 0
+            print("MCP island survey passed / bounds and read-only queries")
+
+
 async def test(render):
     command = [str(ROOT / "tools/uw.py"), "mcp"]
     if render:
@@ -71,4 +87,7 @@ async def test(render):
 
 
 if __name__ == "__main__":
-    asyncio.run(asyncio.wait_for(test("--render" in sys.argv), timeout=90))
+    if "--render" not in sys.argv:
+        asyncio.run(asyncio.wait_for(wilds(), timeout=30))
+    if "--island" not in sys.argv:
+        asyncio.run(asyncio.wait_for(test("--render" in sys.argv), timeout=90))

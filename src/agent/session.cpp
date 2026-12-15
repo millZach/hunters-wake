@@ -253,6 +253,82 @@ Json level(const World& w) {
     }
     return map;
 }
+// Sample just the requested patch. A forest-wide obstacle list made every
+// observation expensive even for agents interested in a single crossing.
+Json survey(const World& w,const Match& m,const Json& args) {
+    checkFields(args,{"op","id","seat","radius","step_m","center_xz","goal_xz"});
+    if(!w.land)throw std::invalid_argument("survey requires --island");
+    auto integer=[&](const char* field,int fallback,int lo,int hi) {
+        if(!args.contains(field))return fallback;
+        const auto& x=args.at(field);
+        if(!x.is_number_integer()||x<lo||x>hi)
+            throw std::invalid_argument(std::string(field)+" must be an integer in "+
+                                        std::to_string(lo)+".."+std::to_string(hi));
+        return x.get<int>();
+    };
+    const auto& island=*w.land;
+    const int seat=integer("seat",0,0,1),radius=integer("radius",6,1,16);
+    const float step=axis(args,"step_m",1.f,.25f,3.f);
+    auto point=[&](const char* field) {
+        const auto& a=args.at(field);
+        if(!a.is_array()||a.size()!=2||!a[0].is_number()||!a[1].is_number())
+            throw std::invalid_argument(std::string(field)+" must be [x,z] in metres");
+        Vec3 p{a[0].get<float>(),0,a[1].get<float>()};
+        if(!(std::abs(p.x)<=-Island::minX&&std::abs(p.z)<=-Island::minZ))
+            throw std::invalid_argument(std::string(field)+" is outside Wild Island");
+        return p;
+    };
+    const auto feet=m.players[seat].feet;
+    const auto center=args.contains("center_xz")?point("center_xz"):feet;
+    const float reach=radius*step;
+    Json patch={{"seat",seat},{"tick",m.tick},{"step_m",step},{"center_xz",{center.x,center.z}},
+                {"origin_xz",{center.x-reach,center.z-reach}},
+                {"rows",Json::array()},{"height_cm",Json::array()},{"cover_pct",Json::array()},
+                {"obstacles",Json::array()}};
+    for(int j=-radius;j<=radius;++j) {
+        std::string cells;
+        auto heights=Json::array(),shade=Json::array();
+        for(int i=-radius;i<=radius;++i) {
+            Vec3 p{center.x+i*step,0,center.z+j*step};
+            bool clear=islandFooting(w,m,seat,p);
+            bool wet=p.y<Island::waterAt(p,m.water);
+            cells+=clear?(wet?'~':'.'):'#';
+            heights.push_back(int(std::round(p.y*100)));
+            shade.push_back(int(std::round(island.canopy(p)*100)));
+        }
+        patch["rows"].push_back(cells);
+        patch["height_cm"].push_back(std::move(heights));
+        patch["cover_pct"].push_back(std::move(shade));
+    }
+    std::vector<unsigned> ids;
+    island.nearby(center,reach,reach,[&](const Island::Cell& cell) {
+        ids.insert(ids.end(),cell.solids.begin(),cell.solids.end());
+    });
+    std::sort(ids.begin(),ids.end());
+    ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
+    for(auto id:ids) {
+        const auto& b=island.trunks[id];
+        if(b.hi.x<center.x-reach||b.lo.x>center.x+reach||b.hi.z<center.z-reach||b.lo.z>center.z+reach)continue;
+        patch["obstacles"].push_back({{"id",id},{"lo",vec(b.lo)},{"hi",vec(b.hi)}});
+    }
+    if(args.contains("goal_xz")) {
+        const auto goal=point("goal_xz");
+        const auto route=islandTrail(w,m,seat,goal);
+        auto& r=patch["route"];
+        r={{"goal_xz",{goal.x,goal.z}},{"from",vec(feet)},{"points",Json::array()}};
+        for(auto p:route.points)r["points"].push_back(vec(p));
+        const auto end=route.points.empty()?feet:route.points.back();
+        const auto remaining=std::hypot(end.x-goal.x,end.z-goal.z);
+        r["remaining_m"]=remaining;
+        r["status"]=route.restricted?"restricted":remaining<.005f?"complete":
+                    route.points.empty()?"blocked":"partial";
+        if(!route.points.empty()) {
+            const auto next=route.points.front();
+            r["yaw_deg"]=std::atan2(next.x-feet.x,feet.z-next.z)/radians;
+        }
+    }
+    return patch;
+}
 Json info(const World& world){
     Json options={{"commands",{"describe","map","reset","observe","step","expect","frames"}},
         {"ticks_per_second",tickRate},{"prepare_ticks",prepareTime(world)},{"hunt_ticks",huntTime(world)},
@@ -294,6 +370,12 @@ Json info(const World& world){
         {"expect",{{"op","expect"},{"path","/players/0/carrying"},{"equals",true}}},
         {"example",{{"op","step"},{"ticks",60},{"p0",{{"forward",1}}},{"p1",{{"bot",true}}}}}};
     if(world.land) {
+        options["commands"].push_back("survey");
+        options["survey"]={
+            {"example",{{"op","survey"},{"seat",0},{"radius",6},{"step_m",1},{"goal_xz",{0,0}}}},
+            {"coordinates","Metres. Center defaults to seat feet. Optional center_xz and goal_xz are [x,z]. Radius 1..16 cells, step_m 0.25..3."},
+            {"grid","Rows run south (+Z), columns east (+X) from origin_xz. . open, ~ wading, # blocked or restricted. Height in cm and canopy cover in percent. Obstacles include local tree, rock and camp boxes."},
+            {"route","Optional outdoor route from the seat to goal_xz. Walk towards the first point with yaw_deg and survey again after moving. Partial means a local segment. Restricted means preparation. For both station floors use map.colliders."}};
         auto& rules=options["role_rules"];
         for(auto key:{"seals","seal_ticks","focus_range_m","focus_ticks","contact_range_m","reach_start_m","jitter_grace_ticks"})
             rules.erase(key);
@@ -582,6 +664,8 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
         // Replay starts from the same seats and clock, independent of policy,
         // reaction delay, or the seed that originally generated the inputs.
         if(frozen)*frozen<<startCommand(state.tick,swap,state.roster).dump()<<'\n';
+    } else if(op=="survey") {
+        out["survey"]=survey(world,state,j);
     } else {
         checkFields(j,{"op","id"});
         if(op=="describe")out["capabilities"]=info(world);

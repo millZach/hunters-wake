@@ -9,6 +9,47 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from undertow import Session, EngineError, agent_path
 
 
+def navigation():
+    # Drive both seats to two non-starter wood sources. No bot steering
+    # or hidden movement state is available to this Python client.
+    from math import dist
+    with Session(island=True) as s:
+        state = s.reset(seed=78, roster=["rook", "sail"])
+        site = s.request("map")["map"]
+        assert "survey" in s.request("describe")["capabilities"]["commands"]
+        patch = s.survey()
+        assert patch["center_xz"] == state["players"][0]["feet"][::2]
+        assert len(patch["rows"]) == 13 and patch["rows"][6][6] == "."
+        assert patch["height_cm"][6][6] == round(state["players"][0]["feet"][1] * 100)
+        ids = [box["id"] for box in patch["obstacles"]]
+        assert ids and ids == sorted(set(ids))
+        assert s.survey(0, goal_xz=[0, 0])["route"]["status"] == "restricted"
+        for bad in ({"seat": 2}, {"radius": 17}, {"step_m": 0}, {"goal_xz": [301, 0]},
+                    {"center_xz": [2]}, {"radius": 2.5}, {"bot": True}):
+            assert not s.send(json.dumps({"op": "survey", **bad}))["ok"]
+        assert s.observe() == state
+        targets = [site["caches"][n]["feet"][::2] for n in (88, 17)]
+        for _ in range(40):
+            commands = []
+            for seat, goal in enumerate(targets):
+                p = state["players"][seat]
+                if p["satchel"]["wood"]:
+                    commands.append({})
+                elif dist(goal, p["feet"][::2]) < 1.66:
+                    commands.append({"buttons": ["interact"]})
+                else:
+                    route = s.survey(seat, goal_xz=goal, radius=2)["route"]
+                    assert route["status"] in ("complete", "partial") and route["points"]
+                    commands.append({"forward": 1, "yaw": route["yaw_deg"], "buttons": ["sprint"]})
+            state = s.step(8, p0=commands[0], p1=commands[1])
+            if all(p["satchel"]["wood"] for p in state["players"]):
+                break
+        assert state["island"]["depleted"] == [17, 88]
+    with Session() as station:
+        assert not station.send('{"op":"survey"}')["ok"]
+    print("Survey passed / unmodified state, bounds, restricted centre and two manual routes")
+
+
 def island():
     with Session(island=True) as match:
         info = match.request("describe")["capabilities"]
@@ -230,6 +271,7 @@ def evidence():
 
 
 if __name__ == "__main__":
+    navigation()
     island()
     roster()
     check()

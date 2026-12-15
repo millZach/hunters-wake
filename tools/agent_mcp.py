@@ -49,6 +49,16 @@ def serve(render, capture, *, island=False):
                     r = sim.request("map")
                     return {**r["map"], "map_id": r["map_id"], "pickups": r["state"]["pickups"]}
 
+            if island:
+                @server.tool()
+                def survey(seat: Literal[0, 1] = 0, goal_xz: tuple[float, float] | None = None,
+                           center_xz: tuple[float, float] | None = None,
+                           radius: int = 6, step_m: float = 1.0) -> dict[str, Any]:
+                    """Read a local island patch. Optional destination [x,z] gives walking waypoints from the seat. Rows run south, columns east. A dot is open, ~ water and # blocked. Radius 1..16, spacing 0.25..3 metres. Requery partial routes after moving. Never advances the match."""
+                    with lock:
+                        return sim.survey(seat, goal_xz=goal_xz, center_xz=center_xz,
+                                          radius=radius, step_m=step_m)
+
             @server.tool()
             def observe() -> dict[str, Any]:
                 """Inspect tick, phase, water, score, players, interactions and digest without stepping."""

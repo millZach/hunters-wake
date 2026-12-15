@@ -58,6 +58,27 @@ with Session(island=True) as match:
 - `map.caches` contains 112 sites. The five station cases start at 112. A downed shorebear yields fibre at ID 117 plus its patrol index. Shared changes appear in `state.island`. The omniscient debugging state includes both hunters, so use `field.sees_rival` and sound cues when implementing a fair observer.
 - Game code for this area lives in [terrain](src/sim/island.cpp), [supplies and recipes](src/sim/field.cpp), [wildlife and combat](src/sim/wildlife.cpp) and [practice navigation](src/sim/ranger.cpp). Island geometry is generated once from the same survey in simulation and rendering. Edit [the Blender scene](content/blender/wilds.py) and its modules to change the wild assets.
 
+### Navigate the woods
+
+Use `survey` in an island session through JSON Lines, Python or MCP. It reads the current tick without moving a hunter or changing the recording. This example walks to the first wood cache without the practice bot.
+
+```python
+from tools.undertow import Session
+
+with Session(island=True) as game:
+    game.reset()
+    goal = game.request("map")["map"]["caches"][0]["feet"][::2]
+    patch = game.survey(0, goal_xz=goal)
+    print("\n".join(patch["rows"]))
+    game.step(19, p0={"yaw": patch["route"]["yaw_deg"], "forward": 1})
+    player = game.step(1, p0={"buttons": ["interact"]})["players"][0]
+    print(player["satchel"])
+```
+
+- The default 13×13 patch is centred on the chosen seat. Set `center_xz=[x,z]` to sample another location. `radius` accepts 1–16 cells and `step_m` accepts 0.25–3 metres.
+- Start at `origin_xz`. Columns go east (+X) and rows south (+Z). At each sample, `.` is open, `~` is wading and `#` is blocked or restricted by preparation. `height_cm` and `cover_pct` use the same indices. `obstacles` gives static island bounds in metres for trees, rock, camp structures and Rain Hall. The map holds station solids and ramps.
+- A route starts at the hunter even when the patch is elsewhere. `yaw_deg` points toward its first waypoint. Requery as you move. A `partial` segment reaches the local search limit or an approach to a distant goal. `blocked` means no clear segment was found. `restricted` means the preparation boundary intervenes. `complete` means the returned route reaches the destination. Use the station's collider data to distinguish its two floors. The outdoor planner samples a single elevation.
+
 ## Choose an interface
 
 **Python** works with the standard library. Run this from the repository root.
@@ -117,7 +138,7 @@ with Session() as match:
 - For Mantle, `tag_available` checks the hunt phase, recovery, vault and escape restrictions. `can_reach` checks whether a strike could start or continue. `can_tag` tests a strike on the next tick against the current poses and cooldowns, including cover, distance and wind-up. Movement or a pulse can still change that result. See `scenarios/reach.jsonl` for a miss, a turn and a successful tag.
 - A digest identifies the observable state and map for regression checks on the same build. Floats may vary across compilers. For long-lived scenarios, assert the mechanics that matter.
 
-**MCP** is optional. Install `mcp==1.30.0` in your Python environment. Run `python tools/uw.py mcp --config` to print a configuration for this checkout. It does not edit client settings. The stdio server owns one private match, with `describe`, `level`, `observe`, `step`, `expect` and `reset`. After `build --inspect`, add `--render` to the configuration command to enable `screenshot`. The server exposes no shell, path input or live player controls.
+**MCP** is optional. Install `mcp==1.30.0` in your Python environment. Run `python tools/uw.py mcp --config` to print a configuration for this checkout. It does not edit client settings. The stdio server owns one private match, with `describe`, `level`, `observe`, `step`, `expect` and `reset`. An island session also exposes `survey`. After `build --inspect`, add `--render` to the configuration command to enable `screenshot`. The server exposes no shell, path input or live player controls.
 
 ## Reproduce and inspect a failure
 

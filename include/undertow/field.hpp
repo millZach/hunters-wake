@@ -38,6 +38,15 @@ float clawReach(const Match&,const Hunter&);
 float concealment(const Hunter&);
 bool canStrikeRival(const World&,const Match&,int,bool completes);
 
+// Read-only island queries. The same clearance checks and bounded search
+// drive the practice pilot. The two levels of the station are in map().
+bool islandFooting(const World&,const Match&,int seat,Vec3& point);
+struct Trail {
+    std::vector<Vec3> points;
+    bool restricted{};
+};
+Trail islandTrail(const World&,const Match&,int seat,Vec3 destination);
+
 namespace sim {
 void report(Hunter&,FieldEvent);
 void salvage(const World&,Match&,int,std::uint16_t);

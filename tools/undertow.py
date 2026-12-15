@@ -105,6 +105,20 @@ class Session:
     def observe(self):
         return self.request("observe")["state"]
 
+    def survey(self, seat=0, *, goal_xz=None, center_xz=None, radius=6, step_m=1.0):
+        """Read an outdoor island patch and optional walking route, without advancing time.
+
+        Rows increase toward +Z and columns toward +X, from origin_xz. A dot is
+        clear, ~ is water and # is blocked. Route points start ahead of the
+        supplied seat. For partial routes survey again after moving.
+        """
+        args = dict(seat=seat, radius=radius, step_m=step_m)
+        if center_xz is not None:
+            args["center_xz"] = list(center_xz)
+        if goal_xz is not None:
+            args["goal_xz"] = list(goal_xz)
+        return self.request("survey", **args)["survey"]
+
     def reset(self, seed=1, *, swapped=False, tactics=None, levels=None, spares=None, delay_ticks=0, roster=None,
               bonds=None, full_prep=False):
         settings = {"seed": seed, "swapped": swapped}

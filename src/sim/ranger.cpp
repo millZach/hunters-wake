@@ -88,7 +88,54 @@ void trail(const World& w,const Match& m,int seat,Vec3 goal,std::vector<Vec3>& o
     std::reverse(out.begin(),out.end());
     if(out.empty())out.push_back(goal);
 }
+Vec3 approach(Vec3 start,Vec3 to) {
+    // The bridge has a single entrance. A local path search starting
+    // outside the cliffs must aim at that entrance. Use the same
+    // portal when returning to shore.
+    const auto inHall=[](Vec3 a) {
+        return a.x< -19.48f&&a.x> -54&&a.z>4.47f&&a.z<10.71f&&a.y>-.15f;
+    };
+    const Vec3 gate{-18.26f,-.14f,6.6f};
+    if(inHall(to)!=inHall(start)&&flatDistance(start,gate)>1.41f)to=gate;
+    return to;
+}
 } // namespace
+bool islandFooting(const World& w,const Match& m,int seat,Vec3& point) {
+    if(!w.land||seat<0||seat>1)return false;
+    point.y=w.land->elevation(point.x,point.z);
+    return freeStep(w,m,seat,point);
+}
+Trail islandTrail(const World& w,const Match& m,int seat,Vec3 destination) {
+    Trail result{};
+    if(!w.land||seat<0||seat>1)return result;
+    if(m.phase==Phase::Prepare&&!sim::homeSide(w,seat,destination.z,.39f)) {
+        result.restricted=true;
+        return result;
+    }
+    // Query on the current snapshot without touching either pilot's
+    // steering, random state, memory or cached route. Never advertise the
+    // fallback heading used by a stuck pilot as a clear path.
+    auto from=m.players[seat].feet;
+    destination.y=w.land->elevation(destination.x,destination.z);
+    auto target=approach(from,destination);
+    std::vector<Vec3> path;
+    trail(w,m,seat,target,path);
+    if(!path.empty() && sim::flatDistance(path.back(),target)<1.5f &&
+       sim::flatDistance(path.back(),target)>.001f)path.push_back(target);
+    for(std::size_t i=0;i<path.size();) {
+        std::size_t end=std::min(i+9,path.size());
+        while(end>i && (sim::flatDistance(from,path[end-1])>12.f ||
+                         !straight(w,m,seat,from,path[end-1])))--end;
+        if(end==i)break;
+        i=end;
+        auto next=path[i-1];
+        if(!islandFooting(w,m,seat,next))break;
+        if(sim::flatDistance(from,next)<.001f)continue;
+        result.points.push_back(next);
+        from=next;
+    }
+    return result;
+}
 Input PracticePilot::range(const World& w,const Match& m,int seat) {
     if(seat<0||seat>1||!w.land)return {};
     const auto& s=*w.land;
@@ -143,14 +190,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         cmd.pitch=direction(p.pitch,aim?pitch:std::clamp(pitch,-.27f,.23f),rate*.81f);
     };
     auto walk=[&](Vec3 to,bool fast=true) {
-        // The bridge has a single entrance. A local path search starting
-        // outside the cliffs must aim at that entrance, not at the wall
-        // nearest the pool. Use the same portal when returning to shore.
-        const auto inHall=[](Vec3 a) {
-            return a.x< -19.48f&&a.x> -54&&a.z>4.47f&&a.z<10.71f&&a.y>-.15f;
-        };
-        const Vec3 gate{-18.26f,-.14f,6.6f};
-        if(inHall(to)!=inHall(p.feet)&&flatDistance(p.feet,gate)>1.41f)to=gate;
+        to=approach(p.feet,to);
         const auto here=p.feet;
         const bool station=here.x> -13.4f&&here.x<17.2f&&std::abs(here.z-w.beacon.z)<16.7f;
         if(station!=hasSearch){nextPlan=0;hasSearch=station;path.clear();next=0;}

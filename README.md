@@ -137,7 +137,7 @@ python tools/uw.py sim --describe
 python tools/uw.py freeze --file scenarios/first-hunt.jsonl --output out/fixed-hunt.jsonl
 ```
 
-The [agent guide](AGENTS.md) covers the Python API, the `undertow/1` JSON Lines protocol, optional MCP tools and exact-tick replays. A session can drive either seat, inspect the map, verify state, record a bug and render it from both perspectives. Use `freeze` to save the exact inputs before you change the practice AI.
+The [agent guide](AGENTS.md) covers the Python API, the `undertow/1` JSON Lines protocol, optional MCP tools and exact-tick replays. A session can drive either seat, inspect the map, verify state, record a bug and render it from both perspectives. On Wild Island, [survey](AGENTS.md#navigate-the-woods) returns local terrain, cover, obstacles and walking directions to a goal. Use `freeze` to save the exact inputs before you change the practice AI.
 
 ```python
 from tools.undertow import Session
