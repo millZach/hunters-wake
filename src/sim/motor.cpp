@@ -52,7 +52,10 @@ void slide(const World& w, const Match& m, Hunter& p, bool x, float delta,
     // Resolve each crossed face and retain the tangential component.
     if(w.land) {
         const auto ground=w.land->elevation(next.x,next.z);
-        if(ground<shallows || (ground>p.feet.y+stepHeight &&
+        const float leading=delta>0?radius:-radius;
+        const bool steep=x?(w.land->cliff(next.x+leading,next.z-radius)||w.land->cliff(next.x+leading,next.z+radius)):
+                           (w.land->cliff(next.x-radius,next.z+leading)||w.land->cliff(next.x+radius,next.z+leading));
+        if(steep || ground<shallows || (ground>p.feet.y+stepHeight &&
            ground>w.land->elevation(p.feet.x,p.feet.z)+stepHeight))coord=start;
     }
     localSolid(w,m,next,radius,[&](const Collider& b) {
@@ -268,7 +271,8 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
     else if(pressed && !p.reachAge && !p.swipe && live && !p.pack.cooldown)
         p.swipe=swipeTicks;
     const bool running = !p.crouched && (input.buttons & Sprint);
-    const float waterDepth = std::clamp((m.water-p.feet.y)/.75f,0.f,1.f);
+    const float level=w.land?Island::waterAt(p.feet,m.water):m.water;
+    const float waterDepth = std::clamp((level-p.feet.y)/.75f,0.f,1.f);
     const float runSpeed = veiled(p) ? 8.15f : maxSpeed+(m.wild&&p.role==Role::Alien?(m.roster.sail?.72f:.54f):0.f);
     // The boost belongs to the lateral evasion. Turning forward, crouching or
     // releasing early gives up the extra speed without resetting the cooldown.
@@ -314,7 +318,8 @@ void predict(const World& w, const Match& m, int seat, Hunter& p, const Input& i
         p.grounded = false;
     }
     moveBody(w,m,seat,p);
-    p.splashing = p.grounded && running && p.feet.y < m.water && !quietWading(m,p) &&
+    const float surface=w.land?Island::waterAt(p.feet,m.water):m.water;
+    p.splashing = p.grounded && running && p.feet.y < surface && !quietWading(m,p) &&
                   sim::math::hypot(p.velocity.x,p.velocity.z) > 1.f;
 }
 } // namespace undertow

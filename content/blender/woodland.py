@@ -81,7 +81,7 @@ def evergreen(species,level):
             tip=begin+length*(d+up*sag)
             end=tip+length*(.194*d+up*(.158+.103*h))
             tint=colors[rng.randrange(3)]
-            if level==2 and ((layer+j)%2 or j%3==1):continue
+            if level==2 and ((layer+j)%2):continue
             if level==0 or (level==1 and layer%2==0) or snag:
                 set_group(f'{seq}{level}B')
                 r=(.029 if not snag else .047)*(.38+.62*(1-h))
@@ -94,10 +94,24 @@ def evergreen(species,level):
             if level:
                 # Distant trees merge the bough into two projections. Only
                 # use compact branchlets at eye level in the close model.
-                sprig(begin,end,width*(1.62 if level==2 else 1.01),tint,j&1)
-                if level==1:
-                    sprig(begin,tip+d*length*.27,(s*.442+up*.069)*(length+.45),tint,layer%2)
+                sprig(begin,end,width*(1.74 if level==2 else 1.08),tint,j&1)
+                if level==1 or (layer+j)%4==0:
+                    sprig(begin,tip+d*length*.27,(s*.467+up*.069)*(length+.45),tint,layer%2)
                 continue
+            if cedar and layer<8 and (layer+j)%3==1:
+                # Strands of old man's beard hang from the lower, shadier
+                # boughs. Small forked tips keep the fringe irregular.
+                lich=Random(214+213*layer+1144*j)
+                set_group(f'{seq}{level}B')
+                for k in range(7):
+                    root=mid.lerp(tip,.11+.041*k)
+                    amount=lich.uniform(.23,1.45)*(1.-.21*h)
+                    strand_points=[root+amount*(up*(-v)+s*(.033*sin(v*13.7+k)+.113*v)+d*.025*sin(6*v)) for v in (0,.23,.52,.77,1.)]
+                    strand((15,lich.choice(('8d9b41','717832','696a2e'))),strand_points,[.015,.019,.014,.009,.002],4)
+                    if k%2==0:
+                        a=strand_points[1]+s*.003
+                        strand((15,'899050'),[a,a+.12*s-.237*up,a+.123*s-.45*up],[.013,.011,.002],4)
+                set_group(f'{seq}{level}N')
             if h>.34:
                 sprig(begin,end,width*.73,tint,j&1)
             else:

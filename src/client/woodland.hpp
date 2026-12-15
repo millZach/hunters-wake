@@ -1,5 +1,6 @@
 #pragma once
 #include "visibility.hpp"
+#include "runoff.hpp"
 #include "undertow/island.hpp"
 #include <cstdint>
 #include <cmath>
@@ -33,6 +34,8 @@ inline void survey(Scene& scene,const World& w) {
         auto a=old+std::uint32_t(j*I::nx+i);
         next.insert(next.end(),{a,a+I::nx,a+1,a+1,a+I::nx,a+I::nx+1});
     }
+    streams(scene,next);
+    shingle(scene,l,next);
     const auto count=std::uint32_t(next.size());
     next.insert(next.end(),scene.indices.begin()+site.count,scene.indices.end());
     for(std::size_t i=1;i<AssetCount;++i)scene.draws[i].first=scene.draws[i].first-site.count+count;
@@ -131,14 +134,20 @@ struct Stands {
                         instance.grade=vec4(grade(1,0),grade(0,1),grade(-1,0),grade(0,-1));
                     }
                     // Change the crown without shrinking the collision trunk.
-                    instance.turn.w=.67f+.597f*float(((id*308782289u)>>16u)&255u)/255.f;
+                    instance.turn.w=(.731f+.579f*float(((id*308782289u)>>16u)&255u)/255.f)*(level==2?1.156f:level==1?1.07f:1.f);
                     if(p.kind==Growth::Snag)add(Asset(Snag0B+level),instance);
                     else {
                         const unsigned slot=Fir0B+int(p.kind)*6+level*2;
                         add(Asset(slot),instance);
                         add(Asset(slot+1),instance);
                     }
-                } else if(rock)add(dist<23.f?Crag:CragFar,instance);
+                } else if(rock) {
+                    // Sink the loose footing into the bank and vary its
+                    // profile independently of the canopy transform.
+                    instance.root.y-=s*.089f;
+                    instance.turn.w=-.79f-.262f*scatter;
+                    add(dist<36.f?Crag:CragFar,instance);
+                }
                 else if(p.kind==Growth::Fern)add(id&1?BrackenA:BrackenB,instance);
                 else if(p.kind==Growth::Brush)add(id&1?BrushA:BrushB,instance);
                 else add(Tuft,instance);

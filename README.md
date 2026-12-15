@@ -8,7 +8,7 @@ Double-click **Play Solo.cmd** for practice against a bot or **Play Duel.cmd** f
 
 ## Wild Island
 
-You start about **608 metres apart**. The map spans 600 by 800 metres, including water, with roughly 31 hectares of traversable terrain and shallows. Keep the river in sight to find the structures at the center. Rain changes visibility, how far wildlife notices movement and how clearly you hear the ground.
+You start about **608 metres apart**. The map spans 600 by 800 metres, including water, with roughly 32 hectares of traversable terrain and shallows. The river runs past the flooded station at the center. Look for the waterfall between two peaks to find the western woods. Sprinting through the high creek makes an audible splash. Rain changes visibility, how far wildlife notices movement and how clearly you hear the ground.
 
 **Prepare for up to five minutes.** Gather bound wood and tall fibre stalks near your camp with E. The central reserve stays closed, but six shorebears already roam the outer woods. Build a one-use recall shelter with Q. If both hunters have built one, they can both press Enter to open the hunt early.
 

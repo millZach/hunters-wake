@@ -484,7 +484,8 @@ class Mixer {
             if(!p.grounded || (!landed && walked[i]<1.f))continue;
             walked[i]=landed?0.f:std::fmod(walked[i],1.f);
             const float weight=landed?1.33f:p.crouched?.151f:std::clamp(speed/6.18f,.479f,1.04f);
-            const int floor=m.wild&&std::abs(p.feet.z+2.f)>23.f&&p.feet.y>=m.water?Boot:surface(p.feet,m.water);
+            const float waterline=m.wild?Island::waterAt(p.feet,m.water):m.water;
+            const int floor=m.wild&&std::abs(p.feet.z+2.f)>23.f&&p.feet.y>=waterline?Boot:surface(p.feet,waterline);
             auto atFeet=source;
             atFeet.origin=xyz(p.feet)+glm::vec3(0,.094f,0);
             // The seals soften wading. Landing, breathing, pulse and the
@@ -530,9 +531,14 @@ public:
         const float showerGain=v.match.wild?.58f+.62f*rainfall(v.match):1.f;
         const float target=audible&&v.connected?1.88f*v.volume:0;
         const float covered=sheltered(me.feet)?1.f:0.f;
-        const float depth=std::clamp((v.match.water-me.feet.y+.05f)*1.25f,0.f,1.f);
+        const float water=v.match.wild?Island::waterAt(me.feet,v.match.water):v.match.water;
+        const float depth=std::clamp((water-me.feet.y+.05f)*1.25f,0.f,1.f);
+        const auto bed=Island::runoff(me.feet.x);
+        const float fall=v.match.wild?1.f/(1.f+.0015f*((me.feet.x+120)*(me.feet.x+120)+(me.feet.z-72)*(me.feet.z-72))):0.f;
+        const float stream=v.match.wild&&me.feet.x>-128.f&&me.feet.x<42.f?
+            std::clamp(1.f-(std::abs(me.feet.z-bed.z)-bed.half)*.078f,0.f,1.f):0.f;
         const float apron=std::clamp((std::abs(me.feet.x-3.f)-8.f)*.107f,0.f,1.f);
-        const float exposure=std::clamp(.052f+depth*.096f+apron*.109f-.009f*me.feet.y,.012f,.245f);
+        const float exposure=std::clamp(.052f+depth*.096f+apron*.109f-.009f*me.feet.y,.012f,.245f)+.136f*stream+.332f*fall;
         const float windward=std::sin(v.yaw-.721f);
         for(size_t frame=0;frame+1<output.size();frame+=2) {
             gain+=.003f*(target-gain);

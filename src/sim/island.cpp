@@ -37,7 +37,7 @@ float channel(float z) {
     return 34.f*sine(z*.0156f)+21.f*sine(z*.032f)+6.f*sine(.067f*z)+4.f;
 }
 float coast(float x,float z) {
-    const float inland=(1-std::sqrt(sq((x-15.f*sine(z*.022f))*.003512f)+sq(z*.002625f)))*290;
+    const float inland=(1-std::sqrt(sq((x-15.f*sine(z*.022f))*.003348f)+sq(z*.002534f)))*290;
     const float runnel=17*noise(x*.013f,z*.013f)+7*noise(x*.042f,z*.042f,713)
                       +2.9f*noise(x*.091f,z*.091f,911);
     // Irregular headlands and sheltered inlets, with a continuous band of
@@ -71,6 +71,12 @@ float relief(float x,float z) {
     const float cut=std::abs(x-136-31*sine(z*.026f)+17*roll1);
     y=mix(y,1.8f+3.7f*fade(0,190,std::abs(z))+.72f*roll1+.26f*ripple,
           .86f*fade(33,3,cut)*fade(254,141,std::abs(z)));
+    // Broken shoulders above the two low transverse approaches.
+    float fold=fade(110,14,std::abs(x+154.f+17.f*roll1));
+    fold*=fade(178,58,std::abs(z-63.f));
+    y+=fold*(27+8*roll1+4.3f*roll2);
+    y+=fade(120,30,std::abs(x-160.f))*fade(98,13,std::abs(z+213.f))*(16+7*roll1);
+    y+=valley*(noise(x*.045f,z*.043f,7164)*2.9f+.61f*ripple);
     float bed=side-5.6f-2.8f*roll1-1.65f*roll2;
     y=mix(-.347f+.13f*ripple+.16f*roll1,1.4f+roll2*.42f,fade(-3.6f,6.5f,bed))+
         fade(4,49,bed)*y;
@@ -78,6 +84,14 @@ float relief(float x,float z) {
     y=mix(std::min(1.53f,edge*.166f)+wave,y,fade(4,46,edge));
     const float station=std::max(std::abs(x-3)-18,std::abs(z+2)-22);
     y=mix(-.025f,y,fade(0,22,station));
+    if(x>-167.f&&x<52.f&&z>20&&z<126) {
+        const auto [mid,level,half]=I::runoff(x);
+        const float bank=std::abs(z-mid)-half;
+        const float weight=fade(-167,-127,x)*fade(52,35,x)*fade(31,2.5f,bank);
+        const float stream=level-.42f+fade(-1.2f,2.4f,bank)*1.13f+.106f*ripple+
+                           fade(1.8f,29.f,bank)*(10+4*roll2+4*roll1);
+        y=mix(y,stream,weight);
+    }
     // Under the alien settlement the original masonry reaches the water.
     const float hall=std::max(std::abs(x+40)-17,std::abs(z-5)-32);
     y=mix(-.19f,y,fade(-1,25,hall));
@@ -134,6 +148,91 @@ void place(Island& land,Plant g) {
     c.high=std::max(c.high,g.base.y+(g.kind<=Growth::Snag?27.f:4.f)*g.scale);
     land.plants.push_back(g);
 }
+// Above the walkable shoulders the rock breaks into a broken pair of
+// crests and a few narrow coastal fins. Each tooth is part of the
+// authoritative ground mesh, so a sight line follows the skyline.
+void headlands(Island& s) {
+    struct Rib {float x,z,rx,rz,rise,lean,flute;};
+    constexpr Rib peaks[]{
+        {-163,36,27,29,42,-.31f,.76f},{-154,48,18,23,33,-.18f,.58f},
+        {-174,14,16,23,36,-.63f,.3f},{-142,41,16,14,40,.11f,.77f},
+        {-160,98,28,25,44,.32f,.53f},{-168,111,19,32,31,.37f,.47f},
+        {-178,126,13,21,39,-.43f,.62f},{-147,94,22,15,39,.29f,.47f},
+        {-175,77,21,32,42,.12f,.66f},{-157,66,21,23,31,-.23f,.45f},
+        {-152,79,19,19,30,.13f,.44f},{-128,95,12,9,21,-.12f,.58f},
+        {-139,-160,18,24,49,-.53f,.61f},{-154,-183,16,25,31,-.29f,.61f},
+        {152,-224,15,23,43,-.58f,.63f},{165,-218,14,17,27,.45f,.67f},
+        {186,6,13,29,34,.31f,.58f},{199,21,9,21,19,.21f,.45f},
+        {126,194,13,19,23,-.6f,.51f},{-243,-65,10,19,19,.11f,.42f}
+    };
+    std::vector<float> extra(I::nx*I::nz);
+    for(auto [x,z,a,b,top,lean,cut]:peaks) {
+        for(int j=std::max(1,int((z-b-I::minZ)/I::spacing)-1);j<I::nz-1;++j) {
+            const float dz=(I::minZ+j*I::spacing-z)/b;
+            if(dz>1.1f)break;
+            for(int i=1;i<I::nx-1;++i) {
+                const float xx=I::minX+i*I::spacing,zz=I::minZ+j*I::spacing;
+                const float dx=(xx-x)/a+lean*dz;
+                if(std::abs(dx)>1.2f)continue;
+                const float flute=noise(xx*.173f,zz*.101f,488);
+                const float fault=noise(xx*.082f+zz*.031f,zz*.075f,1727);
+                const float radius=std::sqrt(dx*dx+dz*dz);
+                const float line=std::max(std::abs(dz),std::abs(dx+.31f*dz));
+                const float edge=std::max(0.f,1.f-mix(radius,line,cut)+.083f*fault+.038f*flute);
+                float y=top*std::sqrt(edge)*(.51f+.43f*edge+.158f*flute+.221f*fault);
+                if(edge>0)y+=std::min(2.1f,edge*20)*sine(y*.5f+flute);
+                auto& h=extra[j*I::nx+i];h=std::max(h,y);
+            }
+        }
+    }
+    // A short, steep lip behind the pool sets the height of the falls.
+    for(int j=0;j<I::nz;++j)for(int i=0;i<I::nx;++i) {
+        const float x=I::minX+i*I::spacing,z=I::minZ+j*I::spacing;
+        const auto k=j*I::nx+i;
+        // Long, interrupted aretes frame the spillway. Displace across the
+        // bedding before sampling the crest so a spur ends in a crooked
+        // wall rather than a circular mound. Drainage notches cut into it.
+        if(x>-222&&x< -102&&z>-44&&z<179) {
+            struct Knot {float along,y;};
+            constexpr Knot rim[]{
+                {-96,20},{-28,47},{-8,76},{4,82},{9,98},{17,92},{26,110},
+                {32,113},{33,127},{37,124},{42,148},{46,152},{48,136},
+                {51,144},{55,135},{57,110},{61,109},{68,91},{74,89},
+                {85,104},{89,128},{94,132},{99,117},{103,125},{108,118},
+                {114,116},{117,102},{122,104},{131,88},{149,80},{168,50},{240,15}
+            };
+            const float fault=noise(x*.064f,z*.049f,5174);
+            const float seam=noise(x*.139f,z*.195f,811);
+            const float w=z+.289f*(x+154)+2.3f*fault+1.14f*seam;
+            float roof=0;
+            for(unsigned j=1;j<std::size(rim);++j)if(w<rim[j].along) {
+                const auto a=rim[j-1],b=rim[j];
+                roof=mix(a.y,b.y,(w-a.along)/(b.along-a.along));
+                break;
+            }
+            const float dx=x+157+8*sine(z*.087f)+5*sine(z*.169f+2.17f)+3*fault;
+            const float strata=std::abs(dx)*(.67f+.11f*seam)+.053f*sq(dx);
+            const float flute=1.f-std::abs(noise(x*.108f-z*.056f,z*.073f,5104));
+            const float erosion=(10.61f*flute+7.7f*seam+8.9f*fault-5.4f)*fade(2,11,std::abs(dx));
+            const float shoulder=roof-strata+erosion-(w>60&&w<85?fade(-138,-127,x)*19.f:0.f);
+            extra[k]=std::max(extra[k],shoulder-s.ground[k]);
+        }
+        if(x>=-167.f&&x< -126.f&&std::abs(z-72)<23.f) {
+            float band=fade(-167,-149,x)*fade(-126,-132,x)*fade(22,9,std::abs(z-72));
+            const float top=89.6f+noise(x*.21f,z*.16f)*3.4f+
+                (1.f-fade(5,11,std::abs(z-72)))*.68f+std::abs(z-72)*.37f;
+            extra[k]=std::max(extra[k],band*(top-s.ground[k]));
+        }
+        s.ground[k]+=std::round(extra[k]*256.f)/256.f;
+    }
+    // Ground triangles at the steep feet are still visible. Mark only
+    // the faces beneath the sheer outcrops as non-walkable.
+    s.steep.resize((I::nx-1)*(I::nz-1));
+    for(int j=0;j<I::nz-1;++j)for(int i=0;i<I::nx-1;++i) {
+        const auto* e=&extra[j*I::nx+i];
+        s.steep[j*(I::nx-1)+i]=std::max({e[0],e[1],e[I::nx],e[I::nx+1]})>1.25f;
+    }
+}
 void grow(Island& s) {
     // One jittered sample per cell. Elevation, wet ground and the same
     // low-frequency noise give the thickets natural gaps and corridors.
@@ -141,7 +240,7 @@ void grow(Island& s) {
     for(int j=-400;j<400;j+=5)for(int i=-300;i<300;i+=5) {
         const float x=i+rnd(.5f,4.5f),z=j+rnd(.5f,4.5f);
         const auto y=s.soil(x,z);
-        if(y<.81f || (std::abs(x-3)<23 && std::abs(z+2)<29) ||
+        if(y<.81f || s.cliff(x,z) || I::waterAt({x,y,z},0)>y-.22f || (std::abs(x-3)<23 && std::abs(z+2)<29) ||
            (std::abs(x+39)<21 && std::abs(z-6)<37))continue;
         bool clearing=false;
         for(auto p:start)clearing|=sq(x-p.x)+sq(z-p.z)<sq(11.f);
@@ -149,33 +248,39 @@ void grow(Island& s) {
         float stand=noise(x*.021f,z*.021f,1781);
         float heath=noise(x*.078f,z*.078f,97122);
         float route=std::abs(x-channel(z))-13.f;
-        const float probability=(.68f+.329f*stand+.226f*heath)*fade(0,1.7f,y)*(.19f+.81f*fade(1,5,std::abs(route)));
+        const float probability=(.772f+.395f*stand+.249f*heath)*fade(0,1.7f,y)*(.19f+.81f*fade(1,5,std::abs(route)));
+        const auto stream=I::runoff(x);
+        float skyline=fade(42,83,y+stand*12);
+        float basin=x>-141&&x<43?fade(stream.half+19,stream.half,std::abs(z-stream.z)):0.f;
+        const float density=(1.f-.973f*skyline)*(1.f-.837f*basin);
         float yr=rnd(0,2*pi);
         const float n=rnd();
         const Vec3 at{x,y,z};
-        if(n<probability) {
+        if(n<probability*density) {
             const float r=rnd();
             Growth kind=r<.32f?Growth::Cedar:r<.60f?Growth::Pine:r<.93f?Growth::Fir:Growth::Snag;
-            const float scale=rnd(.49f,1.17f)*(1+.28f*stand);
+            const float scale=rnd(.49f,1.17f)*(1+.28f*stand)*(1.f-.37f*skyline);
             const float radius=scale*(kind==Growth::Cedar?.369f:kind==Growth::Snag?.25f:.292f);
+            if(y>16.f&&!s.open(at,radius+.66f))continue;
             place(s,{at,yr,scale,kind});
             attach(s,{{x-radius,y-1,z-radius},{x+radius,y+13*scale,z+radius}});
-        } else if(rnd()<.36f || y>29) {
-            const float scale=rnd(.49f,1.78f);
-            place(s,{at,yr,scale,Growth::Boulder});
+        } else if(rnd()<.376f+.196f*skyline+.349f*basin) {
+            const float scale=rnd(.49f,1.78f)*(1.f+.21f*skyline-.42f*basin);
             const float r=.776f*scale;
+            if(!s.open(at,r+.77f))continue;
+            place(s,{at,yr,scale,Growth::Boulder});
             attach(s,{{x-r,y-1,z-r},{x+r,y+1.06f*scale,z+r}});
         }
     }
     for(int j=-400;j<400;j+=3)for(int i=-300;i<300;i+=3) {
         const float x=i+rnd(0,3),z=j+rnd(0,3),y=s.soil(x,z);
-        if(y<.35f || (std::abs(x-3)<19 && std::abs(z+2)<26) ||
+        if(y<.35f || s.cliff(x,z) || I::waterAt({x,y,z},0)>y+.09f || (std::abs(x-3)<19 && std::abs(z+2)<26) ||
            (std::abs(x+40)<18 && std::abs(z-6)<35))continue;
         bool clearing=false;
         for(auto p:start)clearing|=sq(x-p.x)+sq(z-p.z)<sq(6.f);
         if(clearing)continue;
         const float brush=noise(x*.065f,z*.065f,1773);
-        if(rnd()>.679f+.362f*brush)continue;
+        if(rnd()>.764f+.386f*brush)continue;
         const auto kind=y<1.05f?Growth::Grass:brush>.23f?Growth::Brush:rnd()<.69f?Growth::Fern:Growth::Grass;
         place(s,{{x,y,z},rnd(0,pi*2),rnd(.622f,1.383f),kind});
     }
@@ -205,7 +310,7 @@ void supplies(Island& s) {
             float x=core?dice(-54,58):zone<17?channel(z)+dice(-33,33):dice(-227,227);
             if(core && x<20 && x>-61 && d<30)continue;
             Vec3 p{x,s.elevation(x,z),z};
-            if(p.y<.67f || !s.open(p,1.31f))continue;
+            if(p.y<.67f || I::waterAt(p,0)>p.y-.2f || !s.open(p,1.31f))continue;
             if(std::abs(s.elevation(x+1,z)-p.y)+std::abs(s.elevation(x,z+1)-p.y)>.58f)continue;
             bool clear=true;
             for(int t=0;t<site;++t) {
@@ -221,6 +326,27 @@ void supplies(Island& s) {
 }
 } // namespace
 
+// The same section defines the carved bed, surface strip and shallow
+// water tests in the motor. It drains east into the existing tidal cut.
+Island::Creek Island::runoff(float x) {
+    const float bend=fade(-114,-68,x);
+    const float z=72.f+bend*(8.7f*sine(x*.048f)+2.91f*sine(x*.097f+.54f)+1.19f*sine(x*.197f));
+    const float width=2.67f+.55f*sine(x*.177f)+.61f*sine(x*.076f+2.8f)+
+                      4.6f*fade(-100,-118,x)+1.78f*fade(12,37,x);
+    float d=std::clamp(42.f-x,0.f,152.f);
+    const float h=-.16f+d*(.146f+.000773f*d)+.34f*sine(d*.147f)-.26f*sine(d*.283f);
+    return {z,h,width};
+}
+float Island::waterAt(Vec3 p,float tide) {
+    if(p.x<-128.f||p.x>42.f||p.z<50||p.z>94)return tide;
+    auto [mid,y,extent]=runoff(p.x);
+    return std::abs(p.z-mid)<extent+1.f?std::max(tide,y):tide;
+}
+bool Island::cliff(float x,float z) const {
+    if(x<minX||x>=-minX||z<minZ||z>=-minZ)return false;
+    const int i=std::min(int((x-minX)/spacing),nx-2),j=std::min(int((z-minZ)/spacing),nz-2);
+    return steep[j*(nx-1)+i]!=0;
+}
 float Island::elevation(float x,float z) const {
     if(x>=-53.57f&&x< -19.4f&&z>4.f&&z<11.2f) {
         const auto [mid,height,width]=hall(x);
@@ -252,6 +378,8 @@ bool Island::clearGround(Vec3 a,Vec3 b) const {
     return above(0)&&above(1)&&edges(a.x,b.x)&&edges(a.z,b.z)&&edges(a.x+a.z,b.x+b.z);
 }
 bool Island::open(Vec3 p,float margin) const {
+    if(cliff(p.x-margin,p.z-margin)||cliff(p.x+margin,p.z-margin)||
+       cliff(p.x-margin,p.z+margin)||cliff(p.x+margin,p.z+margin))return false;
     if(elevation(p.x,p.z)<shallows || std::abs(p.x)>width*.5f-margin ||
        std::abs(p.z)>length*.5f-margin)return false;
     bool free=true;
@@ -299,6 +427,7 @@ void expandIsland(World& w) {
         for(int j=1;j<I::nz;++j)cap(j*I::nx+i,(j-1)*I::nx+i);
         for(int j=I::nz-2;j>=0;--j)cap(j*I::nx+i,(j+1)*I::nx+i);
     }
+    headlands(s);
     for(int i=0;i<2;++i) {
         Vec3 p=start[i];
         p.y=s.elevation(p.x,p.z);
@@ -356,6 +485,7 @@ void expandIsland(World& w) {
     // client can't join this session even with matching graphics assets.
     auto stamp=[&](float f){w.mapId^=std::bit_cast<unsigned>(f);w.mapId*=1099511628211ull;};
     for(float v:s.ground)stamp(v);
+    for(auto v:s.steep)stamp(float(v));
     for(auto p:s.dens){stamp(p.x);stamp(p.z);}
     for(auto p:s.caches){stamp(p.feet.x);stamp(p.feet.z);stamp(float(p.type));stamp(float(p.amount));}
     for(auto& b:s.trunks){stamp(b.lo.x);stamp(b.lo.z);stamp(b.hi.x);stamp(b.hi.y);stamp(b.hi.z);}

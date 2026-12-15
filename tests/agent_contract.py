@@ -18,6 +18,10 @@ def island():
         site = match.request("map")["map"]
         assert site["bounds_m"] == [600, 800] and site["trees"] > 7000
         assert len(site["caches"]) == 112 and len(site["dens"]) == 10
+        assert site["summit_m"] > 130 and len(site["creek"]) > 12
+        hall = site["rain_hall"]
+        assert site["caches"][hall["cache"]]["feet"] == hall["pool"]
+        assert all(len(point) == 3 for point in hall["approach"])
         assert all(c["material"] == "glass" for c in site["caches"][-20:])
         bot = {"bot": True}
         state = match.reset(seed=78, swapped=True, roster=["rook", "sail"])

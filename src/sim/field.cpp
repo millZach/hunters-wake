@@ -84,7 +84,7 @@ bool fieldBuildSite(const World& w,const Match& m,int seat,Vec3& pos,bool ring) 
     // The receiver deck can carry a defense when an entire footprint fits.
     for(const auto& b:w.solids)if(b.shape==Shape::Solid&&b.lo.x<=pos.x-rx&&b.hi.x>=pos.x+rx&&
         b.lo.z<=pos.z-rz&&b.hi.z>=pos.z+rz&&std::abs(b.hi.y-p.feet.y)<.22f)pos.y=b.hi.y;
-    if(pos.y<(ring?.06f:.76f)||std::abs(pos.y-p.feet.y)>.76f)return false;
+    if(l.cliff(pos.x,pos.z)||Island::waterAt(pos,0)>pos.y+.02f||pos.y<(ring?.06f:.76f)||std::abs(pos.y-p.feet.y)>.76f)return false;
     if(std::abs(l.elevation(pos.x,pos.z)-pos.y)<eps)
         for(float x:{-rx,rx})for(float z:{-rz,rz})
             if(std::abs(l.elevation(pos.x+x,pos.z+z)-pos.y)>(ring?.21f:.33f))return false;

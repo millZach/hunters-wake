@@ -123,6 +123,7 @@ void fieldState(const World& w,const Match& m,Json& result) {
             range<=(alien?72.f:sightRange(m,p))*(1.f-.95f*concealment(other))+2.1f;
         out["hunter"]=m.roster.id(p.role);
         out["health"]=k.health;
+        out["water_depth_m"]=std::max(0.f,Island::waterAt(p.feet,m.water)-p.feet.y);
         out["satchel"]={{"wood",k.goods[0]},{"fibre",k.goods[1]},{"glass",k.goods[2]}};
         out["field"]={{"shade",k.shade},{"cover",w.land->canopy(p.feet)},{"cooldown",k.cooldown},
             {"wound",k.wound},{"hit",k.hit},{"snared",k.snared},{"scoped",k.scoped},
@@ -231,6 +232,12 @@ Json level(const World& w) {
         map["open_area_m2"]=s.usableArea;
         map["trees"]=trees;
         map["camps"]={vec(s.camps[0]),vec(s.camps[1])};
+        map["creek"]=Json::array();
+        for(int x=-120;x<=40;x+=8) {
+            const auto [z,level,half]=Island::runoff(float(x));
+            map["creek"].push_back({{"surface",vec({float(x),level,z})},{"width_m",2*half}});
+        }
+        map["summit_m"]=*std::max_element(s.ground.begin(),s.ground.end());
         map["reserve_m"]=splitZone;
         auto& hall=map["rain_hall"];
         hall={{"pool",vec(Island::pool)},{"radius_m",2.48f},{"cache",cacheCount-2},{"approach",Json::array()}};

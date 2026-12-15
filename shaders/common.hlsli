@@ -98,7 +98,11 @@ float linearDepth(float d) {
 float3 fogAt(float3 p,float3 color,float depth) {
     float density=.0041+.00555*exp(-max(p.y,0)*.18);
     if(f.field.w>.5)density=lerp(.0069+.0027*exp(-max(p.y,0)*.06),.000785,smoothstep(65.,151.,f.eyeTime.y));
-    if(f.field.w>.5&&f.eyeTime.y<72.)density*=.788+.253*f.sun.w;
+    if(f.field.w>.5) {
+        density*=lerp(.823+.262*f.sun.w,1.,smoothstep(52.,82.,f.eyeTime.y));
+        density*=1.-.503*smoothstep(17.,103.,p.y);
+        density*=1.-.191*smoothstep(23.,114.,depth)*(1.-smoothstep(141.,370.,depth));
+    }
     float mist=1-exp(-density*max(depth-8,0));
     float bank=saturate(.5+(.6-bandNoise(float2(p.x+p.z*.77,p.y*2.3)*.064+f.eyeTime.w*.018))*2.7);
     if(f.field.w>.5) {
@@ -112,9 +116,14 @@ float3 fogAt(float3 p,float3 color,float depth) {
     float spray=smoothstep(18,38,depth)*exp(-abs(p.y-1.18-.94*bank)*.56)*smoothstep(.21,.9,bank);
     if(f.field.w>.5) {
         float aerial=smoothstep(60.,154.,f.eyeTime.y);
-        ribbon*=1.-.85*aerial;
-        high*=1.-.88*aerial;
+        ribbon*=1.-.45*aerial;
+        high*=1.-.54*aerial;
         spray*=1.-.81*aerial;
+        float2 toFalls=(p.xz-float2(-121.,72.))*float2(.77,1.);
+        float sprayPool=exp(-dot(toFalls,toFalls)*.0067-abs(p.y-43.)*.139);
+        ribbon+=2.33*sprayPool*(.47+.74*bank)*smoothstep(2.,18.,depth);
+        high+=1.21*smoothstep(66.,130.,depth)*(1.-smoothstep(2.,21.,abs(p.y-63.-19.*bank)));
+        ribbon+=.74*smoothstep(57.,178.,depth)*exp(-abs(p.y-17.-24.*bank)*.161)*smoothstep(.38,.61,bank);
     }
     float coast=smoothstep(23,65,-p.x)*(1.-smoothstep(8,34,abs(p.z-6.6)));
     mist*=1.-.46*coast*(1.-smoothstep(34.,71.,-p.x));

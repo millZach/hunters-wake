@@ -159,6 +159,8 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
                   name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" ||
                   name==L"shorebear" || name==L"bear-bank" || name==L"timber" || name==L"hidden" || name==L"kit" || name==L"kit-alien" ||
                   name==L"bond" || name==L"bond-alien" || name==L"bond-locked" ||
+                  name==L"narrows" || name==L"moss" || name==L"fork" || name==L"ravine" ||
+                  name==L"divide" || name==L"cascade" || name==L"creek" || name==L"upland" || name==L"ridge" ||
                   name==L"causeway" || name==L"aisle" || name==L"pool" || name==L"overlook" ||
                   name==L"rainbreak" || name==L"fieldcraft")) {
         const bool north=name==L"north" || name==L"camp-north";
@@ -171,8 +173,17 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         if(name.starts_with(L"camp")) {
             const float s=north?-1.f:1.f;
             stance(spawn.feet.x-3.17f*s,spawn.feet.z-2.2f*s,1.36f,north?-.49f:2.65f,-.057f,48);
-        } else if(name==L"wood")stance(-53,252,1.62f,.97f,-.053f,66);
+        } else if(name==L"wood")stance(-54.6f,252,1.62f,.613f,-.031f,63);
         else if(name==L"river")stance(27,123,1.94f,-.33f,-.098f,63);
+        else if(name==L"divide")stance(20,72,37.4f,-1.571f,.222f,54);
+        else if(name==L"ridge")stance(162,233,118.f,-1.006f,-.206f,45);
+        else if(name==L"cascade")stance(-98.7f,73.4f,eyeStanding,-1.498f,.668f,83);
+        else if(name==L"creek")stance(-25,61.7f,eyeStanding,-1.667f,.265f,72);
+        else if(name==L"fork")stance(-35,59.0f,eyeStanding,-1.704f,.19f,78);
+        else if(name==L"ravine")stance(-55,74.5f,eyeStanding,-1.538f,.32f,74);
+        else if(name==L"moss")stance(-15,60.7f,eyeStanding,-1.667f,.229f,72);
+        else if(name==L"narrows")stance(-75,75,eyeStanding,-1.518f,.341f,78);
+        else if(name==L"upland")stance(-24.f,154.f,9.2f,-.989f,.186f,55);
         else if(name==L"causeway")stance(-17.49f,6.58f,eyeStanding,-1.703f,.206f,61);
         else if(name==L"aisle")stance(-35.77f,8.57f,eyeStanding,-1.386f,.017f,64);
         else if(name==L"pool")stance(-46.51f,6.622f,eyeStanding,-1.495f,-.16f,75);

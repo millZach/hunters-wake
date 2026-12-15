@@ -28,8 +28,21 @@ float4 skyPS(Sky i):SV_Target {
     if(f.field.w>.5) {
         float ray=saturate(dot(v,f.sun.xyz));
         float gapLight=1.-.82*smoothstep(.58,1.46,f.sun.w);
-        col+=float3(.393,.293,.121)*pow(ray,6.)*gapLight*(.34+.97*gap);
-        col+=float3(.501,.427,.309)*pow(ray,26.)*gapLight*smoothstep(.18,.77,gap);
+        // A weather front hangs low over the sea. Keep the cool shadow
+        // side saturated beside a thin, backlit break over the watershed.
+        float trail=bandNoise(1.17*uv+float2(.26*wind,.37*cirrus));
+        float2 sheet=float2(uv.x+.31*uv.y,.66*uv.y-.16*uv.x);
+        float hem=bandNoise(sheet*4.11+float2(2.27*trail,bank+.41*wind));
+        float cap=smoothstep(.24,.792,.35*trail+.38*hem+.27*bank);
+        float3 vapour=lerp(float3(.286,.352,.40),float3(.702,.747,.774),cap);
+        float horizon=smoothstep(.005,.174,h)*(1.-smoothstep(.21,.69,h));
+        col=lerp(col,vapour,.733*horizon);
+        col=lerp(float3(.521,.638,.709),col,smoothstep(-.035,.109,v.y));
+        float lining=.11+.89*smoothstep(.27,.759,.49*cap+.36*gap+.15*cirrus);
+        float beam=pow(ray,8.)*gapLight;
+        col+=float3(.397,.272,.142)*beam*(.48+.85*lining);
+        col+=float3(.697,.534,.381)*pow(ray,31.)*gapLight*lining;
+        col=lerp(col,col*float3(.706,.781,.866),.74*(1.-gapLight));
     }
     if (item.animation.x<.5) col=sceneTint(col,i.h.xy/f.screen.xy);
     return float4(toLinear(col),1);

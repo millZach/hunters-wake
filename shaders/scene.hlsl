@@ -286,6 +286,7 @@ float3 growAt(inout float3 p,inout float3 n,uint id) {
         p.y+=flare*(bed-.034*length(p.xz))+.75*crown*(1.-tree.turn.w);
         p.xz*=lerp(1.,tree.turn.w,crown);
     }
+    if(tree.turn.w<0.){p.y*=-tree.turn.w;n.y/=-tree.turn.w;n=normalize(n);}
     p=p*tree.root.w+tree.root.xyz;
     n.xz=mul(spin,n.xz);
     return tree.turn.z;
@@ -333,7 +334,7 @@ float4 needles(float2 uv) {
     float span=lerp(.109,.025,stem);
     float edge=abs(uv.x-center);
     float shape=smoothstep(.027,.05,uv.y)*(1.-smoothstep(span-.015,span,edge));
-    clip(twig.a*shape-lerp(.384,.243,smoothstep(1,40,footprint)));
+    clip(twig.a*shape-lerp(.384,f.field.w>.5?.159:.243,smoothstep(1,34,footprint)));
     return twig;
 }
 float4 frond(float2 uv,uint kind) {
@@ -577,6 +578,11 @@ float3 greenery(Surface i, bool mirror) {
         float light=.611+.238*tex.y+.172*tex.x;
         float3 dye=lerp(i.color,toDisplay(sprig.rgb)*float3(.71,.858,.806),.344);
         float3 foliage=dye*light*(.706+.577*tip);
+        if(f.field.w>.5) {
+            float mottling=noise(.044*p.xz+.053*p.y);
+            foliage*=lerp(float3(.518,.685,.66),float3(1.07,1.11,.779),mottling);
+            foliage+=float3(.079,.067,.013)*smoothstep(.49,.86,mottling)*tip;
+        }
         float thin=pow(saturate(dot(f.sun.xyz,-view)),4);
         float facing=abs(dot(f.sun.xyz,normalize(i.normal)));
         float horizon=visibility(p,float3(0,1,0));
@@ -592,6 +598,7 @@ float3 greenery(Surface i, bool mirror) {
 // Forest soil, washed aggregate and the darker saturated river margins.
 // Blend scanned normal and reflectance maps before lighting. Tree cover is
 // sampled from the same plant survey used by the stealth simulation.
+#include "headwater.hlsli"
 float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
     float3 p=i.pos;
     float2 s=p.xz;
@@ -615,6 +622,7 @@ float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
     diffuse=lerp(luma.xxx,diffuse,.53+.21*leaf)*lerp(float3(.664,.775,.794),float3(.85,.996,.821),gate);
     float moss=smoothstep(.614,.82,clump)*smoothstep(.28,.91,streak)*gate;
     diffuse*=lerp(float3(1,1,1),float3(.69,1.24,.664),moss);
+    granite(p,n,depth,dp,dq,diffuse,bump,dye.a);
     float damp=1.-smoothstep(-.22,1.67,p.y-f.screen.z+.4*(clump-.5));
     float shade=.662+.338*i.openness;
     float wet=saturate(.31+.33*damp+.26*streak+.29*(grain.b-.57));
@@ -652,6 +660,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
     if(!hunter && i.kind==64)return forestFloor(i,n,eye,depth,mirror);
+    if(!hunter && (i.kind==65||i.kind==66))return headwater(i,n,eye,depth);
     if(!hunter && !mirror && i.kind==61) {
         // The collecting pool and the landing share an elevation. Reuse
         // the upper reflection tile, perturbing it with falling run-off.

@@ -151,6 +151,29 @@ void threats(const World& w) {
     for(int t=0;t<89&&m.phase!=Phase::Result;++t)step(w,m,{});
     check(m.outcome==Outcome::Wildlife&&m.winner==1,"wildlife result");
 }
+void highlands(const World& w) {
+    const auto& l=*w.land;
+    check(l.elevation(-154,44)>130&&l.cliff(-154,44),"broken western crest");
+    check(!l.open({-154,150,44},.31f),"sheer face marked walkable");
+    check(!l.clearGround({-218,106,44},{-83,106,44}),"sight through a peak");
+    check(l.clearGround({-218,176,44},{-83,176,44}),"air above peaks blocked");
+    const auto section=Island::runoff(-74);
+    const auto bed=ground(w,-74,section.z);
+    check(l.open(bed,.72f)&&bed.y>20&&section.level>bed.y+.13f,"no upland ford");
+    check(Island::waterAt(bed,.3f)==section.level&&
+          Island::waterAt(ground(w,-74,section.z+18),.3f)==.3f,"creek bounds");
+    auto m=alive(w);auto& p=m.players[0];
+    p.feet=bed;p.velocity={};p.grounded=true;
+    std::array<Input,2> inputs{};auto& in=inputs[0];
+    in.forward=1;in.buttons=Sprint;in.yaw=1.57079633f;
+    for(int t=0;t<7;++t)step(w,m,inputs);
+    check(p.splashing,"no splash above tide level");
+    in.buttons=Crouch;
+    step(w,m,inputs);check(!p.splashing,"crouch still splashing");
+    m=alive(w);p.feet=ground(w,-123,72);in.yaw=-1.57079633f;in.buttons=Sprint;
+    for(int t=0;t<100;++t)step(w,m,inputs);
+    check(p.feet.x> -126.5f&&p.feet.y<42.f,"climbed a sheer waterfall");
+}
 void rainHall(const World& w) {
     // Both hunters must be able to reach the same deposit from the tide,
     // craft and descend again using ordinary movement and inventory rules.
@@ -282,7 +305,7 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);
+        prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);
         std::cout<<"Island opening, split, contested supply, build, craft, Rain Hall, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

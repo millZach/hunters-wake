@@ -70,6 +70,7 @@ function(compile_shader source entry profile)
     DEPENDS "shaders/${source}.hlsl" shaders/common.hlsli
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/maritime.hlsli>"
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/rooms.hlsli>"
+            "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/headwater.hlsli>"
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/groom.hlsli>" VERBATIM)
   set(COMPILED_SPV ${COMPILED_SPV} "${spv}" PARENT_SCOPE)
 endfunction()

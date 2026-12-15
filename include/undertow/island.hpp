@@ -23,6 +23,11 @@ struct Island {
     static constexpr int chunk=10,cx=width/chunk,cz=length/chunk;
     static constexpr float minX=-width/2.f,minZ=-length/2.f;
     std::vector<float> ground;
+    std::vector<std::uint8_t> steep;
+    struct Creek {float z,level,half;};
+    static Creek runoff(float x);
+    static float waterAt(Vec3 p,float tide);
+    bool cliff(float x,float z) const;
     std::vector<Plant> plants;
     std::vector<Collider> trunks;
     std::array<CacheSite,cacheCount> caches{};

@@ -57,7 +57,7 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     f.invViewProj=glm::inverse(f.viewProj);
     const auto plane=std::max(.006f,m.water);
     f.mirrorProj=f.viewProj*glm::scale(moveTo({0,plane*2,0}),vec3(1,-1,1));
-    const vec3 light=glm::normalize(vec3(-.66f,.86f,.47f));
+    const vec3 light=glm::normalize(m.wild?vec3(-.81f,.549f,.33f):vec3(-.66f,.86f,.47f));
     const vec3 center=m.wild?glm::round(view.eye/8.f)*8.f:vec3(2,0,-2);
     auto sun=glm::orthoRH_ZO(-32.f,32.f,-32.f,32.f,1.f,147.f);
     sun[1][1]*=-1;
