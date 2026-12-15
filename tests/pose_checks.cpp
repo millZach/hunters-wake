@@ -799,6 +799,25 @@ void checkClosedHands(const Scene& scene,const World& world) {
         });
         if(count!=2)throw std::runtime_error("Expected a shell in each hand");
 
+        // A clear first-person view can still put the opponent's fists at
+        // eye level or tuck the trailing elbow inside the torso at speed.
+        if(!eye) {
+            auto running=v;
+            auto& a=running.match.players[1];
+            a.pitch=0;a.velocity.z=-6.6f;a.grounded=true;
+            for(int step=0;step<32;++step) {
+                running.stride=gear::tau*step/32.f;
+                Matrices bones{};
+                animate(bones,scene.bind,running,world);
+                const auto joint=[&](int j){return vec3(bones[j]*glm::vec4(xyz(bind[j]),1));};
+                for(int j:{8,12}) {
+                    const float side=j==8?-1.f:1.f;
+                    if(joint(j-1).x*side<.246f || joint(j).y>joint(j-2).y+.012f)
+                        throw std::runtime_error("Alien carry crossed the ribs or rose past the shoulder");
+                }
+            }
+        }
+
         // Walk the full pickup, including the short transitions. A rigid
         // stem cannot shrink as the hand releases it or comes back up.
         for(int tick=0;tick<=41;++tick) {
