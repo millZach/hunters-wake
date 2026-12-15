@@ -15,6 +15,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -219,6 +220,7 @@ class Mixer {
     bool started{};
     Place local{0,1};
     View::Cue cue{};
+    std::optional<glm::vec3> cueOrigin;
     using Hint=View::Cue::Hint;
     void caption(const View& v,const char* text,int priority,Place source,float level,
                  bool direction=true,Hint hint=Hint::None) {
@@ -227,9 +229,9 @@ class Mixer {
         const auto now=v.match.tick;
         if(!v.captions || level*source.gain*(source.blocked?.68f:1.f)<.067f)return;
         if(now<cue.until && cue.priority>priority)return;
-        const char* sector=!direction?nullptr:
-            source.pan<-.54f?"Left":source.pan>.54f?"Right":source.rear>.42f?"Behind":"Ahead";
-        cue={text,sector,now+(priority<=1?49u:75u),priority,hint};
+        cue={text,nullptr,now+(priority<=1?49u:75u),priority,hint};
+        cueOrigin.reset();
+        if(direction&&source.inWorld)cueOrigin=source.origin;
     }
     void chime(const View& v,const char* text,int priority=2) {
         caption(v,text,priority,local,1.f,false);
@@ -656,7 +658,19 @@ class Mixer {
 public:
     explicit Mixer(const World& w):world(w){}
     Mixer(const World& w,const fs::path& root,bool speakers):Mixer(w) {load(root,speakers);}
-    View::Cue soundCue() const {return cue;}
+    View::Cue soundCue(const View& v) const {
+        // Follow the same fixed point as the spatial voice. Turning changes
+        // the bearing. A silent source moving afterwards cannot be tracked.
+        if(!cue.sound||!cueOrigin)return cue;
+        const auto d=*cueOrigin-xyz(bodyOrigin(v.match.players[v.seat]));
+        const auto range=std::hypot(d.x,d.z);
+        if(range<.2f)return cue;
+        const float c=std::cos(v.yaw),s=std::sin(v.yaw);
+        const float right=d.x*c+d.z*s,front=d.x*s-d.z*c;
+        auto result=cue;
+        result.direction=right<-.54f*range?"Left":right>.54f*range?"Right":front<0?"Behind":"Ahead";
+        return result;
+    }
     void load(const fs::path& root,bool speakers) {
         if(!speakers)field.load(root/"ears.bin");
         rain=readClip(root/"rain.wav",2);
@@ -848,7 +862,7 @@ void Sound::update(View& v,bool inFocus,bool ambience) {
     // Keep observing even on silent devices so toggling captions mid-round
     // cannot replay every event that occurred since the last toggle.
     mixer->mix(v,inFocus,{},ambience);
-    v.cue=mixer->soundCue();
+    v.cue=mixer->soundCue(v);
 #ifndef UNDERTOW_NO_WINDOW
     if(!stream)return;
     int bytes=SDL_GetAudioStreamQueued(stream);
