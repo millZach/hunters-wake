@@ -25,7 +25,7 @@ def evergreen(species,level):
     height=(16.3,19.6,16.7,9.6)[species]
     radius=(.292,.369,.292,.25)[species]
     spread=(3.4,4.1,3.63,1.81)[species]
-    base=(.149,.263,.426,.23)[species]
+    base=(.236,.271,.401,.23)[species]
     rng=Random(22107+species*617)
     lean=rng.uniform(-1.12,1.29)
     def axis(t):
@@ -91,18 +91,27 @@ def evergreen(species,level):
             if snag:continue
             set_group(f'{seq}{level}N')
             width=(up*(.296 if not cedar else .341)+s*(.24*sin(a*3)+.06))*(length+.62)
-            sprig(begin,end,width*(1.76 if level==2 else 1.17),tint,j&1)
-            if level==2:continue
-            sprig(begin,tip+d*length*.27,(s*.449+up*.087)*(length+.57),tint,layer%2)
+            if level:
+                # Distant trees merge the bough into two projections. Only
+                # use compact branchlets at eye level in the close model.
+                sprig(begin,end,width*(1.62 if level==2 else 1.01),tint,j&1)
+                if level==1:
+                    sprig(begin,tip+d*length*.27,(s*.442+up*.069)*(length+.45),tint,layer%2)
+                continue
+            if h>.34:
+                sprig(begin,end,width*.73,tint,j&1)
+            else:
+                for k,(p,q) in enumerate(((begin,mid),(mid,tip),(tip,end))):
+                    sprig(p,q,width*(.415-.089*k),tint,k%2)
+                    sprig(p,q,(s*.228+up*.065)*(q-p).length,tint,(k+layer)%2)
             local=Random(20091*layer+67*j+species*208)
-            if level==1:continue
             for b in (-1,1):
                 for branch,t in enumerate((.19,.366,.532,.692,.808,.96)):
                     start=begin.lerp(mid,t*2) if t<.5 else mid.lerp(tip,t*2-1)
                     run=(.552-.291*t)*length*local.uniform(.67,1.39)
                     hanging=local.uniform(.12,.48) if cedar else local.uniform(-.24,.196)
                     q=start+run*(d*local.uniform(.628,1.)+s*b*local.uniform(.53,.884)+up*(sag*.61-hanging))
-                    span=(up*local.uniform(.172,.339)+s*b*.214)*(run+.426)
+                    span=(up*local.uniform(.16,.291)+s*b*.185)*(run+.279)
                     sprig(start,q,span,tint,branch%2)
                     if branch%2==1:
                         sprig(start,q+up*run*.17,(s*b*.27+up*.117)*(run+.57),colors[1],b>0)
@@ -123,19 +132,37 @@ def meadow():
     for i in range(74):
         a=rng.uniform(-pi,pi)
         d=V((cos(a),0,sin(a)))
-        start=d*rng.uniform(.01,.43)
+        start=d*rng.uniform(.01,.66)
         start.y=-.118
-        wind=rng.uniform(.098,.34);height=rng.uniform(.132,.391)
+        wind=rng.uniform(.098,.34);height=rng.uniform(.24,.491)
         q=start+d*wind*.37+V((0,height*.72+.082,0))
         tip=start+d*wind+V((.041,height+.074,0))
         side=V((-d.z,0,d.x))*rng.uniform(.007,.025)
-        geom((15,rng.choice(('616435','565e33','475329','7e7442'))),
+        geom((15,rng.choice(('83823e','697641','627234','99814b'))),
              [start-side,start+side,q+side*.69,q-side*.69,tip],[(0,1,2,3),(3,2,4)])
     set_group("LITTER")
     for i in range(16):
         a=rng.uniform(-pi,pi);p=V((sin(a),0,cos(a)))*rng.uniform(0.,.51)
         h=rng.uniform(.013,.063)
         g.ellipsoid((4,rng.choice(('514840','373833','706759'))),p,(h*1.31,h*.62,h),7,4,noise=.13)
+
+
+    # Small twigs, fallen bark and flattened late-season leaves.
+    # Only drawn at close range. Vary the direction inside each patch.
+    for i in range(28):
+        a=rng.uniform(-pi,pi)
+        b=rng.uniform(-pi,pi)
+        d=V((cos(a),0,sin(a)));s=V((-d.z,0,d.x));up=V((0,1,0))
+        p=V((sin(b),.013,cos(b)))*rng.uniform(.18,1.123)
+        l=rng.uniform(.058,.21);w=l*rng.uniform(.16,.39)
+        shade=(15,rng.choice(('9a7540','89643a','684536','624b26','848443','746535')))
+        geom(shade,[p-d*l*.72,p+s*w+up*.013,p+up*.021,p-s*w+up*.002,p+d*l+up*.026],
+             [(0,1,2),(0,2,3),(1,4,2),(2,4,3)])
+    for i in range(3):
+        a=1.76*i+.872
+        q=V((cos(a),-.048,sin(a)))
+        p=q*.25
+        strand((5,'4d3726'),[p,q*.535+V((.03,.092,0)),q*1.04],[.016,.011,.006],4)
 
 
 def undergrowth():

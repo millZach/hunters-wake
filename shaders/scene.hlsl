@@ -270,13 +270,22 @@ Surface handsVS(InVertex v,out float neckline:SV_ClipDistance0) {
     return transformSurface(v,true);
 }
 // Keep a single object-space tree mesh per species and detail range.
-struct Planted {float4 root;float4 turn;};
+struct Planted {float4 root;float4 turn;float4 grade;};
 [[vk::binding(20,0)]] StructuredBuffer<Planted> forest;
 float3 growAt(inout float3 p,inout float3 n,uint id) {
     if(item.animation.y>=0.)return 1.;
     Planted tree=forest[id];
     float2x2 spin=float2x2(tree.turn.x,tree.turn.y,-tree.turn.y,tree.turn.x);
     p.xz=mul(spin,p.xz);
+    if(tree.turn.w>0.) {
+        // Leave each trunk upright and the crown clear of the ground.
+        // Roots follow the same triangular height field as the motor.
+        float bed=dot(max(float4(p.xz,-p.xz),0.),tree.grade);
+        float flare=1.-smoothstep(.17,.59,p.y);
+        float crown=smoothstep(1.5,6.4,p.y);
+        p.y+=flare*(bed-.034*length(p.xz))+.75*crown*(1.-tree.turn.w);
+        p.xz*=lerp(1.,tree.turn.w,crown);
+    }
     p=p*tree.root.w+tree.root.xyz;
     n.xz=mul(spin,n.xz);
     return tree.turn.z;
@@ -316,9 +325,14 @@ float4 needles(float2 uv) {
     float footprint=max(length(dx),length(dy))*1024.;
     float limit=min(1.,23./max(footprint,.01));
     float4 twig=albedoMap.SampleGrad(wrapSampler,float3(uv,9),dx*limit,dy*limit);
-    float axial=saturate((uv.y-.03)*2.36);
-    float edge=abs(uv.x-.126)*9.4;
-    float shape=smoothstep(.0,.18,axial)*(1.-smoothstep(.63,1.02,edge));
+    // The scanned twig shares an atlas with an opaque trunk. The last
+    // centimetres of the stem taper between two white corners. Guard
+    // the gap at coarse mip levels in camera, shadow and water views.
+    float stem=smoothstep(.224,.427,uv.y);
+    float center=lerp(.125,.137,stem);
+    float span=lerp(.109,.025,stem);
+    float edge=abs(uv.x-center);
+    float shape=smoothstep(.027,.05,uv.y)*(1.-smoothstep(span-.015,span,edge));
     clip(twig.a*shape-lerp(.384,.243,smoothstep(1,40,footprint)));
     return twig;
 }
@@ -519,6 +533,14 @@ float footShade(float3 p,float4 foot,float2 axis) {
     return (1.-contact)*(1.-ambient);
 }
 
+// A moving break in the overcast. Use the same projected cloud shadow
+// on the ground and sprigs, with a much smaller key in heavy rain.
+float cloudKey(float3 p) {
+    float2 q=p.xz-p.y*f.sun.xz/max(.05,f.sun.y);
+    float v=bandNoise(q*.021+f.eyeTime.w*float2(.0038,.0027));
+    return (.16+.84*smoothstep(.33,.726,v))*(1.-.65*smoothstep(.68,1.5,f.sun.w));
+}
+
 // Only the wind-driven meshes test alpha. All rigid scenery can use
 // early depth tests without holes in the canopy or the underlying rocks.
 float3 greenery(Surface i, bool mirror) {
@@ -527,6 +549,13 @@ float3 greenery(Surface i, bool mirror) {
     if(mirror) eye.y=2*mirrorPlane()-eye.y;
     float3 view=normalize(eye-p);
     float depth=length(eye-p);
+    // Keep the nearest needles from filling the lens as the camera
+    // moves through a bough. Farther leaves still mask the hunter.
+    if(!mirror&&f.field.w>.5&&depth<1.16) {
+        float grain=frac(52.982*frac(dot(floor(i.h.xy),float2(.06711056,.00583715))));
+        clip(smoothstep(.736,1.151,depth)-grain-.0001);
+    }
+    float breakthrough=f.field.w>.5?cloudKey(p):0.;
     if(i.kind!=32) {
         float4 leaf=frond(i.uv,i.kind);
         float crowd=bandNoise(p.xz*1.62+p.y*.53);
@@ -536,6 +565,8 @@ float3 greenery(Surface i, bool mirror) {
         float3 green=lerp(reflectance,i.color,.27)*(.42+.45*crowd+.178*top+.11*open);
         green+=float3(.097,.105,.028)*pow(saturate(dot(f.sun.xyz,-view)),3)*open;
         green*=lerp(.42,1.,smoothstep(.006,.274,p.y));
+        green*=1.+breakthrough*open*float3(.578,.459,.174)*(.58+.57*top);
+        green+=float3(.104,.094,.032)*breakthrough*pow(saturate(dot(f.sun.xyz,-view)),2)*open;
         return fogAt(p,green,depth);
     } else {
         float4 sprig=needles(i.uv);
@@ -552,6 +583,8 @@ float3 greenery(Surface i, bool mirror) {
         foliage*=.604+.236*horizon+.224*facing;
         foliage+=float3(.071,.102,.047)*thin*(.417+.77*tip);
         foliage+=float3(.045,.062,.072)*tip*tip*horizon*(.42+.58*facing);
+        foliage*=1.+float3(.57,.454,.259)*breakthrough*(.19+.81*horizon)*(.53+.62*tip);
+        foliage+=float3(.125,.11,.053)*thin*breakthrough*horizon;
         return fogAt(p,foliage,depth);
     }
 }
@@ -583,7 +616,7 @@ float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
     float moss=smoothstep(.614,.82,clump)*smoothstep(.28,.91,streak)*gate;
     diffuse*=lerp(float3(1,1,1),float3(.69,1.24,.664),moss);
     float damp=1.-smoothstep(-.22,1.67,p.y-f.screen.z+.4*(clump-.5));
-    float shade=.62+.38*i.openness;
+    float shade=.662+.338*i.openness;
     float wet=saturate(.31+.33*damp+.26*streak+.29*(grain.b-.57));
     float3 N=normalize(n+bump*(.91-.38*wet));
     float3 view=normalize(eye-p);
@@ -592,6 +625,9 @@ float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
     float3 albedo=toLinear(diffuse)*ao*shade*(.825+.36*streak-.342*wet);
     float3 linearColor=albedo*(float3(.39,.549,.654)*(.463+.575*saturate(N.y))+
                                float3(.942,.913,.794)*direct*.677);
+    float gap=cloudKey(p);
+    float pockets=lerp(.49,1.26,smoothstep(.18,.79,clump+.42*(streak-.4)));
+    linearColor+=albedo*(float3(1.32,1.08,.533)*gap*direct*pockets+float3(.078,.086,.091));
     linearColor+=campLight(p,N,albedo);
     float3 outRay=reflect(-view,N);
     float cloud=smoothstep(-.02,.61,outRay.y);
@@ -601,6 +637,7 @@ float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
     float contact=coverShade(p,f.coverA)*coverShade(p,f.coverB);
     if(f.contact.w>0.)contact*=footShade(p,f.soles[0],f.footAxis.xy)*footShade(p,f.soles[1],f.footAxis.xy);
     if(f.localPosition.w>0.)contact*=footShade(p,f.soles[2],f.footAxis.zw)*footShade(p,f.soles[3],f.footAxis.zw);
+    linearColor+=float3(.260,.217,.131)*gloss*pow(saturate(dot(f.sun.xyz,outRay)),9.)*gap*direct;
     return fogAt(p,toDisplay(linearColor*contact),depth);
 }
 

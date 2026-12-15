@@ -25,6 +25,12 @@ float4 skyPS(Sky i):SV_Target {
     high+=.045*pow(max(0,dot(v,f.sun.xyz)),4)*float3(1,.963,.874);
     float3 col=lerp(float3(.693,.758,.795),high,smoothstep(.09,.51,h));
     col+=.031*(cirrus-.5);
+    if(f.field.w>.5) {
+        float ray=saturate(dot(v,f.sun.xyz));
+        float gapLight=1.-.82*smoothstep(.58,1.46,f.sun.w);
+        col+=float3(.393,.293,.121)*pow(ray,6.)*gapLight*(.34+.97*gap);
+        col+=float3(.501,.427,.309)*pow(ray,26.)*gapLight*smoothstep(.18,.77,gap);
+    }
     if (item.animation.x<.5) col=sceneTint(col,i.h.xy/f.screen.xy);
     return float4(toLinear(col),1);
 }

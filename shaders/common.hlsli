@@ -119,11 +119,17 @@ float3 fogAt(float3 p,float3 color,float depth) {
     float coast=smoothstep(23,65,-p.x)*(1.-smoothstep(8,34,abs(p.z-6.6)));
     mist*=1.-.46*coast*(1.-smoothstep(34.,71.,-p.x));
     if(f.field.w>.5) {
-        mist*=1.-.27*smoothstep(24.,72.,f.eyeTime.y);
+        mist*=1.-.39*smoothstep(24.,72.,f.eyeTime.y);
         mist=lerp(mist,1.,smoothstep(693.,983.,depth)*(1.-smoothstep(91.,170.,f.eyeTime.y)));
         bank=lerp(bank,.52,smoothstep(151.,460.,depth)*.54);
     }
     float3 fog=lerp(float3(.36,.458,.51),float3(.668,.72,.752),.5+.47*bank);
+    if(f.field.w>.5) {
+        float ray=pow(saturate(dot(normalize(p-f.eyeTime.xyz),f.sun.xyz)),4.5);
+        float sunbreak=ray*(1.-.8*smoothstep(.62,1.49,f.sun.w));
+        fog=lerp(fog,float3(.84,.791,.65),.78*sunbreak);
+        fog*=lerp(float3(.91,.982,.952),float3(1.19,1.12,.98),sunbreak);
+    }
     return lerp(color,fog,saturate(mist+.28*ribbon+.19*high*bank+.187*spray));
 }
 // The left tile covers the station. The right tile follows the camera

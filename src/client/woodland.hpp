@@ -83,8 +83,8 @@ void animal(const Island& island,const Shorebear& bear,float clock,Draw&& draw) 
         draw(Asset(BearFL+j),leg);
     }
 }
-struct Planted {vec4 root,turn;};
-static_assert(sizeof(Planted)==32);
+struct Planted {vec4 root,turn,grade{};};
+static_assert(sizeof(Planted)==48);
 inline constexpr std::size_t capacity=65536;
 // One compact transform per visible instance, gathered into a few draws.
 // Nothing is duplicated in the landscape file or rebuilt as a tree moves
@@ -113,14 +113,25 @@ struct Stands {
                 const bool tree=p.kind<=Growth::Snag;
                 const bool rock=p.kind==Growth::Boulder;
                 const float scatter=float((id*177701u)>>24u)*(1.f/255.f);
-                const float dist=r*(reflected?1.81f:1.f)*(.94f+.12f*scatter);
+                const float dist=r*(reflected?2.41f:shadow?1.63f:1.f)*(.94f+.12f*scatter);
                 if(!tree&&!rock&&dist>(p.kind==Growth::Brush?52.f:p.kind==Growth::Fern?43.f:27.f))continue;
                 if(rock && dist>163.f&&!overview)continue;
                 const vec3 extent=tree?vec3(5.88f,11.73f,5.88f)*s:vec3(2.2f*s);
                 if(!fr.sees(at+vec3(0,tree?9.4f*s:.36f*s,0),extent))continue;
-                const Planted instance{{at,s},{std::cos(p.yaw),std::sin(p.yaw),.815f+.372f*scatter,0}};
+                Planted instance{{at,s},{std::cos(p.yaw),std::sin(p.yaw),.815f+.372f*scatter,0}};
                 if(tree) {
-                    const unsigned level=dist<25.f?0:dist<74.f?1:2;
+                    const unsigned level=dist<(shadow?16.f:reflected?16.f:23.f)?0:dist<76.f?1:2;
+                    // Pin only the flare to the bank. Separate uphill and downhill
+                    // samples keep the long roots grounded at stream edges and ridges.
+                    if(!level) {
+                        const float span=1.27f*s;
+                        auto grade=[&](float dx,float dz) {
+                            return (island.elevation(at.x+dx*span,at.z+dz*span)-at.y)/span;
+                        };
+                        instance.grade=vec4(grade(1,0),grade(0,1),grade(-1,0),grade(0,-1));
+                    }
+                    // Change the crown without shrinking the collision trunk.
+                    instance.turn.w=.67f+.597f*float(((id*308782289u)>>16u)&255u)/255.f;
                     if(p.kind==Growth::Snag)add(Asset(Snag0B+level),instance);
                     else {
                         const unsigned slot=Fir0B+int(p.kind)*6+level*2;
@@ -132,6 +143,28 @@ struct Stands {
                 else if(p.kind==Growth::Brush)add(id&1?BrushA:BrushB,instance);
                 else add(Tuft,instance);
                 if(!shadow&&!reflected&&dist<17.f&&!tree)add(Scree,instance);
+                // The survey plants above drive concealment. Small clumps
+                // below the ankle follow them without adding collision.
+                if(!shadow&&!reflected&&dist<29 && p.base.y>.43f) {
+                    const unsigned count=tree?5:rock?4:p.kind==Growth::Fern?5:3;
+                    for(unsigned j=0;j<count;++j) {
+                        const auto code=(id*1846927u+j*39916801u+13931u)*2654435769u;
+                        const float rnd=float(code&255u)/255.f;
+                        const float a=p.yaw+float(j)*2.39996f+float((code>>8)&255u)*.0031f;
+                        const float r=tree?(.82f+rnd*1.74f):rock?(.41f+rnd)*s:.22f+rnd*1.16f;
+                        const float ca=std::cos(a),sa=std::sin(a);
+                        const vec3 root(at.x+sa*r,0,at.z+ca*r);
+                        const float y=island.elevation(root.x,root.z);
+                        if(y<.39f||std::abs(y-at.y)>1.56f)continue;
+                        const float h=(code>>16)/65535.f;
+                        const float fade=std::clamp((29.f-dist)*.275f,0.f,1.f);
+                        const bool fern=j==1&&(tree||rock||p.kind==Growth::Fern)&&h>.31f;
+                        const float size=(.42f+.74f*h)*fade;
+                        if(size<.11f)continue;
+                        add(fern?(code&256u?BrackenA:BrackenB):Tuft,
+                            {{root.x,y-.008f,root.z,size},{ca,sa,.84f+.45f*rnd,0}});
+                    }
+                }
             }
         }
     }
