@@ -338,10 +338,9 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             nextDecision=m.tick+7;
         }
     }
-    // Save two fibre for treatment or a bond. With enough for both
-    // rings and a decoy as well, play for space earlier in the approach.
+    // Keep two fibre for treatment or a bond. Make space as soon
+    // as there is enough left for a single ring.
     const bool supplies=k.goods[0]&&k.goods[1]>2;
-    const bool stocked=k.goods[0]>=2&&k.goods[1]>=5;
     const float watchRange=supplies?11.f:7.f;
     const bool offCooldown=m.tick>=buildAttempt;
     auto craft=[&](int index) {
@@ -393,7 +392,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
                 cmd.forward=-1;
                 return done("guard snare");
             }
-            if(duel&&alert&&stocked&&gap<watchRange)cmd.forward=-1.f;
+            if(duel&&alert&&supplies&&gap<watchRange)cmd.forward=-1.f;
             else if(gap<7.f)cmd.forward=-.71f;
             if(duel&&gap<4.f&&alert&&seenTicks>23&&p.focus<.57f&&
                !p.burst&&!p.sideHeld&&p.grounded&&!k.snared) {
