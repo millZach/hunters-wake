@@ -49,12 +49,75 @@ inline vec3 heading(const PoseFrame& v,int i,float side,float freedom) {
     return glm::normalize(vec3(side*swing,std::sin(pitch),-std::cos(pitch)));
 }
 
+// Both gloves and the free ring work in the same frame in first person,
+// in the rival's view, in the water and in the near shadow.
+struct OrreryPose {
+    vec3 across,normal,direction;
+    float lift,run;
+    vec3 offset(float x,float y,float lead) const {
+        return x*across+y*normal+lead*direction;
+    }
+};
+inline OrreryPose orreryPose(const PoseFrame& v,int i) {
+    const auto& p=v.match.players[i];
+    const float lift=i==v.seat?v.localAim:v.remoteAim;
+    const float run=v.gait[i].drive.run*(1-lift);
+    const float freedom=room(v,i);
+    const float recovery=glm::smoothstep(7.f,21.f,float(p.pack.hit));
+    const float dip=.078f+.13f*run-.063f*lift-.075f*recovery;
+    const float a=std::lerp(-.85f,std::clamp(p.pitch,-.87f,.92f)-dip,freedom);
+    const float sway=(i==v.seat?v.localStride:v.stride);
+    const float yaw=-.176f-.163f*run+.026f*lift+.012f*run*std::cos(sway);
+    const auto heading=glm::normalize(vec3(yaw,std::sin(a),-std::cos(a)));
+    const auto lateral=glm::normalize(glm::cross(heading,up));
+    const auto normal=glm::cross(lateral,heading);
+    const float bank=.107f+.182f*run+.054f*std::sin(2.31f*v.seconds)*(1-lift);
+    const auto side=std::cos(bank)*lateral+std::sin(bank)*normal;
+    return {side,glm::cross(side,heading),heading,lift,run};
+}
+
+inline vec3 orrerySupport(const PoseFrame& v,int i,const OrreryPose& pose,float low,float shift) {
+    const float stride=i==v.seat?v.localStride:v.stride;
+    const float sway=(1-pose.lift)*v.gait[i].drive.moving;
+    const float swing=.019f*std::sin(stride)*sway;
+    const float bob=.012f*std::sin(2*stride)*sway+.004f*std::sin(2.91f*v.seconds);
+    const float freedom=room(v,i);
+    const float lift=pose.lift;
+    vec3 wrist(.239f-.041f*lift+swing,
+               1.308f-.527f*low-.053f*pose.run+.046f*lift+bob+.226f*pose.direction.y,
+               -.238f-.23f*shift-.035f*lift+.079f*(1-freedom));
+    return wrist+pose.offset(-.146f,.026f,.215f);
+}
+
+template<class DrawItem>
+void fieldPrism(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,
+                 const mat4& model,float weight,DrawItem&& draw) {
+    const auto& p=v.match.players[i];
+    const auto pose=orreryPose(v,i);
+    const auto b=bind[12];
+    const auto wrist=vec3(bones[12]*glm::vec4(b.x,b.y,b.z,1));
+    auto origin=wrist+pose.offset(-.055f,.103f,.066f)*weight;
+    auto axes=mat4(glm::mat3(pose.across,pose.normal,-pose.direction));
+    auto base=model*at(origin)*glm::scale(axes,vec3(weight));
+    const float release=glm::smoothstep(8.f,22.f,float(p.pack.hit));
+    const float light=std::max(v.focusLight,release);
+    const float spin=.49f*v.seconds+.87f*pose.lift+1.798f*light;
+    draw(Orrery,base,pose.lift,light);
+    auto orbit=base*at({0,.024f,-.343f-.034f*light});
+    draw(Sundial,glm::rotate(orbit,spin,vec3(0,0,1)),pose.lift,light);
+    if(p.pack.evolved)draw(Corolla,base,pose.lift,.4f+.6f*light);
+}
+
 template <class DrawItem>
 void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,const mat4& model,DrawItem&& draw) {
     const auto& p=v.match.players[i];
     const bool alien=p.role==Role::Alien;
     const float weight=carryWeight(v,i);
     if(weight<.01f)return;
+    if(v.match.wild&&!alien) {
+        fieldPrism(v,i,bind,bones,model,weight,draw);
+        return;
+    }
     for(int h=0;h<(alien?2:1);++h) {
         const float side=h?1.f:-1.f;
         const int joint=h?12:8;
@@ -76,6 +139,27 @@ void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,con
         const float lift=i==v.seat?v.localAim:v.remoteAim;
         const auto item=p.pack.evolved?(alien?Undertide:Orison):(alien?Spur:Prism);
         draw(item,part,alien?attack:lift,signal);
+        if(alien&&v.match.wild) {
+            // Anchor the overlapping shell to the forearm. The wrist can
+            // turn beneath its leading edge without stretching the shell.
+            const auto e=bind[joint-1];
+            const auto back=glm::normalize(vec3(e.x-b.x,e.y-b.y,e.z-b.z));
+            const auto rail=glm::normalize(glm::cross(back,vec3(0,0,1)));
+            const auto line=mat4(glm::mat3(rail,glm::cross(back,rail),back));
+            draw(Ravel,model*bones[joint-1]*at({b.x,b.y,b.z})*glm::scale(line,vec3(weight)),
+                 attack,signal);
+            const float swing=std::clamp(v.hands[i].swipeFor/(swipeTicks*dt),0.f,1.f);
+            const float spread=std::max(attack,h?std::sin(swing*3.14159f):0.f);
+            const float open=.12f+.42f*spread+(p.pack.evolved?.095f:0.f);
+            for(int wing:{-1,1}) {
+                auto limb=part*at({wing*.021f,.049f,-.121f});
+                limb=glm::rotate(limb,-wing*open,up);
+                limb=glm::rotate(limb,-.412f+.674f*spread,across);
+                limb=glm::rotate(limb,wing*.273f,vec3(0,0,1));
+                if(wing<0)limb=glm::scale(limb,vec3(.86f));
+                draw(Nacre,limb,spread,std::max(signal,spread));
+            }
+        }
     }
 }
 

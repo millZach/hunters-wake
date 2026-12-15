@@ -326,7 +326,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         };
         auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
             const int rig=rigIndex(a);
-            const float material=a==Orison?float(Prism):a==Undertide?float(Spur):
+            const float material=(a==Orison || (a>=Orrery&&a<=Corolla))?float(Prism):
+                (a==Undertide||a==Nacre||a==Ravel)?float(Spur):
                 a>=BearBody&&a<=BearBR?.5f:a==Rainbreak?.75f:a>=Fir0B?0.f:float(a);
             const DrawData d{model,{mirror,rig<0?material:float(rig+1),speed,cycle}};
             if(rig<0) {

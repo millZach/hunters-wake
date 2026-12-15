@@ -285,7 +285,11 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     const motion::Channels task{std::max({take.a,place.a,deposit.a}),
                                 std::max({take.b,place.b,deposit.b}),take.c+place.c+deposit.c};
     const auto follow=motion::sample(motion::finish,v.finishAge);
-    const float flinch=tagged?follow.b:0.f;
+    // A short weight transfer confirms a landed hit without moving the
+    // local camera or changing the authoritative collision capsule.
+    const float hurt=glm::smoothstep(61.f,78.f,float(p.pack.wound))*
+        (1.f-glm::smoothstep(79.f,85.f,float(p.pack.wound)));
+    const float flinch=tagged?follow.b:v.match.wild&&!p.vault?.64f*hurt:0.f;
     const auto reform=motion::sample(motion::reform,escapeWindow*dt-gear.protectedFor);
     const auto pulse=motion::sample(motion::veil,alien?veilTime:.0f);
     const auto pursuit=motion::sample(motion::intercept,alien&&!p.escape?v.contactReach:0.f);
@@ -349,7 +353,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
     }
     const float lean=.047f+.118f*cut-.057f*gather+.301f*fold+(alien?0.f:.099f)*braceWeight+.257f*run*std::lerp(.58f,1.f,lead)+idle*(alien?.237f:.037f)+.155f*surge+.61f*low+.22f*tuck+.082f*aim+
         .501f*task.b+.193f*pursuit.b+.064f*protect.b-.268f*flinch+climbLean+stagger.b*(alien?.352f:.073f)-.449f*kneel;
-    const float recoil=tagged?follow.c:0.f;
+    const float recoil=tagged?follow.c:.66f*flinch;
     const float align=p.vault?.63f*std::atan2(hold.outward.x,hold.outward.z)*
         glm::smoothstep(0.f,.128f,climbTime)*(1.f-glm::smoothstep(.167f,.325f,climbTime)):0.f;
     const float turn=align+task.c+.249f*cut-.186f*gather+.208f*poise+v.contactSide*(.236f*pursuit.b-.183f*protect.c+
@@ -514,10 +518,22 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 taskPose(skin,bind,arm+1,side,true,idle,wrist,{.149f,-.22f,-.123f});
             }
         }
-        if(!alien && aim>.0001f)scanPose(skin,bind,arm+1,side,glm::smoothstep(.0f,1.f,aim)*(1-task.a));
-        // Kestrel's right glove stays free for her temple sensor. Carry
-        // the other wrist low until focus, leaving a gap under the chin.
-        if(alien||!s) {
+        const bool instrument=v.match.wild&&!alien;
+        if(instrument) {
+            const float amount=gear::carryWeight(v,index);
+            const auto pose=gear::orreryPose(v,index);
+            // Solve the far hand first. Follow the reachable result so
+            // steep looks do not slide either wrist off the frame.
+            const auto home=s?point(skin[8],pivot(8))-pose.offset(-.146f,.026f,.215f):
+                              gear::orrerySupport(v,index,pose,low,shift);
+            const auto fingers=s?pose.offset(-.066f,.055f,.09f):pose.offset(.104f,.062f,.071f);
+            const auto natural=point(skin[arm+2],pivot(arm+3));
+            taskPose(skin,bind,arm+1,side,false,amount,mix(natural,home,amount),
+                     fingers,Palm::Gear,s?.607f:1.159f);
+        } else if(!alien && aim>.0001f)
+            scanPose(skin,bind,arm+1,side,glm::smoothstep(.0f,1.f,aim)*(1-task.a));
+        // On the station keep one glove free for the temple sensor.
+        if(!instrument && (alien||!s)) {
             const float carry=gear::carryWeight(v,index);
             const float raise=alien?(s?1.f:.931f):1.f;
             auto ray=gear::heading(v,index,side,1.f);
@@ -542,7 +558,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         // hand free for Kestrel's sensor, or a separate return gesture when
         // the anchor has fired. A vault, transfer or contact takes priority
         // through its existing blend with this pose.
-        const float display=s?reform.a:v.tracing;
+        const float display=instrument?0.f:s?reform.a:v.tracing;
         if(display>.001f) {
             const float slope=std::clamp(p.pitch,-.63f,.42f);
             const float twist=s?reform.b:v.focusLight;
@@ -658,6 +674,14 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 auto goal=v.contactTarget-vec3(0,0,shift);
                 if(chest && (p.reachAge || v.match.outcome==Outcome::Contact))
                     goal=bodyPoint(p,shoulderPoint(*chest,root,side),own&&!v.observer?v.yaw:p.yaw,shift);
+                if(v.match.wild) {
+                    // The unfolding spur, not the fingertips, reaches the
+                    // contact point. Let the elbow describe a shallow arc.
+                    const float arc=std::sin(3.14159f*std::min(tag,1.f));
+                    goal.x+=side*(.047f+.149f*arc);
+                    goal.y+=.075f*arc-.043f;
+                    goal.z+=.097f+.094f*arc;
+                }
                 goal.z=std::clamp(goal.z,-1.12f,-.228f);
                 goal.x=std::clamp(goal.x,-.891f,.891f);
                 const float span=distance(pivot(arm+3),vec3(.344f*side,.370f,-.130f));
@@ -825,7 +849,9 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
             const auto k=1-alien;
             const float low=v.gait[k].ready?v.gait[k].low:(v.seat==k?v.localLow:v.remoteLow);
             const auto torso=rotate(move(xyz(bodyOrigin(c))-vec3(0,.482f*low,0)),-bodyYaw(c),vec3(0,1,0));
-            v.contactTarget=bodyPoint(a,animal?to+vec3(0,.91f,0):shoulderPoint(torso,xyz(bodyOrigin(a)),v.contactSide),a.yaw,0);
+            auto touch=animal?to+vec3(0,.97f,0):shoulderPoint(torso,xyz(bodyOrigin(a)),v.contactSide);
+            if(animal&&distance>.05f)touch-=vec3(d.x,0,d.z)*(std::min(.52f,distance*.44f)/distance);
+            v.contactTarget=bodyPoint(a,touch,a.yaw,0);
         }
         if(impact)contact=.98f;
         if(won)contact=release;
@@ -854,7 +880,8 @@ void animate(std::array<glm::mat4,jointCount*3>& palettes,const std::array<BindP
     pose(palette(k),rigs[int(c.role)],view,k==view.seat,world);
     // Solve the receiving body first. Both hunters then share a single
     // contact point, even for an interrupted crouch or a moving target.
-    const bool near=view.contactReach>0 && !c.escape && !p[1-k].escape &&
+    const bool beast=view.match.wild&&p[1-k].pack.target>=0&&p[1-k].pack.target<int(herdSize);
+    const bool near=!beast && view.contactReach>0 && !c.escape && !p[1-k].escape &&
         distance(xyz(bodyOrigin(c)),xyz(bodyOrigin(p[1-k])))<reachStart+.41f;
     const auto chest=rotate(move(xyz(bodyOrigin(c))),-bodyYaw(c),vec3(0,1,0))*palette(k)[2];
     pose(palette(1-k),rigs[int(p[1-k].role)],view,k!=view.seat,world,near?&chest:nullptr);

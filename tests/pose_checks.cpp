@@ -654,6 +654,51 @@ void checkCarried(const Scene& scene,const World& world,Role role) {
     }
 }
 
+// Inspect the actual game rig from the first-person and the rival cameras.
+// The island uses a second glove, moving ring and independent forearm plates.
+void checkIslandGear(const Scene& scene,const World& world) {
+    View v{};
+    v.match=newMatch(world);
+    v.match.phase=Phase::Hunt;
+    v.match.wild=true;
+    for(auto& p:v.match.players)p.active=true;
+    float miss=0;
+    for(bool evolved:{false,true})for(int eye:{0,1})for(float lift:{0.f,1.f})
+    for(float pitch:{-.69f,0.f,.74f})for(float room:{1.f,.4f}) {
+        v.seat=eye;
+        v.localAim=v.remoteAim=lift;
+        for(int i:{0,1}) {
+            v.match.players[i].pitch=pitch;
+            v.match.players[i].pack.evolved=evolved;
+            v.gait[i].armRoom=room;
+        }
+        Matrices pose{};
+        animate(pose,scene.bind,v,world);
+        for(int i:{0,1}) {
+            auto* matrix=pose.data()+(eye==i?jointCount:0);
+            const auto& bind=scene.bind[i];
+            auto joint=[&](int j){return vec3(matrix[j]*glm::vec4(xyz(bind[j]),1));};
+            std::array<int,AssetCount> count{};
+            gear::carried(v,i,bind,matrix,glm::mat4(1),[&](Asset part,const glm::mat4& m,float,float) {
+                if(!scene.draws[part].count||!std::isfinite(glm::determinant(m))||glm::length(vec3(m[2]))<.66f)
+                    throw std::runtime_error("Missing or collapsed island equipment");
+                if(part==Ravel && distance(vec3(m[3]),joint(count[Ravel]?12:8))>.003f)
+                    throw std::runtime_error("Detached shell plate");
+                ++count[part];
+            });
+            if(i==0) {
+                if(count[Orrery]!=1||count[Sundial]!=1||count[Corolla]!=int(evolved))
+                    throw std::runtime_error("Incomplete prism assembly");
+                const auto offset=gear::orreryPose(v,0).offset(-.146f,.026f,.215f);
+                miss=std::max(miss,distance(joint(12)+offset,joint(8)));
+            } else if(count[Nacre]!=4||count[Ravel]!=2||count[evolved?Undertide:Spur]!=2)
+                throw std::runtime_error("Incomplete spur assembly");
+        }
+    }
+    std::cout<<"Prism wrist separation error, metres "<<miss<<'\n';
+    if(miss>.006f)throw std::runtime_error("Supporting hand lost the prism");
+}
+
 // Verify real wrist positions from both seats. A confirmed trace is
 // separate from holding the sensor button, and a pulse cancels it.
 void checkFeedback(const Scene& scene,const World& world,Role role) {
@@ -809,6 +854,7 @@ int main(int argc,char** argv) try {
     auto path=argc>1?argv[1]:"out/bin/data/station.utw";
     const auto w=readWorld(path);
     const auto scene=readScene(path,w.fingerprint);
+    checkIslandGear(scene,w);
     checkFace(scene);
     checkContact(scene,w);
     checkInterruptedReach(scene,w);

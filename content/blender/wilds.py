@@ -13,6 +13,7 @@ import shorebear
 import fieldcamp
 import tideglass
 import rainbreak
+import orrery
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.save_version=0
@@ -25,6 +26,7 @@ shorebear.build()
 fieldcamp.build()
 tideglass.build()
 rainbreak.build()
+orrery.build()
 flush()
 bpy.context.view_layer.update()
 # Keep all origins local in the export. Instances on the island are laid
