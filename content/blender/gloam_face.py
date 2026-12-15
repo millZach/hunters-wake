@@ -10,13 +10,13 @@ from pelt import front, rings
 _GUM = (22, '522b28')
 _WET = (22, '191316')
 _FOLD = (22, '33272a')
-_TEETH = (22, 'c8aa7c')
+_TEETH = (22, 'c9b38e')
 _THROAT = (22, '100b0c')
 _LIGHT = (10, 'e7eeef')
 _DARK = (6, '3b3330')
 _ALLOY = (6, '63554c')
 _RIM = (6, '9d8b79')
-_SCAR = (22, '67403a')
+_SCAR = (22, '8b5850')
 
 
 def _bell(x):
@@ -169,37 +169,54 @@ def _inlay(skin, rng):
             result.append(front(skin,mid[0]+(x-mid[0])*scale,mid[1]+(y-mid[1])*scale,raise_by))
         return result
     rows = [ring(scale,h) for scale,h in (
-        (.08,.017),(.37,.016),(.67,.016),(.76,.017),(.86,.026),
-        (.93,.031),(.973,.030),(1.,.023),(1.035,-.011))]
+        (.08,.015),(.37,.014),(.67,.014),(.76,.014),(.86,.016),
+        (.93,.017),(.973,.015),(1.,.007),(1.035,-.011))]
     rings(_DARK,rows[:4],True,'start')
     rings(_ALLOY,rows[3:6],True,False)
     rings(_RIM,rows[5:7],True,False)
     rings(_DARK,rows[6:],True,False)
-    for scale,height,mat,radius in ((.78,.021,_RIM,.0017),(.99,.022,_ALLOY,.0021)):
+    for scale,height,mat,radius in ((.78,.015,_RIM,.0013),(.99,.013,_ALLOY,.0018)):
         edge = ring(scale,height)
         g.strand(mat,edge+[edge[0]],radius,6)
     for u,v in ((.047,.72),(.125,.739),(.133,.693),(.084,.656)):
-        p = front(skin,u,v,.029)
+        p = front(skin,u,v,.0165)
         n = V((.59,.13,-.80))
         g.tube(_DARK,p,p+n*.004,.0053,9)
         g.tube(_RIM,p+n*.004,p+n*.005,.0029,6)
-    for a,b in ((0,7),(10,16)):
-        path = ring(1.01,.013)
-        pieces = []
+    # Break up the boundary with uneven scar tissue. Short wet hairs grow
+    # over the metal from the temple, brow and lower cheek.
+    for a,b in ((0,7),(9,15)):
+        edge=ring(.975,.0154)
+        skinPath=[]
         for i in range(a,b):
-            for j in range(6):
-                p = path[i].lerp(path[(i+1)%len(path)],j/6)
-                pieces.append(p+V([rng.uniform(-.002,.002) for _ in range(3)]))
-        g.strand(_SCAR,pieces,[rng.uniform(.0035,.0095) for _ in pieces],7)
-        for j,p in enumerate(pieces):
-            if rng.random()<.36:
-                g.ellipsoid(_SCAR,p+V((.003,.004,-.004)),(.006,.005,.006),7,4,.24)
-            if rng.random()<.33:
-                g.strand(_FOLD,[p+V((.007,.001,-.002)),p+V((0,-.002,-.009)),
-                                p+V((-.005,-.009,-.006))],[.001,.0025,.0006],5)
-    for x,y,r in ((.091,.717,.031),(.077,.673,.016),(.052,.697,.012)):
+            for j in range(10):
+                p=edge[i].lerp(edge[(i+1)%len(edge)],j/10)
+                skinPath.append(p+V([rng.uniform(-.0011,.0011) for _ in range(3)]))
+        # Puckered skin covers the buried flange. Vary both the thickness
+        # and the line of the split, letting the hair interrupt the seam.
+        pull=V((.39,.21,-.89))
+        scar=[p+pull*(.001+.0025*sin(i*.15)+.0016*sin(i*.64))
+              for i,p in enumerate(skinPath)]
+        radii=[(.0039+.0035*sin(.16*i+.23)**2+.0015*cos(i*.51))
+               *min(1.,(i+1)/7,(len(skinPath)-i)/6) for i in range(len(skinPath))]
+        g.strand(_SCAR,scar,radii,8)
+        g.strand(_FOLD,[p+pull*(.0023+r*.38) for p,r in zip(scar,radii)],
+                 [r*.29 for r in radii],5)
+        for j,p in enumerate(scar):
+            m=V((mid[0]-p.x,mid[1]-p.y,0)).normalized()
+            d=V((m.y,-m.x,.07))
+            if rng.random()<.42:
+                g.strand(_FOLD,[p+m*.003+pull*.005,p-.006*m-.003*d+pull*.003,
+                         p-.019*m+.002*d+V((0,0,.014))],[.0011,.0037,.00036],6)
+            for k in range(3):
+                start=p-.014*m+V((0,0,.012))
+                end=p+m*rng.uniform(-.003,.014)-d*rng.uniform(.003,.023)+pull*.009
+                pelt.lock((17,rng.choice(('1a1617','2d2525','342922'))),start,
+                          start.lerp(end,.54)+V((0,0,-.004)),end,V((.37,.16,-.916)),
+                          rng.uniform(.00069,.00156),.0021,.23*sin(j*1.42+k))
+    for x,y,r in ((.091,.717,.0315),(.077,.673,.016),(.052,.697,.012)):
         # A local basis keeps the concentric steel rims round in profile.
-        center = front(skin,x,y,.029)
+        center = front(skin,x,y,.022)
         n = V((.565,.185,-.804)).normalized()
         u = V((-n.z,0,n.x)).normalized()
         v = n.cross(u)
@@ -208,18 +225,18 @@ def _inlay(skin, rng):
         rows = [[at(tau*j/32,s,h) for j in range(32)] for s,h in (
             (.025,.509),(.26,.481),(.43,.423),(.59,.314),(.67,.231),(.69,.126),
             (.75,.132),(.76,.302),(.80,.341),(.89,.330),(.976,.240),(1.,.075),(1.,-.803))]
-        rings((10,'4d0c0a'),rows[:3],True,'start')
-        rings((10,'a22218'),rows[2:4],True,False)
+        rings((10,'2c080b'),rows[:3],True,'start')
+        rings((10,'751817'),rows[2:4],True,False)
         rings((10,'401b19'),rows[3:5],True,False)
         rings(_WET,rows[4:7],True,False)
         rings(_DARK,rows[6:9],True,False)
         rings(_RIM,rows[8:10],True,False)
         rings(_ALLOY,rows[9:],True,False)
-        for j in range(6):
-            a = tau*j/6+.17
-            g.strand((10,'e04428'),[at(a-.12,.23,.498),at(a,.39,.462),at(a+.17,.52,.38)],
+        for j in range(9):
+            a = tau*j/9+.17
+            g.strand((10,'ac3024'),[at(a-.12,.23,.498),at(a,.39,.462),at(a+.17,.52,.38)],
                      [r*.025,r*.04,r*.015],5)
-        for a,s,h,ratio in ((4.25,.414,.47,.085),(4.64,.369,.452,.038),(1.02,.52,.364,.047)):
+        for a,s,h,ratio in ((4.25,.414,.47,.109),(4.64,.369,.452,.046),(1.02,.52,.364,.066)):
             q = r*ratio
             g.ellipsoid(_LIGHT,at(a,s,h),(q,q*.84,q*.91),9,6)
 
@@ -300,28 +317,84 @@ def _cheek(sign,rng,skin,coat):
                           p+V((.063*sign,.069,-.005))],[.0009,.00054,.0001],4)
 
 
+def _incisor(sign,index,low):
+    # Paired incisors are shallow wedges with a darker neck and a worn
+    # cutting edge. Set the larger lateral teeth a little further back.
+    r=(.0054,.0059,.0071)[index]*(.886 if low else 1.)
+    x=sign*((.0052,.0156,.027)[index] if low else (.0059,.0178,.0308)[index])
+    z=(-1.257 if low else -1.281)+(.001,.0027,.0071)[index]
+    y=(.504 if low else .541)+index*.0006*sign
+    h=(1 if low else -1)*((.014,.0154,.0171)[index]+.0011*sin(index*18+sign))
+    g.ellipsoid(_GUM,(x,y,z),(r*1.33,.0067,r*1.37),10,7,noise=.13)
+    rows=[]
+    for t,w,d in ((-.22,.7,.8),(.18,.94,1.),(.34,1.,.96),(.684,1.05,.79),
+                  (.897,1.01,.59),(.977,.81,.43),(1.,.613,.26)):
+        row=[]
+        for j in range(12):
+            a=tau*j/12
+            u,v=cos(a),sin(a)
+            worn=.0019*(u*u+.23*sin(a*4+index)) if t>.82 else 0.
+            row.append(V((x+r*w*u-.0017*sign*t,y+h*t+(-worn if low else worn),
+                          z+r*d*v-.0038*t+.0019*u*sign)))
+        rows.append(row)
+    rings((22,'947052'),rows[:3],low,'start')
+    rings(_TEETH,rows[2:],low)
+
+
+def _lip(sign,low):
+    # Fold the edge back into a soft cheek at both ends. The two narrow
+    # ridges wet on the inside of the lip follow the same curved profile.
+    if low:
+        keys=((0.,.499,-1.269,.004),(.024,.496,-1.265,.005),(.054,.499,-1.239,.006),
+              (.072,.506,-1.195,.007),(.083,.518,-1.154,.009),(.091,.538,-1.124,.011),
+              (.105,.56,-1.066,.004))
+    else:
+        keys=((0.,.542,-1.291,.004),(.021,.534,-1.288,.005),(.048,.533,-1.281,.006),
+              (.068,.538,-1.262,.005),(.082,.547,-1.224,.008),(.096,.557,-1.181,.008),
+              (.105,.566,-1.151,.009),(.117,.582,-1.132,.002))
+    points=[]
+    for i in range(35):
+        x=keys[-1][0]*i/34
+        y,z,r=pelt.profile(keys,x)
+        y+=.0016*sin(x*233+sign*2.46)+.00066*cos(z*442)
+        points.append((V((sign*x,y,z)),r))
+    g.strand(_WET,[p for p,r in points],[r for p,r in points],11)
+    for j in range(2):
+        path=[p+V((sign*r*.19,(.44+.51*j)*r*(1 if low else -1),-.61*r)) for p,r in points]
+        g.strand(_FOLD if not j else _GUM,path,
+                 [r*(.42 if not j else .203) for p,r in points],7)
+    for j in range(10):
+        p,r=points[17+j]
+        offset=V((.0027*sign,(-1 if low else 1)*r*.96,-r*.32))
+        g.strand(_FOLD,[p,p+offset,p+offset*1.74+V((0,0,.002))],
+                 [.0029,.0024,.00031],6)
+
+
 def _mouth(coat):
     # Inner palate and upper lip stay with the cranium. Each tooth emerges
     # from the gum, leaving a full dark cavity as the mandible opens.
     g.ellipsoid(_THROAT,(0,.55,-1.182),(.098,.039,.117),26,12)
     for s in (-1,1):
-        g.strand(_WET,[(s*x,y,z) for x,y,z in (
-            (.001,.546,-1.296),(.039,.53,-1.287),(.067,.531,-1.265),(.087,.539,-1.224),
-            (.097,.547,-1.181),(.105,.567,-1.146),(.116,.578,-1.135))],
-            [.006,.008,.010,.009,.008,.009,.002],8)
-        g.strand(_GUM,[(s*.058,.548,-1.247),(s*.067,.546,-1.24),(s*.072,.544,-1.193)],.011,9)
+        _lip(s,False)
         for k in range(3):
-            g.strand(_TEETH,[(s*(.009+.014*k),.553,-1.279+.003*k),
-                             (s*(.009+.014*k),.532-.001*k,-1.279+.003*k),
-                             (s*(.009+.014*k),.527-.002*k-.00061*k*s,-1.277+.003*k)],
-                      [.008,.006,.003],8)
+            _incisor(s,k,False)
+        g.strand(_GUM,[(s*x,y,z) for x,y,z in (
+            (0,.542,-1.277),(.036,.541,-1.269),(.061,.538,-1.248),
+            (.071,.543,-1.211),(.087,.552,-1.179),(.089,.554,-1.139))],
+            [.005,.007,.0148,.014,.012,.008],12)
         for k in range(3):
-            g.strand(_TEETH,[(s*.073,.543,-1.212+.02*k),(s*.071,.525,-1.213+.02*k),
-                             (s*.068,.51,-1.207+.02*k)],[.012,.009,.001],8)
-        g.strand(_TEETH,[(s*x,y,z) for x,y,z in (
-            (.064,.55,-1.238),(.065,.531,-1.248),(.065,.512,-1.246),
-            (.061,.492,-1.236),(.055,.480,-1.216),(.052,.475+.002*s,-1.207))],
-            [.016,.0149,.0118,.007,.0033,.0004],14)
+            r=.0107+.0021*sin(k+1.3*s)
+            x=s*(.075+.0056*k)
+            z=-1.211+.021*k
+            g.strand(_TEETH,[(x,.544,z),(x,.53+.003*k,z),(x*.984,.51+.004*k,z+.004),
+                     (x*.978,.505+.0039*k,z+.009)],[r*.68,r,r*.376,.00087],10)
+        main=[(s*x,y,z) for x,y,z in (
+             (.064,.548,-1.238),(.064,.537,-1.242),(.063,.526,-1.243),(.061,.51,-1.239),
+             (.058,.49,-1.231),(.054,.479,-1.221),(.052,.473+.002*s,-1.211))]
+        g.strand((22,'a68662'),main[:3],[.017,.0158,.014],16)
+        g.strand(_TEETH,main[1:],[.0155,.014,.0113,.0061,.0031,.00061],16)
+        g.strand((22,'ded0b3'),[(s*.071,.53,-1.255),(s*.069,.511,-1.248),
+                  (s*.062,.491,-1.235),(s*.054,.48,-1.223)],[.0004,.0011,.0008,.0002],6)
     g.set_group('GLOAM_jaw')
     keys = ((-1.279,.482,.011,.013),(-1.264,.478,.027,.037),
             (-1.236,.474,.034,.066),(-1.202,.472,.039,.075),
@@ -331,20 +404,21 @@ def _mouth(coat):
     g.ellipsoid(_GUM,(0,.509,-1.194),(.064,.013,.075),24,11)
     g.ellipsoid(_THROAT,(0,.532,-1.105),(.086,.057,.061),24,11)
     for s in (-1,1):
-        g.strand(_WET,[(s*x,y,z) for x,y,z in (
-            (.001,.498,-1.269),(.041,.5,-1.252),(.065,.501,-1.219),
-            (.076,.508,-1.174),(.091,.535,-1.131),(.094,.56,-1.066))],
-            [.006,.008,.009,.012,.011,.012],8)
+        _lip(s,True)
         for j in range(3):
-            g.strand(_TEETH,[(s*(.008+.011*j),.501,-1.255+.004*j),
-                             (s*(.008+.011*j),.519,-1.258+.004*j),
-                             (s*(.008+.011*j),.522,-1.253+.004*j)],[.008,.006,.003],8)
-        g.strand(_TEETH,[(s*.046,.498,-1.228),(s*.046,.518,-1.239),
-                         (s*.046,.534,-1.238),(s*.046,.543,-1.232)],
-                 [.010,.008,.004,.0005],10)
-        g.strand(_GUM,[(s*.033,.511,-1.24),(s*.049,.514,-1.221),
-                       (s*.06,.518,-1.194),(s*.072,.526,-1.139)],
-                 [.006,.009,.011,.008],9)
+            _incisor(s,j,True)
+        g.strand(_GUM,[(s*x,y,z) for x,y,z in (
+                 (0,.503,-1.251),(.033,.507,-1.24),(.049,.509,-1.224),
+                 (.06,.515,-1.194),(.072,.526,-1.139))],
+                 [.006,.009,.012,.011,.008],11)
+        g.strand(_TEETH,[(s*.046,.504,-1.229),(s*.046,.516,-1.233),
+                         (s*.044,.532,-1.231),(s*.042,.54,-1.225),
+                         (s*.041,.546,-1.222)],[.0085,.0091,.0052,.0026,.00053],12)
+        for j in range(3):
+            x=s*(.053+.006*j)
+            z=-1.199+.021*j
+            g.strand(_TEETH,[(x,.515,z),(x,.528+.002*j,z-.003),(x*.951,.535+.004*j,z+.002)],
+                     [.008,.006,.00063],8)
     tongue = ((-1.238,.517,.003,.011),(-1.226,.518,.008,.028),
               (-1.211,.519,.012,.033),(-1.169,.526,.014,.041),
               (-1.141,.53,.017,.045),(-1.098,.540,.030,.059))

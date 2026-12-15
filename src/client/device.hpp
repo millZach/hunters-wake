@@ -45,8 +45,10 @@ struct alignas(16) FrameData {
 struct alignas(16) DrawData {
     glm::mat4 model{1};
     glm::vec4 animation{};
+    glm::vec4 coat{}; // local bark and moss colour, then blend
+    glm::vec4 limb{}; // angle, shoulder travel in local YZ and stride lift
 };
-static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==1056+192*jointCount);
+static_assert(sizeof(DrawData)==112 && sizeof(FrameData)==1056+192*jointCount);
 inline constexpr unsigned timestampCount=8;
 struct FrameSlot {
     VkCommandPool pool{};

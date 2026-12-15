@@ -245,7 +245,7 @@ void expression(inout float3 p,inout float3 n,uint kind,float2 anchor) {
 void flexLimb(inout float3 p,inout float3 n) {
     bool cat=item.animation.y==.375;
     bool ratchet=item.animation.y==.25;
-    if((item.animation.y!=.5&&!cat&&!ratchet) || all(item.animation.zw==0.))return;
+    if((item.animation.y!=.5&&!cat&&!ratchet) || (all(item.animation.zw==0.) && (!cat||all(item.limb==0.))))return;
     if(cat && item.animation.z>1.5) {
         if(item.animation.z>3.) {
             // Weight the tip more heavily than the base so its turn trails
@@ -262,6 +262,31 @@ void flexLimb(inout float3 p,inout float3 n) {
         return;
     }
     bool fore=p.z<0.;
+    if(cat) {
+        // Return the upper edge of the moving scapula to the rib cage.
+        // Inverse-transform into leg space, leaving the lower pad solve intact.
+        float2 pivot=fore?float2(.824,-.530):float2(.753,.614);
+        float2 top=p.yz-pivot-item.limb.yz;
+        float st,ct;sincos(-item.limb.x,st,ct);
+        float2x2 unwind=float2x2(ct,-st,st,ct);
+        float tether=smoothstep(pivot.x-.127,pivot.x+.222,p.y);
+        tether*=lerp(.62,1.,1.-smoothstep(.108,.31,abs(p.x)));
+        p.yz=lerp(p.yz,pivot+mul(unwind,top),tether);
+        n.yz=lerp(n.yz,mul(unwind,n.yz),tether);
+
+        // The digits gather in flight and splay against the ground. Weight
+        // the tips furthest from the wrist. The planted pad stays unchanged.
+        float2 center=fore?float2(.232,-.747):float2(.191,.747);
+        float forward=center.y-p.z;
+        float lift=item.limb.w*smoothstep(.007,.143,forward)*(1.-smoothstep(.111,.163,p.y));
+        p.x-=(p.x-sign(p.x)*center.x)*.19*lift;
+        float curl=.461*lift;
+        float a,b;sincos(curl,a,b);
+        float2x2 fold=float2x2(b,-a,a,b);
+        float2 joint=float2(.056,center.y-.058);
+        p.yz=joint+mul(fold,p.yz-joint);
+        n.yz=mul(fold,n.yz);
+    }
     float2 elbow=ratchet?(fore?float2(.467,-.177):float2(.513,.731)):
                  cat?(fore?float2(.510,-.369):float2(.503,.496)):
                      (fore?float2(.531,-.380):float2(.55,.528));
@@ -2166,8 +2191,18 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         float3 hair=unitOr(axis-N*dot(axis,N),axis);
         float grazing=pow(saturate(1.-nv),2.72);
         float broad=pow(saturate(1.-abs(dot(hair,H))),4.36);
-        float glint=(.2+.8*broad)*(.007+.043*grazing)*(.27+.73*soaked);
+        float glint=(.26+.74*broad)*(.008+.058*grazing)*(.3+.7*soaked);
+        float gap=pow(saturate(dot(R,normalize(float3(-.275,.82,-.457)))),10.);
+        glint+=gap*.034*soaked;
         linearLight=linearLight*float3(1.10,1.015,.929)+glint*occluded*float3(.813,.87,.944);
+    }
+    if(!hunter&&item.animation.y==.375&&(i.kind==6||i.kind==22)&&i.rest.z<-1.) {
+        // Wet corners of the muzzle and the worn upper rim of the socket
+        // catch a broken reflection under the brow.
+        float shine=pow(saturate(dot(R,normalize(float3(.216,.844,-.418)))),14.);
+        float strip=pow(saturate(1.-abs(R.y-.517)),7.6);
+        float coat=i.kind==6?.12:.064;
+        linearLight+=float3(.721,.82,.93)*occluded*coat*(.25*strip+shine+.24*fr);
     }
     if(!hunter && (i.kind==4||i.kind==42||i.kind==43) && depth<39.) {
         // Water breaks the reflected cloud into islands between wet facets.

@@ -355,7 +355,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                                      std::uint32_t(ranges.size()),sizeof(Command));
             batchOffset+=bytes;
         };
-        auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
+        auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f,vec4 coat={},vec4 limb={}) {
             const int rig=rigIndex(a);
             const float material=(a==Orison || (a>=Orrery&&a<=Corolla))?float(Prism):
                 (a==Undertide||a==Nacre||a==Ravel)?float(Spur):
@@ -363,7 +363,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 a>=GloamBody&&a<=GloamBR?.375f:
                 a>=BearBody&&a<=BearBR?.5f:a==Rainbreak?.75f:a==Wood?.875f:a==Bower?.625f:
                 a>=Fir0B?0.f:float(a);
-            const DrawData d{model,{mirror,rig<0?material:float(rig+1),speed,cycle}};
+            const DrawData d{model,{mirror,rig<0?material:float(rig+1),speed,cycle},coat,limb};
             if(rig<0) {
                 push(d);
                 Draw range=a==Cover && speed<.5f?visibility.steelCover:draws[a];
@@ -473,7 +473,10 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 auto center=xyz(b.feet)+vec3(0,.74f,0);
                 if(!animals[den].count ||
                    !frustum.sees(center,cat?vec3(2.38f):vec3(1.89f,1.51f,1.89f)))continue;
-                animals[den].submit(draw);
+                const auto coat=cat?v.coats[den-outerDens]:vec4(0);
+                animals[den].submit([&](Asset a,const mat4& model,float bend,float toe,vec4 limb) {
+                    draw(a,model,bend,toe,coat,limb);
+                });
             }
             for(int j=0;j<2;++j) {
                 for(const auto& b:v.match.field.walls[j])if(b.active&&

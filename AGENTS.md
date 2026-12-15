@@ -34,6 +34,8 @@ python tools/uw.py listen --island --view waterfall gorge plunge riffle cascade 
 python tools/uw.py gallery --island camp camp-north bower river fieldcraft wood-bundle timber hidden --output out/woods
 python tools/uw.py gallery --island ratchet ratchet-head ratchet-stride ratchet-warn bond bond-alien bond-locked --output out/details
 python tools/uw.py gallery --island gloam gloam-head gloam-front gloam-side gloam-top gloam-hide gloam-stride gloam-warn --at-ms 7125 --output out/predator
+# Same thicket and camera, 400 ms later, after the Gloam has shed its disguise.
+python tools/uw.py gallery --island gloam-hide --at-ms 7525 --output out/reveal
 ```
 
 ```python

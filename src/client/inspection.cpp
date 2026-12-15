@@ -231,8 +231,9 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         } else if(gloam||ratchet) {
             auto& b=m.field.bears[ratchet?0:outerDens];
             const bool hide=name==L"gloam-hide";
-            b.feet={-26.196f,0,-61.7441f};
+            b.feet=hide?Vec3{-25.f,0,-57.f}:Vec3{-26.196f,0,-61.7441f};
             b.feet.y=w.land->elevation(b.feet.x,b.feet.z);
+            if(hide)v.coats[0]=gloamCoat(*w.land,b,{},-1.f);
             b.yaw=0;
             const bool stepping=name==L"gloam-stride"||name==L"ratchet-stride";
             b.stride=stepping?.734f:ratchet?1.84f:4.672f;
@@ -259,7 +260,7 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             else if(name==L"gloam-head")look({.236f,.754f,-2.67f},{.020f,.601f,-1.17f},23);
             else if(name==L"gloam-warn")look({.873f,.736f,-2.614f},{0,.713f,-1.07f},27);
             else if(name==L"gloam-stride")look({4.7f,.962f,-1.563f},{0,.516f,.203f},26);
-            else if(hide)look({1.534f,1.046f,-4.616f},{0,.666f,-.819f},24);
+            else if(hide)look({3.02f,.936f,-3.91f},{0,.568f,-.386f},24);
             else look({1.089f,.723f,-3.483f},{.018f,.536f,-.602f},28);
         } else if(name==L"shorebear" || name==L"bear-bank" || name==L"bear-warning" ||
                   name==L"bear-step" || name==L"bear-head") {
@@ -632,6 +633,10 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
     if(v.match.wild)for(unsigned j=0;j<herdSize;++j) {
         auto& q=v.match.field.bears[j];const auto& next=b.match.field.bears[j];
         q.feet=vec(q.feet,next.feet);q.yaw=angle(q.yaw,next.yaw);q.stride=angle(q.stride,next.stride);
+        if(isGloam(j)) {
+            const auto i=j-outerDens;
+            v.coats[i]=glm::mix(a.coats[i],b.coats[i],t);
+        }
     }
     for(int i=0;i<2;++i) {
         auto& p=v.match.players[i];
@@ -724,7 +729,14 @@ void Inspection::prepare(View& view,int frame,fs::path& screenshot) const {
                          !opt.gallery.empty()?std::size_t(frame/4):0;
         const auto& study=opt.studies[index];
         const bool ratchet=study==L"ratchet-stride"||study==L"ratchet-warn";
-        if(study==L"gloam-stride"||study==L"ratchet-stride") {
+        if(study==L"gloam-hide" && view.seconds>7.125f) {
+            // Hold camera, light and animal fixed while the call breaks
+            // camouflage. Seeking in this study uses the live fade curve.
+            auto alert=view.match.field.bears[outerDens];
+            const auto atRest=gloamCoat(*world.land,alert,{},-1.f);
+            alert.target=0;
+            view.coats[0]=gloamCoat(*world.land,alert,atRest,view.seconds-7.125f);
+        } else if(study==L"gloam-stride"||study==L"ratchet-stride") {
             // Track one patrol at its real speed and stride length. Always
             // start at the same coordinates when seeking between captures.
             auto& b=view.match.field.bears[ratchet?0:outerDens];

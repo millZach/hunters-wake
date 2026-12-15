@@ -49,17 +49,17 @@ inline void survey(Scene& scene,const World& w) {
     scene.indices.swap(next);
 }
 struct AnimalPose {
-    struct Part { Asset mesh; glm::mat4 transform; float bend,toe; };
+    struct Part { Asset mesh; glm::mat4 transform; float bend,toe; vec4 limb; };
     std::array<Part,8> parts;
     unsigned count{};
     std::array<vec4,4> paws{};
-    void add(Asset mesh,const glm::mat4& model,float bend=0.f,float toe=0.f) {
-        parts[count++]={mesh,model,bend,toe};
+    void add(Asset mesh,const glm::mat4& model,float bend=0.f,float toe=0.f,vec4 limb={}) {
+        parts[count++]={mesh,model,bend,toe,limb};
     }
     template<class Draw> void submit(Draw&& draw) const {
         for(unsigned i=0;i<count;++i) {
             const auto& p=parts[i];
-            draw(p.mesh,p.transform,p.bend,p.toe);
+            draw(p.mesh,p.transform,p.bend,p.toe,p.limb);
         }
     }
 };
@@ -233,7 +233,8 @@ inline void animal(const Island& island,const Shorebear& bear,AnimalModel model,
         correction.y+=std::clamp(support+pin.y-floor-at.y,-.063f,.063f);
         leg[3]+=vec4(correction,0);
         pose.paws[j]=vec4(foot+correction,cat?.112f:.151f);
-        pose.add(mesh,leg,bend.knee,bend.toe);
+        const vec3 slide=glm::transpose(glm::mat3(torso))*correction;
+        pose.add(mesh,leg,bend.knee,bend.toe,{bend.shoulder,slide.y,slide.z,flight});
     }
 }
 struct Planted {vec4 root,turn,grade{};};

@@ -27,6 +27,7 @@ Gait planStride(const PoseFrame&,int index,const BindPose&,const World&);
 void advanceStride(PoseFrame&,const std::array<BindPose,2>&,const World&,float delta);
 // Presentation-only pitch offset after the server confirms a close finish.
 float resultPitch(const Match&,int seat,float pitch,float age);
+glm::vec4 gloamCoat(const Island&,const Shorebear&,glm::vec4 previous,float delta);
 void updateGestures(View& previous,const Match& current,float delta,const World&);
 void animate(std::array<glm::mat4,jointCount*3>& palettes,
              const std::array<BindPose,2>& rigs,const View& view,const World& world);

@@ -136,11 +136,36 @@ void checkPaws(const Island& ground) {
     }
 }
 
+void checkGloamCover(const Island& ground) {
+    Shorebear b;
+    b.feet=ground.dens[7];
+    const auto covered=gloamCoat(ground,b,{},-1.f);
+    b.warn=1;
+    const auto revealed=gloamCoat(ground,b,covered,.2f);
+    auto stepped=covered;
+    for(int i=0;i<24;++i)stepped=gloamCoat(ground,b,stepped,1.f/120);
+    if(!(covered.w>.92f && revealed.w>.07f && revealed.w<.102f
+         && glm::length(stepped-revealed)<.00001f && glm::vec3(revealed)==glm::vec3(covered)))
+        throw std::runtime_error("Gloam reveal depends on frame rate or lost its cover colour");
+    b.warn=0;
+    b.target=0;
+    if(gloamCoat(ground,b,covered,-1.f).w!=0.f)
+        throw std::runtime_error("Gloam kept its disguise in pursuit");
+    b.target=-1;
+    const auto settled=gloamCoat(ground,b,{},1.3f);
+    b.feet=ground.dens[6];
+    if(!(settled.w>.89f && settled.w<.94f) || gloamCoat(ground,b,settled,-1.f).w!=0.f)
+        throw std::runtime_error("Gloam must settle into cover and shed pigment outside it");
+    std::cout<<"Gloam cover "<<covered.w<<", reveal after 200 ms "<<revealed.w
+             <<", recovery after 1.3 s "<<settled.w<<'\n';
+}
+
 // Plant on both faces of a bank in the western watershed. Use the actual
 // skin weights and terrain under the toe, including across triangle seams.
 void checkBank(World island,const Scene& scene) {
     expandIsland(island);
     checkPaws(*island.land);
+    checkGloamCover(*island.land);
     float miss=0.f,slide=0.f;
     for(int model=0;model<4;++model) {
         const auto role=Role(model%2);

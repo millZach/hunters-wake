@@ -776,12 +776,45 @@ float resultPitch(const Match& match,int seat,float pitch,float age) {
     return std::clamp(end+.095f-pitch,-.463f,0.f)*glm::smoothstep(.229f,.941f,age);
 }
 
+// Sample fern and brush cover separately from the trunks. Pigment is a
+// property of the coat, shared by every limb and both reflection passes.
+// It changes appearance only. A target, injury or binding sheds the colour.
+glm::vec4 gloamCoat(const Island& land,const Shorebear& animal,glm::vec4 previous,float delta) {
+    const bool exposed=!animal.health||animal.target!=-1||animal.warn||animal.bound||animal.recoil||animal.rest;
+    float canopy=0.f,leaves=0.f;
+    if(!exposed) {
+        canopy=land.canopy(animal.feet);
+        land.nearby(animal.feet,4.f,4.f,[&](const Island::Cell& cell) {
+            for(const auto id:cell.plants) {
+                const auto& p=land.plants[id];
+                if(p.kind!=Growth::Brush&&p.kind!=Growth::Fern)continue;
+                const float x=p.base.x-animal.feet.x,z=p.base.z-animal.feet.z;
+                const float reach=p.scale*(p.kind==Growth::Brush?2.6f:2.f);
+                leaves+=1.f-glm::smoothstep(0.f,reach*reach,x*x+z*z);
+            }
+        });
+    }
+    const auto bark=glm::vec3(.244f,.223f,.194f),moss=glm::vec3(.205f,.271f,.146f);
+    const auto hue=glm::mix(bark,moss,glm::smoothstep(.0f,.97f,leaves));
+    const glm::vec4 target(hue,glm::smoothstep(.17f,.86f,canopy));
+    if(delta<0)return target;
+    const float rate=exposed?11.5f:target.w<previous.w?5.f:1.83f;
+    auto result=glm::mix(previous,target,1.f-std::exp(-rate*delta));
+    // Keep the colour of the last patch during the short reveal.
+    if(exposed)return glm::vec4(glm::vec3(previous),result.w);
+    return result;
+}
+
 void updateGestures(View& v,const Match& m,float delta,const World& w) {
     const bool fresh=m.round!=v.match.round || m.phase==Phase::Waiting||m.tick<v.match.tick;
     if(fresh) {
         v.hands={};v.contactReach=0;v.observed={};v.recall={};v.gait={};
         v.returning={};
         v.focusLight=v.tracing=0;v.contactLatched=false;v.finishAge=2;
+    }
+    if(w.land)for(unsigned den=outerDens;den<herdSize;++den) {
+        auto& coat=v.coats[den-outerDens];
+        coat=gloamCoat(*w.land,m.field.bears[den],coat,fresh||!v.match.tick?-1.f:delta);
     }
     const int remote=1-v.seat;
     const auto& last=v.match.players[remote];

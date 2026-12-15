@@ -32,44 +32,55 @@ void pantherFinish(Surface i,float3 n,float wet,float depth,inout Finish mat,
         float2 nearEye=float2(abs(q.x)-.088,q.y-.716);
         float socket=exp(-dot(nearEye,nearEye)*870.)*face;
         dye*=1.-socket*.446;
-        // Colonies at the hindquarters break the silhouette among the ferns.
-        // Coarse islands have a broken pale rim and small irregular fruiting bodies.
-        float mantle=smoothstep(.184,.623,q.z+.112*field.z-.085*field.g);
-        float3 root=mul(item.model,float4(0.,0.,0.,1.)).xyz;
-        float cover=bandNoise(.43*root.xz);
-        float pigment=smoothstep(.23,.70,cover);
-        mantle=max(mantle,(1.-face)*pigment*.33);
+        // Permanent lichen thins gradually towards the shoulders. The
+        // surrounding bark and foliage reappear as larger islands in the
+        // fur. All octaves use rest space, including the moving tail.
         float4 colony=grainAt(q*8.7);
+        float4 clump=grainAt(q*3.75+.32*colony.agr);
+        float mantle=smoothstep(-.069,.91,q.z+.34*(colony.g-.4)+.177*(field.z-field.g));
         float bloom=.60*colony.x+.22*field.z+.14*tuft.w+.10*strands.y;
         float moss=mantle*smoothstep(.377,.646,bloom);
         float scale=.37*field.x+.36*tuft.z+.16*tuft.r+.07*pores.x+.04*strands.r;
         float floret=mantle*smoothstep(.522,.633,scale)*smoothstep(.29,.619,bloom);
         float frost=smoothstep(.64,.69,scale)*(1.-smoothstep(.69,.79,scale));
-        float3 lichen=lerp(float3(.246,.230,.142),float3(.341,.391,.173),.57*tuft.g+.43*pigment);
-        dye=lerp(dye,lichen*(.46+.42*field.y+.50*strands.z),moss*.817);
-        dye=lerp(dye,float3(.611,.60,.50)*(.38+.51*tuft.w+.41*frost+.41*pores.x),floret*.95);
+        float3 lichen=lerp(float3(.246,.230,.142),float3(.341,.391,.173),.57*tuft.g+.43*colony.w);
+        dye=lerp(dye,lichen*(.46+.42*field.y+.50*strands.z),moss*.853);
+        dye=lerp(dye,float3(.611,.60,.50)*(.38+.51*tuft.w+.41*frost+.41*pores.x),floret*.88);
+        float dapple=.463*clump.a+.19*clump.b+.21*colony.g+.137*field.z;
+        float pigment=saturate(1.29*item.coat.w-1.42*(.62-dapple));
+        float maskFur=smoothstep(.21,.66,dapple+.134*strands.w-.045*tuft.x);
+        float adapted=item.coat.w*(.43+.57*maskFur)*pigment*(1.-.47*face);
+        float3 mimic=lerp(item.coat.rgb,float3(.382,.367,.228),.261*clump.z);
+        float streak=.394+.762*tuft.x+.594*strands.r-.196*rosette;
+        dye=lerp(dye,mimic*streak,adapted*.996);
+        dye+=float3(.226,.213,.146)*adapted*smoothstep(.564,.69,scale);
         float3 fibers=.28*(field.rbg-.5)+.45*(tuft.gbr-.5)+.83*(strands.rgb-.5);
         fibers+=(moss*.314+floret*.422+.10)*(pores.rgb-.5)*detail;
         mat.normal=normalize(n+fibers-n*dot(n,fibers));
         mat.occlusion=clamp(.76+.164*field.r+.157*crown-.116*socket,.46,1.);
         rough=clamp(.56+.186*strands.y+.233*moss+.096*floret-.119*wet,.26,.96);
     } else if(i.kind==6) {
-        float wear=smoothstep(.46,.78,.63*tuft.x+.42*pores.y);
+        float wear=smoothstep(.41,.846,.63*tuft.x+.42*pores.y);
         dye=i.color*(.73+.43*pores.r+.21*field.y);
-        dye=lerp(dye,float3(.55,.485,.392),.42*wear);
-        mat.normal=normalize(n+.104*(pores.gbr-.5));
+        dye=lerp(dye,float3(.467,.392,.343),.442*wear);
+        mat.normal=normalize(n+.184*(pores.gbr-.5)+.093*(tuft.bgr-.5));
         mat.metal=.84-.39*wear;
-        rough=.29+.249*pores.b-.104*wet;
+        rough=.291+.221*pores.b-.198*wet;
     } else if(i.kind==10) {
         dye=i.color;rough=.10;
-        if(i.color.r>.85&&i.color.g>.84)glow=.777;
+        if(i.color.r>.85&&i.color.g>.84)glow=.591;
         if(i.color.g<.19&&i.color.r>.25&&q.x>0.) {
-            glow=clamp((i.color.r-.18)*(.39+.83*item.animation.w),0.,.91);
+            glow=clamp((i.color.r-.21)*(.134+1.04*item.animation.w),0.,.84);
         }
     } else {
         dye=i.color*(.82+.35*pores.g+.10*tuft.x);
         mat.normal=normalize(n+.203*(pores.grb-.5));
-        rough=.399+.21*pores.r-.13*wet;
+        float scar=smoothstep(.617,.662,q.y)*smoothstep(.009,.041,q.x)*(1.-smoothstep(-1.09,-1.01,q.z));
+        dye*=1.+scar*(.59*tuft.g+.43*pores.r-.463);
+        float jaw=(1.-smoothstep(-1.08,-.96,q.z))*(1.-smoothstep(.574,.669,q.y));
+        float grit=smoothstep(.47,.76,.57*field.y+.34*tuft.r+.11*pores.a);
+        dye*=1.-jaw*grit*float3(.126,.211,.266);
+        rough=.381+.205*pores.r-.13*wet-.147*jaw;
     }
 }
 

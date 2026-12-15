@@ -41,6 +41,7 @@ bpy.context.view_layer.update()
 # Short-range contact in the rib cages, tooth sockets and around the
 # fasteners follows each moving piece. The engine reads it in vertex alpha.
 accessibility("RATCHET",.078,14)
+accessibility("GLOAM",.038,10)
 # Keep all origins local in the export. Instances on the island are laid
 # out by the shared world seed instead of duplicating any Blender meshes.
 target=root/'content'/'wilds.glb'

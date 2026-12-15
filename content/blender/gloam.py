@@ -115,9 +115,9 @@ _FRONT = (
     (.299, .237, -.539, .073, .092), (.375, .245, -.469, .084, .114),
     (.454, .252, -.399, .096, .132), (.510, .249, -.369, .102, .135),
     (.589, .246, -.408, .111, .152), (.664, .233, -.463, .132, .178),
-    (.768, .216, -.530, .140, .194), (.858, .196, -.552, .125, .183),
-    (.949, .167, -.515, .117, .166), (1.026, .138, -.487, .091, .123),
-    (1.078, .125, -.475, .052, .081), (1.099, .112, -.466, .013, .017),
+    (.768, .209, -.530, .149, .215), (.858, .185, -.534, .144, .228),
+    (.949, .148, -.511, .134, .213), (1.026, .107, -.464, .104, .159),
+    (1.071, .083, -.436, .043, .084), (1.076, .073, -.425, .014, .024),
 )
 _HIND = (
     (.052, .192, .768, .058, .072), (.100, .191, .809, .064, .069),
@@ -125,9 +125,9 @@ _HIND = (
     (.285, .184, .887, .068, .074), (.336, .187, .825, .072, .102),
     (.386, .195, .726, .080, .139), (.433, .208, .612, .089, .181),
     (.481, .211, .509, .102, .176), (.555, .212, .496, .118, .187),
-    (.650, .196, .56, .128, .205), (.734, .178, .617, .126, .209),
-    (.815, .165, .636, .117, .186), (.899, .134, .627, .093, .129),
-    (.944, .107, .602, .055, .080), (.963, .101, .600, .016, .035),
+    (.650, .194, .56, .134, .205), (.734, .174, .617, .133, .225),
+    (.815, .145, .634, .127, .224), (.899, .095, .613, .100, .173),
+    (.944, .079, .578, .061, .101), (.958, .071, .574, .033, .057),
 )
 
 
@@ -142,10 +142,17 @@ def _leg(rng, sign, front):
             fold = _bell((s-.06-1.14*(y-.83))/.19)*_bell((y-.82)/.184)
             bulge = _bell((y-.719-.105*s)/.128)*_bell((s+.46)/.38)
             groove = _bell((s+.09+1.8*(y-.402))/.132)*_bell((y-.423)/.157)
-            w += .021*bulge-.019*fold-.009*groove
+            w += .026*bulge-.023*fold-.009*groove
+            # The scapular fan flattens into the ribs behind the crest.
+            blade = _bell((y-.866+.16*s)/.167)*_bell((s-.642)/.438)
+            x -= .041*blade
+            z += .042*blade
         else:
             w += .016*_bell((s-.35-1.22*(y-.675))/.31)
-            w -= .018*_bell((s+.193-.69*(y-.634))/.13)*_bell((y-.731)/.182)
+            w -= .021*_bell((s+.193-.69*(y-.634))/.13)*_bell((y-.731)/.182)
+            haunch = _bell((y-.795-.071*s)/.138)*_bell((s+.61)/.41)
+            x -= .028*haunch
+            z -= .021*haunch
         if cyber:
             w *= 1.-.29*_bell((y-.283)/.153)
             d *= 1.-.24*_bell((y-.305)/.162)
@@ -160,6 +167,17 @@ def _leg(rng, sign, front):
 
     rows = pelt.skin(FUR[2], keys, section, 27, reverse=sign > 0)
     pelt.groom(rows, rng, 616 if not cyber else 431, comb, sign > 0, coat=FUR)
+    # Extra guard hairs sweep back over the shoulder, breaking the seam
+    # between the moving limb and the shorter pelt over the ribs.
+    fringe = Random((49 if front else 84)+sign)
+    for _ in range(253):
+        y = fringe.uniform(.564,.987) if front else fringe.uniform(.612,.884)
+        angle = fringe.uniform(.335,1.422) if front else fringe.uniform(-1.32,-.31)
+        p = section(y,pelt.profile(keys,y),angle)
+        v = V((sign*.006,-fringe.uniform(.017,.059),fringe.uniform(.039,.089)))
+        n = V((sign*cos(angle),.22,sin(angle))).normalized()
+        pelt.lock(FUR[_shade(fringe,2.53)],p-n*.006,p+v*.55+n*.004,p+v-n*.007,n,
+                  fringe.uniform(.0011,.0031),.0031,fringe.uniform(-.71,.81))
     if cyber:
         _splint(section)
     _paw(rng, sign, front, cyber)
@@ -192,7 +210,8 @@ def _paw(rng, sign, front, cyber):
     z = -.747 if front else .747
     def at(a, h, t):
         return V((x+sign*a, h, z+t))
-    g.ellipsoid(FUR[1], at(0,.067,.01), (.105,.069,.119), 19, 10)
+    g.ellipsoid(FUR[1], at(0,.067,.01), (.109,.069,.119), 19, 10)
+    fringe = Random((761 if front else 386)+sign)
     for toe, offset in enumerate((-.088, -.031, .029, .086)):
         dz = .018 if toe in (0, 3) else -.009
         g.ellipsoid(FUR[2], at(offset,.054,dz-.081), (.039,.053,.075), 13, 8)
@@ -207,6 +226,20 @@ def _paw(rng, sign, front, cyber):
                 (offset,.114,-.074), (offset,.081,-.123))],
                 [.013,.015,.012,.009], 7)
             g.ellipsoid(DARK, at(offset,.113,dz-.067), (.018,.012,.018), 10, 6)
+        if not cyber:
+            # Tendons fan over the wrist, each terminating in its own toe.
+            path = [at(offset*f,h,dz+t) for f,h,t in
+                    ((.23,.162,.069),(.68,.125,.006),(.91,.116,-.046),
+                     (1.,.101,-.094),(1.034,.082,-.12))]
+            g.strand(FUR[3],path,[.008,.018,.021,.015,.006],8)
+            for _ in range(37):
+                u=fringe.random()*3.86
+                k=int(u)
+                v=path[k].lerp(path[k+1],u-k)
+                v.x+=fringe.uniform(-.021,.021)
+                end=v+V((sign*offset*.084,-.019,-fringe.uniform(.019,.034)))
+                pelt.lock(FUR[_shade(fringe,2.38)],v,v.lerp(end,.56)+V((0,.012,0)),
+                          end,V((0,1,-.43)),.0021,.0026,fringe.uniform(-.63,.72))
         # Hook points emerge individually between the guard hairs.
         g.strand(HORN, [at(offset*(1.+j*.034), y, dz+t) for j,(y,t) in enumerate((
             (.073,-.12), (.066,-.144), (.055,-.158), (.036,-.166),
@@ -217,7 +250,7 @@ def _tail(rng):
     # Starting in the pelvis, the weight hangs below the hock before
     # curving back upwards. Carry the basis around the bend continuously.
     keys = tuple((i, *p) for i,p in enumerate((
-        (.000,.757,.758,.094), (.006,.738,.894,.086), (.032,.679,1.045,.076),
+        (.000,.757,.758,.094), (.006,.740,.894,.108), (.032,.682,1.045,.089),
         (.102,.574,1.203,.065), (.192,.449,1.381,.059), (.271,.352,1.580,.055),
         (.306,.333,1.771,.052), (.283,.381,1.956,.050), (.200,.469,2.088,.047),
         (.092,.595,2.110,.044), (-.027,.685,2.031,.040), (-.142,.724,1.908,.032),

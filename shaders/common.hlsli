@@ -38,6 +38,8 @@ struct Frame {
 struct Instance {
     column_major float4x4 model;
     float4 animation; // 0 normal, 1 tide, 2 near shadow, 3 deck / asset, travel speed (2 for recall), stride or dissolve
+    float4 coat;     // local bark and moss colour, then blend
+    float4 limb;     // angle, shoulder travel in local YZ and stride lift
 };
 [[vk::binding(0,0)]] ConstantBuffer<Frame> f;
 [[vk::push_constant]] ConstantBuffer<Instance> item;
