@@ -1,4 +1,5 @@
 #include "undertow/island.hpp"
+#include "undertow/cascade.hpp"
 #include <bit>
 #include <cmath>
 #include <numbers>
@@ -224,6 +225,11 @@ void headlands(Island& s) {
             extra[k]=std::max(extra[k],band*(top-s.ground[k]));
         }
         s.ground[k]+=std::round(extra[k]*256.f)/256.f;
+        if(x>=-158&&x<=-126&&z>50&&z<94) {
+            const float mix=cascade::influence(x,z);
+            const float sill=std::lerp(s.ground[k],cascade::bed(x,z),mix);
+            s.ground[k]=std::round(sill*256.f)/256.f;
+        }
     }
     // Ground triangles at the steep feet are still visible. Mark only
     // the faces beneath the sheer outcrops as non-walkable.
@@ -285,6 +291,113 @@ void grow(Island& s) {
         place(s,{{x,y,z},rnd(0,pi*2),rnd(.622f,1.383f),kind});
     }
 }
+// The walking slope limiter can lower a bank next to a deep gully.
+// Restore the minimum bed, then carry its grade *outward* into the gully.
+// Otherwise the tributary has a free edge and runs in mid-air.
+void supportStream(Island& s) {
+    constexpr float grade=.706f*I::spacing;
+    std::vector<float> bed(s.ground.size(),-50.f);
+    for(int i=0;i<I::nx;++i) {
+        const float x=I::minX+i*I::spacing;
+        if(x< -130.f||x>42.f)continue;
+        const auto [mid,level,half]=I::runoff(x);
+        for(int j=0;j<I::nz;++j) {
+            const float z=I::minZ+j*I::spacing;
+            const float edge=std::abs(z-mid)-half;
+            if(edge>4.3f)continue;
+            const float shelf=fade(-1.52f,1.48f,edge);
+            const float stone=.11f*noise(x*.53f,z*.47f,5707)+.074f*noise(x*.29f,z*.23f,3719);
+            const float rim=level-.408f+.841f*shelf+stone;
+            bed[j*I::nx+i]=std::round(rim*256.f)/256.f;
+        }
+    }
+    auto raise=[&](int i,int j){bed[i]=std::max(bed[i],bed[j]-grade);};
+    for(int j=0;j<I::nz;++j) {
+        for(int i=1;i<I::nx;++i)raise(j*I::nx+i,j*I::nx+i-1);
+        for(int i=I::nx-2;i>=0;--i)raise(j*I::nx+i,j*I::nx+i+1);
+    }
+    for(int i=0;i<I::nx;++i) {
+        for(int j=1;j<I::nz;++j)raise(j*I::nx+i,(j-1)*I::nx+i);
+        for(int j=I::nz-2;j>=0;--j)raise(j*I::nx+i,(j+1)*I::nx+i);
+    }
+    for(std::size_t i=0;i<bed.size();++i)s.ground[i]=std::max(s.ground[i],bed[i]);
+    // Keep the original survey and random sequence outside the work.
+    // At this point each woody plant and stone owns one consecutive solid.
+    unsigned solid=0;
+    for(auto& plant:s.plants) {
+        auto& p=plant.base;
+        float before=p.y;p.y=s.soil(p.x,p.z);
+        auto& c=s.grid[I::row(p.z)*I::cx+I::col(p.x)];
+        c.high=std::max(c.high,p.y+(plant.kind<=Growth::Snag?27.f:4.f)*plant.scale);
+        if(plant.kind>Growth::Boulder)continue;
+        auto& box=s.trunks[solid++];
+        box.lo.y+=p.y-before;box.hi.y+=p.y-before;
+    }
+}
+
+// Glacial erratics divert the current into narrow races. Keep the line
+// through each ford open and give every large exposed stone a solid.
+void riverStones(Island& s) {
+    Dice random{411903};
+    for(float x=-124.f;x<38.f;x+=random(1.13f,2.92f)) {
+        const auto [mid,level,half]=I::runoff(x);
+        const float side=random()<.5f?-1.f:1.f;
+        const float reach=random(.17f,1.124f);
+        const float width=random(.56f,1.19f);
+        const int count=random()<.47f?3:1;
+        for(int j=0;j<count;++j) {
+            const float px=x+j*random(.59f,1.17f);
+            const float z=mid+side*half*reach+j*random(-.69f,.69f);
+            const float y=s.soil(px,z);
+            const float size=width*(j?random(.389f,.73f):1.f);
+            const float turn=random(0,2*pi);
+            const float r=.785f*size;
+            if(y>level+.45f||y+size*.86f<level+.043f)continue;
+            if(std::abs(px+74)<3.2f||std::abs(px+123)<1.6f||!s.open({px,y,z},r+.37f))continue;
+            place(s,{{px,y,z},turn,size,Growth::Boulder});
+            attach(s,{{px-r,y-.75f,z-r},{px+r,y+.966f*size,z+r}});
+        }
+    }
+}
+// Outcrops follow the tide contour. Keep groups clustered on the
+// exposed points, with bare shingle in between and room to cross the
+// sheltered channel. Both clients and the server own the same rocks.
+void tidalStones(Island& s) {
+    Dice random{3277033};
+    for(int j=1;j<I::nz-2;++j)for(int i=1;i<I::nx-2;++i) {
+        const float x=I::minX+i*I::spacing,z=I::minZ+j*I::spacing;
+        if(std::max(std::abs(x),std::abs(z))<63.f)continue;
+        const auto* v=&s.ground[j*I::nx+i];
+        const bool coast=sq(x/298.f)+sq(z/396.f)>.539f&&std::abs(x-channel(z))>19.f;
+        const float exposure=noise(x*.019f,z*.019f,7143);
+        for(int shift:{1,I::nx}) {
+            if((v[0]>.14f)==(v[shift]>.14f))continue;
+            const float chance=coast?.344f+.393f*exposure:.156f+.131f*exposure;
+            if(random()>chance)continue;
+            const float t=(.14f-v[0])/(v[shift]-v[0]);
+            const float mx=x+(shift==1?t*I::spacing:0),mz=z+(shift==1?0:t*I::spacing);
+            const float base=coast?random(.63f,2.45f):random(.399f,.84f);
+            const int count=coast?6:3;
+            for(int k=0;k<count;++k) {
+                const float u=mx+random(-1.64f,1.64f)*base;
+                const float w=mz+random(-1.64f,1.64f)*base;
+                const float h=s.soil(u,w);
+                const float size=k?random(.35f,.89f)*base:base;
+                const float yaw=random(0,2*pi);
+                if(h>1.52f||h<shallows||h+.76f*size<.116f||size<.391f)continue;
+                const float r=.763f*size;
+                const Vec3 p{u,h,w};
+                if(!s.open(p,r+.18f))continue;
+                auto close=[&](Vec3 at){return sq(u-at.x)+sq(w-at.z)<sq(r+2.42f);};
+                if(std::any_of(s.caches.begin(),s.caches.end(),[&](auto& q){return close(q.feet);})||
+                   std::any_of(s.dens.begin(),s.dens.end(),close))continue;
+                place(s,{p,yaw,size,Growth::Boulder});
+                attach(s,{{u-r,h-1,w-r},{u+r,h+.961f*size,w+r}});
+            }
+        }
+    }
+}
+
 void supplies(Island& s) {
     int site=0;
     for(int i=0;i<2;++i) {
@@ -301,10 +414,11 @@ void supplies(Island& s) {
     // Pair the number, value and broad distance bands. Micro-sites and
     // approach cover vary on each side. The highest value is unguarded
     // by the starting barrier only after the hunt opens.
-    for(int zone=0;zone<50;++zone)for(int i=0;i<2;++i) {
+    constexpr int ordinaryPairs=40,glassPairs=10;
+    for(int zone=0;zone<ordinaryPairs+glassPairs;++zone)for(int i=0;i<2;++i) {
         bool placed=false;
         for(int k=0;k<1024&&!placed;++k) {
-            const bool core=zone>=40;
+            const bool core=zone>=ordinaryPairs;
             const float d=core?dice(6,44):zone<29?dice(55,293):dice(68,325);
             float z=(i?-d:d)-2;
             float x=core?dice(-54,58):zone<17?channel(z)+dice(-33,33):dice(-227,227);
@@ -322,6 +436,19 @@ void supplies(Island& s) {
             placed=true;
         }
         if(!placed)throw std::runtime_error("Could not place island salvage");
+    }
+
+    // Keep the random sequence for the wider forest and contested center.
+    // Redirect the last three ordinary pairs along the two camp approaches.
+    constexpr Vec3 trail[3][2]{
+        {{-65,0,272.5f},{59.5f,0,-276}},
+        {{-56,0,249},{47,0,-257.5f}},
+        {{-54,0,230},{49,0,-234}}
+    };
+    int slot=site-2*(glassPairs+int(std::size(trail)));
+    for(auto& pair:trail)for(auto p:pair) {
+        p.y=s.elevation(p.x,p.z);
+        s.caches[slot++].feet=p;
     }
 }
 } // namespace
@@ -436,6 +563,8 @@ void expandIsland(World& w) {
         s.camps[i]=p;
     }
     grow(s);
+    supportStream(s);
+    riverStones(s);
     for(int i=0;i<2;++i) {
         const float d=i?-1.f:1.f;
         const auto p=s.camps[i];
@@ -475,6 +604,7 @@ void expandIsland(World& w) {
         }
         if(s.dens[i].y<.7f)throw std::runtime_error("Shorebear outside the island");
     }
+    tidalStones(s);
     for(int j=0;j<I::nz-1;++j)for(int i=0;i<I::nx-1;++i) {
         const float x=I::minX+(i+.5f)*I::spacing,z=I::minZ+(j+.5f)*I::spacing;
         const auto y=s.elevation(x,z);
@@ -484,6 +614,20 @@ void expandIsland(World& w) {
     // Include the actual land survey in the gameplay identifier. A station
     // client can't join this session even with matching graphics assets.
     auto stamp=[&](float f){w.mapId^=std::bit_cast<unsigned>(f);w.mapId*=1099511628211ull;};
+    for(auto value:w.leafArea){w.mapId^=value;w.mapId*=1099511628211ull;}
+    // Bin the visible overhead surfaces in the same cells as trees.
+    // They block an elevated view without walling off the passage below.
+    for(unsigned id=0;id<w.roofs.size();++id) {
+        const auto& face=w.roofs[id];
+        int left=I::cx,right=-1,top=I::cz,bottom=-1;
+        for(auto p:face) {
+            stamp(p.x);stamp(p.y);stamp(p.z);
+            left=std::min(left,I::col(p.x));right=std::max(right,I::col(p.x));
+            top=std::min(top,I::row(p.z));bottom=std::max(bottom,I::row(p.z));
+        }
+        for(int j=top;j<=bottom;++j)for(int i=left;i<=right;++i)
+            s.grid[j*I::cx+i].roofs.push_back(id);
+    }
     for(float v:s.ground)stamp(v);
     for(auto v:s.steep)stamp(float(v));
     for(auto p:s.dens){stamp(p.x);stamp(p.z);}

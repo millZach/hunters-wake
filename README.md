@@ -8,9 +8,9 @@ Double-click **Play Solo.cmd** for practice against a bot or **Play Duel.cmd** f
 
 ## Wild Island
 
-You start about **608 metres apart**. The map spans 600 by 800 metres, including water, with roughly 32 hectares of traversable terrain and shallows. The river runs past the flooded station at the center. Look for the waterfall between two peaks to find the western woods. Sprinting through the high creek makes an audible splash. Rain changes visibility, how far wildlife notices movement and how clearly you hear the ground.
+You start about **608 metres apart**. The map spans 600 by 800 metres, including water, with roughly 32 hectares of traversable terrain and shallows. The river runs past the flooded station at the center. Look for the waterfall between two peaks to find the western woods. It drops about 51 metres over four ledges into the creek. The lower stream has shallow crossings. Sprinting through the high creek makes an audible splash. Rain changes visibility, how far wildlife notices movement and how clearly you hear the ground.
 
-**Prepare for up to five minutes.** Look behind you at the start. A canvas lean-to marks the cyborg camp and a ribbed shell canopy marks the alien camp. Both have the same crafting range. Gather bound wood and tall fibre stalks near your camp with E. The central reserve stays closed, but six shorebears already roam the outer woods. Build a one-use recall shelter with Q. If both hunters have built one, they can both press Enter to open the hunt early.
+**Prepare for up to five minutes.** Look behind you at the start. A canvas lean-to marks the cyborg camp and a ribbed shell canopy marks the alien camp. Both have the same crafting range. Gather bound wood and tall fibre stalks near your camp with E. As you head inland, each trail has two more fibre pickups and a bundle of wood in the first 70 metres. The central reserve stays closed, but six shorebears already roam the outer woods. Build a one-use recall shelter with Q. If both hunters have built one, they can both press Enter to open the hunt early.
 
 **Hunt for up to fifteen minutes.** Four more shorebears guard the reserve. Rare tideglass lies near the crossings and in the station. On the west side of the station, climb the curved bridge into **Rain Hall**. The pool holds one shared tideglass deposit. Bring two fibre and you can bind an upgrade there. The bridge is exposed on the way back. Snares work on the crossing, but a wall cannot close it. Recover fibre from a downed shorebear, lay a snare, or use an echo lure to draw a patrol away. A shelter will return you once when health runs out, including from wildlife. Without a shelter, losing your last health loses the round. In the final 75 seconds, seven uncontested seconds on the upper beacon also wins. A timeout compares control time, then recalls spent.
 
@@ -158,9 +158,13 @@ python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1451 
 
 ## Build and inspect
 
+Double-click **Preview Waterfall.cmd** for a 30-second, five-camera tour of Wild Island. It runs the live renderer with the HUD and audio off. The cameras follow the drops from above and below, then look along the creek.
+
 ```powershell
 .\uw.cmd build
 .\uw.cmd build --offline
+.\uw.cmd gallery --island waterfall gorge lip plunge spray riffle creek surf --at-ms 7860 --output out/river
+.\uw.cmd pace --island --view waterfall --fps 60 --frames 91 --at-ms 7860 --output out/falls.png
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views
 .\uw.cmd gallery sluice tunnel passage oculus --output out/water
 .\uw.cmd gallery pumps operations receiver beacon bridge quayside --output out/deck

@@ -56,6 +56,7 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
         else if(a==L"--height")height=number(320,2880);
         else if(a==L"--fps")fps=number(15,360);
         else if(a==L"--frames")frames=number(1,1296000);
+        else if(a==L"--at-ms")studyTime=number(0,3600000);
         else if(a==L"--tick")ticks.push_back(number(1,10000000));
         else if(a==L"--view"){shot=value();studies.push_back(shot);}
         else if(a==L"--gallery")gallery=fs::absolute(argument());
@@ -92,7 +93,13 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
     if(camera!=L"first" && (replay.empty() || hud || captions || !listen.empty() ||
        (camera!=L"front"&&camera!=L"rear"&&camera!=L"left"&&camera!=L"right")))
         throw std::runtime_error("Use --camera first|front|rear|left|right with a replay without HUD or captions");
-    if(motion) {
+    if(studyTime>=0&&(shot.empty()||!replay.empty()||join||probe||!recording.empty()))
+        throw std::runtime_error("Use --at-ms with named views only");
+    if(motion&&!shot.empty()) {
+        if(!frames||fromTick||!gallery.empty()||!ticks.empty()||!replay.empty()||
+           studies.size()>24||frames<int(studies.size())||probe||join||!listen.empty()||!recording.empty())
+            throw std::runtime_error("Use --motion with 1..24 named views and at least one frame per view");
+    } else if(motion) {
         if(!frames||frames>36000||!fromTick||replay.empty()||!listen.empty()||
            !ticks.empty()||!gallery.empty()||!shot.empty()||probe||join)
             throw std::runtime_error("Use --motion --replay FILE --from-tick N --frames N");
@@ -161,6 +168,9 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
                   name==L"bear-step" || name==L"wood-bundle" || name==L"timber" || name==L"hidden" ||
                   name==L"blending" || name==L"hidden-near" || name==L"kit" || name==L"kit-alien" ||
                   name==L"bond" || name==L"bond-alien" || name==L"bond-locked" ||
+                  name==L"waterfall" || name==L"lip" || name==L"gorge" || name==L"spray" ||
+                  name==L"surf" || name==L"inlet" || name==L"foreshore" || name==L"shallows" ||
+                  name==L"ford" || name==L"riffle" || name==L"plunge" || name==L"outflow" ||
                   name==L"narrows" || name==L"moss" || name==L"fork" || name==L"ravine" ||
                   name==L"divide" || name==L"cascade" || name==L"creek" || name==L"upland" || name==L"ridge" ||
                   name==L"causeway" || name==L"aisle" || name==L"pool" || name==L"overlook" ||
@@ -180,6 +190,18 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             stance(spawn.feet.x-4.6f,spawn.feet.z+1.8f,4.19f,.716f,-.35f,40.f);
         } else if(name==L"wood")stance(-54.6f,252,1.62f,.613f,-.031f,63);
         else if(name==L"river")stance(27,123,1.94f,-.33f,-.098f,63);
+        else if(name==L"waterfall")stance(-85.58f,72.46f,eyeStanding,-1.572f,.599f,69);
+        else if(name==L"lip"){v.eye={-128.f,99.41f,83.29f};v.yaw=-1.035f;v.pitch=-.793f;v.fov=67;}
+        else if(name==L"gorge"){v.eye={-106.47f,65.46f,97.44f};v.yaw=-.833f;v.pitch=-.016f;v.fov=75;}
+        else if(name==L"spray")stance(-119.4f,67.49f,eyeStanding,-2.52f,.145f,69);
+        else if(name==L"surf")stance(191.65f,294.78f,eyeStanding,.916f,-.212f,65);
+        else if(name==L"inlet")stance(199.57f,149.83f,eyeStanding,1.073f,-.19f,63);
+        else if(name==L"foreshore")stance(-242.215f,-171.95f,eyeStanding,-2.788f,-.318f,65);
+        else if(name==L"shallows")stance(21.05f,125.43f,eyeStanding,.424f,-.459f,61);
+        else if(name==L"ford")stance(21.192f,81.18f,eyeStanding,-1.176f,-.071f,69);
+        else if(name==L"riffle")stance(-18.18f,66.562f,eyeStanding,-1.17f,-.151f,61);
+        else if(name==L"plunge")stance(-111.25f,77.15f,eyeStanding,-1.247f,.084f,66);
+        else if(name==L"outflow")stance(42.63f,78.39f,eyeStanding,-1.579f,.061f,63);
         else if(name==L"divide")stance(20,72,37.4f,-1.571f,.222f,54);
         else if(name==L"ridge")stance(162,233,118.f,-1.006f,-.206f,45);
         else if(name==L"cascade")stance(-98.7f,73.4f,eyeStanding,-1.498f,.668f,83);
@@ -627,11 +649,20 @@ Inspection::Inspection(const Options& options,const World& w,const std::array<Bi
     if(!opt.replay.empty()) {
         timeline=replayViews(world,opt,rigs);
         view=timeline.front();
+    } else if(opt.motion) {
+        for(const auto& name:opt.studies)timeline.push_back(stationStudy(world,name,rigs));
+        view=timeline.front();
     } else if(!opt.shot.empty())view=stationStudy(world,opt.shot,rigs);
     view.hud=opt.hud;view.debug=opt.stats;
 }
 void Inspection::begin(View& view,int frame) const {
-    if(opt.motion) {
+    if(opt.motion&&!opt.shot.empty()) {
+        if(cut(frame)) {
+            view=timeline[frame*timeline.size()/opt.frames];
+            view.hud=opt.hud;view.debug=opt.stats;
+        }
+        view.seconds=(opt.studyTime>=0?opt.studyTime*.001f:7.125f)+float(frame)/opt.fps;
+    } else if(opt.motion) {
         view=playback(timeline,frame,opt.fps);
         view.hud=opt.hud;view.debug=opt.stats;
     }
@@ -647,11 +678,17 @@ void Inspection::prepare(View& view,int frame,fs::path& screenshot) const {
     }
     if(opt.frames && frame+1==opt.frames && !opt.capture.empty())screenshot=opt.capture;
     if(!opt.shot.empty())view.match.roster=opt.network.roster;
+    if(opt.studyTime>=0&&!opt.motion)view.seconds=opt.studyTime*.001f;
     view.temporal=opt.temporal;
     view.still=(!opt.shot.empty()||!opt.replay.empty())&&!opt.motion;
-    view.cameraCut=frame==0 || (!opt.gallery.empty() && frame%4==0);
+    view.cameraCut=frame==0 || (!opt.gallery.empty() && frame%4==0) ||
+                   (opt.motion&&!opt.shot.empty()&&cut(frame));
 }
 void Inspection::report(Telemetry& metrics,const View& view) const {
+    if(opt.motion&&!opt.shot.empty()) {
+        metrics.print(true,opt.fps,timeline.size()==1?fs::path(opt.shot).string():"tour");
+        return;
+    }
     if(opt.motion) {
         metrics.seat=opt.seat;metrics.replay=true;
         metrics.firstTick=opt.fromTick;metrics.lastTick=view.match.tick;

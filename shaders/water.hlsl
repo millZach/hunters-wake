@@ -1,24 +1,6 @@
 #include "common.hlsli"
 
 struct Water {float4 h:SV_Position;float3 p:TEXCOORD0;};
-Water waterVS(uint vertex:SV_VertexID) {
-    const float2 corner[6]={float2(-1,-1),float2(1,-1),float2(1,1),
-                            float2(-1,-1),float2(1,1),float2(-1,1)};
-    uint index=vertex/6;
-    float2 cell=float2(index%160,index/160)+(corner[vertex%6]+1)*.5;
-    float2 t=(cell-80.)/80.;
-    float2 p=t*(27.+165.*t*t);
-    if(f.field.w>.5)p=f.eyeTime.xz+t*(39.+2250.*t*t*t*t);
-    float exposed=smoothstep(10.,37.,max(abs(p.x-2),abs(p.y+2)));
-    float energy=lerp(.029,.374,exposed)*(1.-.47*indoor(float3(p.x,f.screen.z,p.y)));
-    if(f.field.w>.5)energy*=lerp(.194,1.,smoothstep(169.,320.,length(p*float2(1.28,1.))));
-    float crest=sin(dot(p,float2(.53,.83))+.95*f.eyeTime.w)*.62+
-                sin(dot(p,float2(-1.4,.41))-1.58*f.eyeTime.w)*.38;
-    Water o;
-    o.p=float3(p.x,f.screen.z+crest*energy,p.y);
-    o.h=mul(f.viewProj,float4(o.p,1));
-    return o;
-}
 // A recall leaves the previous body position shortly before the waves
 // relax. A low or dry origin cannot stamp a ripple into a different pool.
 float3 departure(float2 q,float4 trace) {
@@ -68,7 +50,9 @@ float focusNet(float2 p,float time,float depth) {
 float shoreDistance(float2 q) {
     // Waterline in src/client/waterline.hpp supplies one texel per
     // 6.25 cm and ten distance units per texel. Fade outside the survey.
-    float4 shore=shoreline.SampleLevel(clampSampler,q/64.+.5,0);
+    float2 uv=q/64.+.5;
+    if(f.field.w>.5)uv.y=min(.49975586,uv.y*.5);
+    float4 shore=shoreline.SampleLevel(clampSampler,uv,0);
     float y=f.screen.z;
     float gap=lerp(shore.x,shore.y,smoothstep(-.244,.067,y));
     gap=lerp(gap,shore.z,smoothstep(.067,.397,y));
@@ -87,7 +71,38 @@ float legWash(float2 q,float4 body,float4 flow,float4 foot,float2 side) {
     float strength=smoothstep(.014,.213,depth)*body.w*step(.001,foot.w);
     return strength*(.45+.99*moving)*exp(-max(0.,boundary-.044)*(17.-8.*moving));
 }
-float4 waterPS(Water i):SV_Target {
+#include "coastal.hlsli"
+
+Water waterVS(uint vertex:SV_VertexID,uint row:SV_InstanceID) {
+    // One strip per row keeps the station diagonal. Each pair of new
+    // vertices contributes a whole quad, including on the denser coast.
+    float2 cell=float2(vertex/2,row+1-vertex%2);
+    float2 t=(cell-80.)/80.;
+    float2 p=t*(27.+165.*t*t);
+    if(f.field.w>.5) {
+        t=cell/128.-1.;
+        float2 a=t*t,b=a*a,c=b*b,d=c*c;
+        float2 focus=t*(34.+95.*a+2160.*d*a);
+        float2 quay=(round(cell*.625)-80.)/80.;
+        float2 old=quay*(39.+2250.*quay*quay*quay*quay);
+        float2 eye=abs(f.eyeTime.xz-float2(2,-2));
+        p=f.eyeTime.xz+lerp(old,focus,smoothstep(24.,46.,max(eye.x,eye.y)));
+    }
+    float exposed=smoothstep(10.,37.,max(abs(p.x-2),abs(p.y+2)));
+    float energy=lerp(.029,.374,exposed)*(1.-.47*indoor(float3(p.x,f.screen.z,p.y)));
+    if(f.field.w>.5)energy*=lerp(.194,1.,smoothstep(169.,320.,length(p*float2(1.28,1.))));
+    float crest=sin(dot(p,float2(.53,.83))+.95*f.eyeTime.w)*.62+
+                sin(dot(p,float2(-1.4,.41))-1.58*f.eyeTime.w)*.38;
+    Water o;
+    float rise=crest*energy;
+    float outside=outsidePort(p);
+    [branch]if(outside>0.)rise=lerp(rise,seaAt(p,shoal(p)).height,outside);
+    o.p=float3(p.x,f.screen.z+rise,p.y);
+    o.h=mul(f.viewProj,float4(o.p,1));
+    return o;
+}
+
+float4 stationSurface(Water i) {
     float3 p=i.p, V=normalize(f.eyeTime.xyz-p);
     float dist=length(f.eyeTime.xyz-p);
     float time=f.eyeTime.w;
@@ -102,10 +117,7 @@ float4 waterPS(Water i):SV_Target {
     float sheltered=indoor(p);
     float exposed=smoothstep(10.,37.,max(abs(q.x-2),abs(q.y+2)));
     offset*=1-.62*sheltered;
-    float3 disturbance=waterWake(q,f.localPosition.xz,f.localFlow,f.screen.z)*f.localPosition.w+
-                       waterWake(q,f.contact.xz,f.flow,f.screen.z)*f.contact.w;
-    disturbance+=departure(q,f.echoA)+departure(q,f.echoB);
-    disturbance+=drawdown(q,f.wells[0],waves.g)+drawdown(q,f.wells[1],waves.g);
+    float3 disturbance=disturbanceAt(q,waves.g);
     offset+=disturbance.xy;
     // A broken cross sea beyond the dock becomes short capillary waves
     // under the span. Include the slope of the displaced water mesh.
@@ -213,15 +225,7 @@ float4 waterPS(Water i):SV_Target {
                     exp(-abs(beam-18.04)*22.)*(1.-smoothstep(7.5,8.9,abs(q.x-.44))));
     float crown=pow(saturate(.57*cells.r+.43*flecks.r),18.);
     color+=float3(.8,.91,.96)*crown*(2.68*drain+.89-.81*sheltered)*(.46+.54*rippled);
-    float legs=0;
-    if(length(q-f.contact.xz)<1.36 && f.contact.w>.5) {
-        legs=legWash(q,f.contact,f.flow,f.soles[0],-f.footAxis.xy)+
-             legWash(q,f.contact,f.flow,f.soles[1], f.footAxis.xy);
-    }
-    if(length(q-f.localPosition.xz)<1.36 && f.localPosition.w>.5) {
-        legs+=legWash(q,f.localPosition,f.localFlow,f.soles[2],-f.footAxis.zw)+
-              legWash(q,f.localPosition,f.localFlow,f.soles[3], f.footAxis.zw);
-    }
+    float legs=legFoam(q);
     float agitation=1.43*breaker+.24*contact*sideWash+1.29*disturbance.z+legs+caps+.37*drain;
     // The thin wet edge clings to a solid surface. Outside that film
     // broken strands of foam stretch across the wake and dissolve in eddies.
@@ -252,4 +256,12 @@ float4 waterPS(Water i):SV_Target {
         shaded=lerp(dry,shaded,max(wetEdge,.91*upright));
     }
     return float4(shaded,1);
+}
+
+float4 waterPS(Water i):SV_Target {
+    float outside=outsidePort(i.p.xz);
+    [branch]if(outside<=0.)return stationSurface(i);
+    float4 back=float4(islandSurface(i),1.);
+    [branch]if(outside>=1.)return back;
+    return lerp(stationSurface(i),back,outside);
 }

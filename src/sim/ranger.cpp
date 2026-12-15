@@ -172,6 +172,8 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
            (s.canopy(p.feet)>.58f||(k.hushed()&&k.shade>34))) {
             cmd.buttons=(cmd.buttons&~Sprint)|Crouch;
         }
+        // A turn while running to a waypoint must not spend the dodge.
+        if(!alien&&!p.burst&&!dodgeSide&&dodgeInput(cmd))cmd.buttons&=~Sprint;
         intent=activity;previous=cmd;
         return cmd;
     };
@@ -256,9 +258,14 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         lineOfSight(w,m,eyes(p),sight);
     // Pursue the last seen location. Neither the planner nor the aim
     // routine uses a current rival position after sight has been lost.
+    const unsigned reaction=hard?5u:easy?27u:14u;
     if(sees) {
         memory=bodyOrigin(rival);stimulus=m.tick;seenTicks+=lapse;
+        recognition=std::min(recognition+lapse,reaction+8);
     } else {
+        // A passing branch interrupts the view immediately. Retain only
+        // a little reaction time, never the hidden hunter's current pose.
+        recognition-=std::min(recognition,lapse);
         seenTicks=0;
         const bool noisy=rival.splashing||math::hypot(rival.velocity.x,rival.velocity.z)>5.3f;
         const bool muffled=rival.role==Role::Cyborg&&rival.pack.hushed();
@@ -268,6 +275,13 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             memory=rival.lureOrigin;stimulus=m.tick;
         }
     }
+    // The motor grants the boost only while the lateral input is held.
+    // Complete a chosen step even if cover interrupts sight mid-stride.
+    if(sidestepping(p)&&dodgeSide&&!p.escape&&!k.snared) {
+        cmd.buttons|=Sprint;cmd.strafe=dodgeSide;
+        return done("sidestep");
+    }
+    dodgeSide=0;
     // If there is no visible source, the warning can still be answered.
     // Hold a pulse at arm's length where its recovery would prevent a hit.
     if(alarm&&!p.pulse&&!k.snared&&(!sees||other>5.4f))cmd.buttons|=Focus;
@@ -317,7 +331,7 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     if((beast||duel)&&!p.escape) {
         const auto target=duel?sight:above(beast->feet,.83f);
         const float gap=duel?other:nearest;
-        const bool alert=!duel||seenTicks>(hard?5u:easy?27u:14u);
+        const bool alert=!duel||recognition>reaction;
         if(alien) {
             if(gap>3.6f)walk(target);
             else {
@@ -339,9 +353,18 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         } else {
             face(target,true);
             if(gap<7.f)cmd.forward=-.71f;
-            if(duel&&gap<4.f&&!p.burst&&alert&&seenTicks>23&&p.focus<.57f) {
-                cmd.buttons|=Sprint;cmd.strafe=(key&1)?1.f:-1.f;cmd.forward=0;
-            } else if(alert) {
+            if(duel&&gap<4.f&&alert&&seenTicks>23&&p.focus<.57f&&
+               !p.burst&&!p.sideHeld&&p.grounded&&!k.snared) {
+                const float first=(key&1)?1.f:-1.f;
+                for(float sign:{first,-first}) {
+                    const Vec3 to{feet.x+2.31f*sign*math::cos(cmd.yaw),feet.y,
+                                  feet.z+2.31f*sign*math::sin(cmd.yaw)};
+                    if(!straight(w,m,seat,feet,to))continue;
+                    cmd.buttons|=Sprint;cmd.strafe=dodgeSide=sign;cmd.forward=0;
+                    return done("sidestep");
+                }
+            }
+            if(alert) {
                 if(gap>13||!duel)cmd.buttons|=Scope;
                 if(duel&&k.hushed()&&!sidestepping(p))cmd.buttons|=Crouch;
                 if(duel) {
@@ -375,7 +398,11 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     const auto home=w.spawns[seat].feet;
     const bool upgrade=!start&&plan.bond!=BondPlan::None&&!k.bonded()&&k.goods[1]>=2&&k.goods[2]>=2;
     if(upgrade) {
-        const bool adaptive=(tactic==Tactic::Stalk||tactic==Tactic::Ambush)&&!(key&64u)&&!p.recalled;
+        // Recover a quiet observation point after a recall. Ambush and
+        // stalk routes rely on holding still under cover from the outset.
+        const bool quietRoute=tactic==Tactic::Stalk||tactic==Tactic::Ambush;
+        const bool adaptive=alien?(quietRoute&&!(key&64u)&&!p.recalled):
+                                  (quietRoute||(p.recalled&&tactic!=Tactic::Rush));
         const bool quiet=plan.bond==BondPlan::Shroud||(plan.bond==BondPlan::Auto&&adaptive);
         if(craft(quiet?6:5))return done(quiet?"shroud":"bond");
         if(p.escape||flatDistance(feet,home)<19.f) {
@@ -415,7 +442,10 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
     if(start) {
         const float route=tactic==Tactic::Flank?45.f:tactic==Tactic::Ambush?-27.f:
                           tactic==Tactic::Stalk?22.f:6.f;
-        const Vec3 staging{route+float(int((key>>8)%21)-10),0,w.divideZ+side*(splitZone+8.f)};
+        // Keep a flank on the near side of the crossing for both camps.
+        // The same absolute waypoint would send only the south hunter
+        // diagonally across the entire valley during preparation.
+        const Vec3 staging{-side*(route+float(int((key>>8)%21)-10)),0,w.divideZ+side*(splitZone+8.f)};
         const auto elapsed=islandPrep-m.remaining;
         const bool extra=elapsed>52*tickRate&&m.remaining>46*tickRate&&!rival.ready;
         const bool homeward=extra&&!returned&&elapsed>=119*tickRate&&elapsed<184*tickRate;

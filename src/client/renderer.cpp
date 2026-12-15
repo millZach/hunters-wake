@@ -642,14 +642,43 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     preserve(slot.sceneColor,slot.bed,colorAspect,colorTarget);
     preserve(slot.depth,slot.bedDepth,depthAspect,depthTarget);
     beginPass(cmd,size,&slot.depth,slot.sceneColor.view,true);
-    pipeline(Water);vkCmdDraw(cmd,6*160*160,1,0,0);
+    const unsigned tiles=footing.land?256:160;
+    pipeline(Water);vkCmdDraw(cmd,2*(tiles+1),tiles,0,0);
     // The tributary follows a sloping bed well above the tide. Its
     // refraction reads the same untouched terrain as the tidal plane.
-    if(tributary.count && mainView.sees({-46.f,45.f,72.f},{91.f,48.f,26.f})) {
+    if(tributary.count && mainView.sees({-56.f,45.f,72.f},{101.f,49.f,26.f})) {
         pipeline(Stream);
         push({mat4(1),{0.f,float(Station),0.f,0.f}});
         vkCmdDrawIndexed(cmd,tributary.count,1,tributary.first,0,0);
         if(report)report->triangles[2].back()+=float(tributary.count/3);
+    }
+    if(tributary.count&&mainView.sees({-136.f,65.f,73.f},{23.f,28.f,16.f})) {
+        pipeline(Falls);
+        for(unsigned i=0;i<cascade::drops.size();++i) {
+            const auto& d=cascade::drops[i];
+            const auto a=xyz(d.lip),b=xyz(d.foot);
+            if(!mainView.sees(.5f*(a+b),vec3(10,.5f*(a.y-b.y)+4.f,d.half+6)))continue;
+            mat4 spout(1);
+            spout[0]=vec4(a,d.half);spout[1]=vec4(b,d.split);
+            push({spout,{float(i),0,0,0}});
+            // 66 x 28 connected cells, then free jets, droplets and drift.
+            vkCmdDraw(cmd,6*(66*28+5232),1,0,0);
+        }
+    }
+    if(!breakers.empty()&&v.eye.y<56.f&&std::max(std::abs(v.eye.x),std::abs(v.eye.z))>24.f) {
+        bool active=false;
+        for(unsigned i=0;i<breakers.size();++i) {
+            const auto& b=breakers[i];
+            const vec3 at{b.center.x,v.match.water,b.center.y};
+            const vec3 d=v.eye-at;
+            if(glm::dot(d,d)>56.f*56.f||!mainView.sees(at,vec3(4,3,4)))continue;
+            if(!active) {pipeline(Falls);active=true;}
+            mat4 burst(1);
+            burst[0]=vec4(at,b.steepness);
+            burst[1]=vec4(b.inward.x,0,b.inward.y,0);
+            push({burst,{float(i+8),0,0,0}});
+            vkCmdDraw(cmd,6*224,1,0,0);
+        }
     }
     if(mimic.count) {
         // Writing the depth silhouette first prevents internal layers

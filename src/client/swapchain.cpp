@@ -25,6 +25,8 @@ void Renderer::Impl::initDescriptors() {
     bindings[0]={0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
     for(uint32_t n=1;n<bindings.size();n++)
         bindings[n]={n,n<5||n>=8?VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:VK_DESCRIPTOR_TYPE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
+    // The tidal mesh and its pixel normals sample the same depth field.
+    for(int i:{6,17})bindings[i].stageFlags|=VK_SHADER_STAGE_VERTEX_BIT;
     bindings[20]={20,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT,nullptr};
     VkDescriptorSetLayoutCreateInfo ds{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     ds.bindingCount=static_cast<uint32_t>(bindings.size());ds.pBindings=bindings.data();

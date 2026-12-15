@@ -2,6 +2,7 @@
 #include "visibility.hpp"
 #include "runoff.hpp"
 #include "undertow/island.hpp"
+#include "undertow/foliage.hpp"
 #include <cstdint>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
@@ -25,15 +26,17 @@ inline void survey(Scene& scene,const World& w) {
         const auto n=glm::normalize(vec3(l.soil(x-gap,z)-l.soil(x+gap,z),
                                  2*gap,l.soil(x,z-gap)-l.soil(x,z+gap)));
         const auto light=unsigned(std::round(255.f-127.f*l.canopy({x,h,z})));
-        scene.vertices.push_back({{x,h,z},{n.x,n.y,n.z},(light<<24)|0x5b5841u,64});
+        scene.vertices.push_back(bedrock({x,h,z},n,(light<<24)|0x5b5841u));
     }
     std::vector<std::uint32_t> next;
     next.reserve(scene.stationCore+(I::nx-1)*(I::nz-1)*6+scene.indices.size()-site.count);
     next.insert(next.end(),scene.indices.begin(),scene.indices.begin()+scene.stationCore);
     for(int j=0;j<I::nz-1;++j)for(int i=0;i<I::nx-1;++i) {
+        if(Gorge::replaces(I::minX+i*gap,I::minZ+j*gap))continue;
         auto a=old+std::uint32_t(j*I::nx+i);
         next.insert(next.end(),{a,a+I::nx,a+1,a+1,a+I::nx,a+I::nx+1});
     }
+    Gorge::build(scene,l,next);
     shingle(scene,l,next);
     const auto count=std::uint32_t(next.size());
     next.insert(next.end(),scene.indices.begin()+site.count,scene.indices.end());
@@ -41,7 +44,7 @@ inline void survey(Scene& scene,const World& w) {
     site.count=count;
     // Append after the packed assets, outside the opaque and shadow batches.
     scene.tributary.first=std::uint32_t(next.size());
-    streams(scene,next);
+    streams(scene,l,next);
     scene.tributary.count=std::uint32_t(next.size())-scene.tributary.first;
     scene.indices.swap(next);
 }
@@ -119,6 +122,7 @@ inline constexpr std::size_t capacity=65536;
 // Nothing is duplicated in the landscape file or rebuilt as a tree moves
 // across the near, middle and distant detail ranges.
 struct Stands {
+    std::vector<Gorge::Fragment> outcrops;
     std::array<std::vector<Planted>,Tuft-Fir0B+2> lists;
     static bool foliage(Asset a) {
         return (a<=Pine2N && (int(a)-int(Fir0B))%2!=0) || (a>=BrackenA&&a<=BrushB);
@@ -126,6 +130,35 @@ struct Stands {
     void collect(const Island& island,const Frustum& fr,vec3 eye,bool reflected,bool shadow,bool overview) {
         for(auto& l:lists)l.clear();
         auto add=[&](Asset id,Planted p){lists[id-Fir0B].push_back(p);};
+        // Inaccessible shelves collect soil on the exposed shoulders.
+        // The crown starts inside the same stone used to build the wall.
+        if(!reflected&&fr.sees({-139.f,67.f,72.f},{25.f,45.f,38.f})&&
+           glm::length(eye-vec3(-139,67,72))<156.f) {
+            if(outcrops.empty())outcrops=Gorge::fragments(island);
+            for(const auto& stone:outcrops) {
+                const auto id=stone.seed;
+                const auto& p=stone.root;
+                if(std::abs(p.z-72.f)<5.63f||p.y>92.f||p.x> -126.f)continue;
+                const float scatter=foliage::variation(id);
+                const bool tree=id%6==0&&std::abs(p.z-72.f)>7.54f&&stone.span.x>.91f;
+                if(!tree&&(id%4==1||shadow))continue;
+                const auto root=p+vec3(0,stone.span.y*(tree?.682f:.82f),0);
+                if(!fr.sees(root+vec3(0,tree?4.f:1.f,0),tree?vec3(3,7,3):vec3(2)))continue;
+                const float size=tree?.201f+.325f*scatter:.546f+1.017f*scatter;
+                const float yaw=stone.yaw+id%17;
+                Planted plant{{root,size},{std::cos(yaw),std::sin(yaw),.748f+.395f*scatter,0}};
+                if(tree) {
+                    const unsigned level=glm::length(root-eye)>62.f||shadow?2:1;
+                    const unsigned trunk=std::array{Fir0B,Cedar0B,Pine0B}[id/41%3];
+                    const unsigned slot=trunk+level*2;
+                    plant.turn.w=foliage::spread(id,level);
+                    add(Asset(slot),plant);
+                    add(Asset(slot+1),plant);
+                } else if(glm::length(root-eye)<85.f) {
+                    add(id%9==0?(id&128?BrushA:BrushB):(id&32?BrackenA:BrackenB),plant);
+                }
+            }
+        }
         // Four signed local slopes keep opposite sides of a root ball or a
         // grass clump on the ground even at the crown of a narrow ridge.
         auto grades=[&](vec3 point,float span) {
@@ -149,18 +182,18 @@ struct Stands {
                 const float r=glm::length(at-eye),s=p.scale;
                 const bool tree=p.kind<=Growth::Snag;
                 const bool rock=p.kind==Growth::Boulder;
-                const float scatter=float((id*2654435761u)>>24u)*(1.f/255.f);
-                const float dist=r*(reflected?2.41f:shadow?1.63f:1.f)*(.94f+.12f*scatter);
-                if(!tree&&!rock&&dist>(p.kind==Growth::Brush?52.f:p.kind==Growth::Fern?43.f:27.f))continue;
+                const float scatter=foliage::variation(id);
+                const float dist=foliage::band(r*(reflected?2.41f:shadow?1.63f:1.f),scatter);
+                if(!tree&&!rock&&dist>(p.kind==Growth::Brush?foliage::brushEnd:p.kind==Growth::Fern?foliage::fernEnd:27.f))continue;
                 if(rock && dist>163.f&&!overview)continue;
                 const vec3 extent=tree?vec3(6.76f,14.45f,6.76f)*s:vec3(2.2f*s);
                 if(!fr.sees(at+vec3(0,tree?12.63f*s:.36f*s,0),extent))continue;
                 Planted instance{{at,s},{std::cos(p.yaw),std::sin(p.yaw),.815f+.372f*scatter,0}};
                 if(tree) {
-                    const unsigned level=dist<(shadow?16.f:reflected?16.f:23.f)?0:dist<76.f?1:2;
+                    const unsigned level=foliage::level(dist,shadow||reflected?16.f:23.f);
                     if(!level)instance.grade=grades(at,1.27f*s);
                     // Change the crown without shrinking the collision trunk.
-                    instance.turn.w=(.731f+.579f*float(((id*308782289u)>>16u)&255u)/255.f)*(level==2?1.156f:level==1?1.07f:1.f);
+                    instance.turn.w=foliage::spread(id,level);
                     if(p.kind==Growth::Snag)add(Asset(Snag0B+level),instance);
                     else {
                         const unsigned slot=Fir0B+int(p.kind)*6+level*2;
@@ -180,7 +213,7 @@ struct Stands {
                     instance.grade=grades(at,.63f*s);
                     add(Tuft,instance);
                 }
-                if(!shadow&&!reflected&&dist<17.f&&!tree) {
+                if(!shadow&&!reflected&&dist<17.f&&!tree&&at.y>.074f) {
                     instance.root.y=at.y;
                     instance.turn.w=0;
                     instance.grade=grades(at,.82f*s);
@@ -188,22 +221,29 @@ struct Stands {
                 }
                 // The survey plants above drive concealment. Small clumps
                 // below the ankle follow them without adding collision.
-                if(!shadow&&!reflected&&dist<29 && p.base.y>.43f) {
-                    const unsigned count=tree?5:rock?4:p.kind==Growth::Fern?5:3;
+                const bool bank=at.x> -128.f&&at.x<39.f&&std::abs(at.z-72.f)<24.f;
+                const float verge=bank?43.f:29.f;
+                if(!shadow&&!reflected&&dist<verge && p.base.y>.43f) {
+                    // Low grass takes root in pockets of silt on the
+                    // creek banks. Leave the rocky races and scree bare.
+                    const unsigned clump=tree?5:rock?4:p.kind==Growth::Fern?5:3;
+                    const unsigned count=bank?clump+5+id%5:clump;
                     for(unsigned j=0;j<count;++j) {
                         const auto code=(id*1846927u+j*39916801u+13931u)*2654435769u;
                         const float rnd=float(code&255u)/255.f;
                         const float a=p.yaw+float(j)*2.39996f+float((code>>8)&255u)*.0031f;
-                        const float r=tree?(.82f+rnd*1.74f):rock?(.41f+rnd)*s:.22f+rnd*1.16f;
+                        const float r=j>=clump?.63f+rnd*2.43f:
+                                      tree?(.82f+rnd*1.74f):rock?(.41f+rnd)*s:.22f+rnd*1.16f;
                         const float ca=std::cos(a),sa=std::sin(a);
                         const vec3 root(at.x+sa*r,0,at.z+ca*r);
                         const float y=island.elevation(root.x,root.z);
                         if(y<.39f||std::abs(y-at.y)>1.56f)continue;
+                        if(y<Island::waterAt({root.x,y,root.z},.31f)+.145f)continue;
                         const float h=(code>>16)/65535.f;
-                        const float fade=std::clamp((29.f-dist)*.275f,0.f,1.f);
+                        const float fade=std::clamp((verge-dist)*(bank?.164f:.275f),0.f,1.f);
                         const bool fern=(j==1&&(tree||rock||p.kind==Growth::Fern)&&h>.21f)
                             ||(j==3&&tree&&h>.68f);
-                        const float size=(.42f+.74f*h)*fade;
+                        const float size=(j>=clump?.37f+.546f*h:.42f+.74f*h)*fade;
                         if(size<.11f)continue;
                         Planted small{{root.x,y-.008f,root.z,size},{ca,sa,.79f+.48f*rnd,0}};
                         if(!fern)small.grade=grades({root.x,y,root.z},.63f*size);

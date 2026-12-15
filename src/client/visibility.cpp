@@ -89,7 +89,8 @@ TideRows tideRows(const glm::mat4& inverse,vec3 eye,const World& world,float wat
     // Match the maximum vertical deflection in waterPS, with rounding room.
     constexpr float shift=.222f;
     TideRows rows{};
-    if(eye.y>std::max(water+.38f,.03f)) {
+    const float crest=world.land?.91f:.38f;
+    if(eye.y>std::max(water+crest,.03f)) {
         // A tilted horizon still uses the higher of its two endpoints.
         float first=1.f;
         for(float x:{-1.f,1.f}) {
@@ -104,7 +105,7 @@ TideRows tideRows(const glm::mat4& inverse,vec3 eye,const World& world,float wat
     // Its projection is convex. Both ends of a row and the bottom corners
     // must be inside before dropping anything between them.
     const auto m=world.beacon;
-    if(eye.y<=m.y+.08f || water+.38f>=m.y)return rows;
+    if(eye.y<=m.y+.08f || water+crest>=m.y)return rows;
     for(const auto& slab:world.solids) {
         if(slab.shape!=Shape::Solid || std::abs(slab.hi.y-m.y)>.001f ||
            m.x<slab.lo.x||m.x>slab.hi.x||m.z<slab.lo.z||m.z>slab.hi.z)continue;

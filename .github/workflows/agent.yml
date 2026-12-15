@@ -13,6 +13,8 @@ jobs:
     outputs:
       linux_recording: ${{ steps.recording.outputs.Linux }}
       windows_recording: ${{ steps.recording.outputs.Windows }}
+      linux_island: ${{ steps.recording.outputs.Linux_island }}
+      windows_island: ${{ steps.recording.outputs.Windows_island }}
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +44,9 @@ jobs:
           python tools/uw.py freeze --file scenarios/first-hunt.jsonl --output out/opening.jsonl
           signature=$(tr -d '\r' < out/opening.jsonl | sha256sum | cut -d' ' -f1)
           echo "$RUNNER_OS=$signature" >> "$GITHUB_OUTPUT"
+          python tools/uw.py freeze --island --file scenarios/island/approach.jsonl --output out/approach.jsonl
+          island=$(tr -d '\r' < out/approach.jsonl | sha256sum | cut -d' ' -f1)
+          echo "${RUNNER_OS}_island=$island" >> "$GITHUB_OUTPUT"
       - name: Check JSON Lines and replay recovery
         run: python tests/agent_contract.py
       - name: Check each scenario
@@ -53,7 +58,9 @@ jobs:
             python tools/uw.py check --file "$scenario"
           done
       - name: Exercise both seats in every practice matchup
-        run: python tools/uw.py sweep --matrix --pairs 2 --seed 901
+        run: |
+          python tools/uw.py sweep --matrix --pairs 2 --seed 901
+          python tools/uw.py sweep --island --pairs 1 --seed 901
       - name: Check MCP with a real stdio client
         run: |
           python -m pip install "mcp==1.30.0"
@@ -67,6 +74,7 @@ jobs:
           python tests/mcp_session.py --render
           python tests/audio_replay.py
           python tools/uw.py gallery --replay scenarios/reach.jsonl --seat 1 --ticks 1460 1463 --width 640 --height 360
+          python tools/uw.py gallery --island waterfall surf --at-ms 7510 --width 640 --height 360 --output out/island-water
   replay-parity:
     needs: portable
     runs-on: ubuntu-latest
@@ -76,6 +84,12 @@ jobs:
         env:
           WINDOWS: ${{ needs.portable.outputs.windows_recording }}
           LINUX: ${{ needs.portable.outputs.linux_recording }}
+          WINDOWS_ISLAND: ${{ needs.portable.outputs.windows_island }}
+          LINUX_ISLAND: ${{ needs.portable.outputs.linux_island }}
         run: |
           echo "Windows $WINDOWS / Linux $LINUX"
-          test -n "$WINDOWS" && test "$WINDOWS" = "$LINUX"
+          test -n "$WINDOWS"
+          test "$WINDOWS" = "$LINUX"
+          echo "Island Windows $WINDOWS_ISLAND / Linux $LINUX_ISLAND"
+          test -n "$WINDOWS_ISLAND"
+          test "$WINDOWS_ISLAND" = "$LINUX_ISLAND"

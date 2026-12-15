@@ -1,4 +1,5 @@
 #include "undertow/content.hpp"
+#include "foliage.hpp"
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
@@ -228,6 +229,27 @@ auto readGlb(const fs::path& input) {
         throw std::runtime_error("Invalid glTF buffers");
     return data;
 }
+// The island has slopes above the station's walkable floors. Bake the
+// overhead surfaces directly from the visible mesh. The smallest altitude
+// excludes open guardrails, wires and fasteners without replacing round
+// equipment by boxes that would hide the gaps between the tanks.
+void overhead(World& w,const Scene& s) {
+    const auto delta=[](Vec3 a,Vec3 b){return Vec3{a.x-b.x,a.y-b.y,a.z-b.z};};
+    const auto square=[](Vec3 v){return v.x*v.x+v.y*v.y+v.z*v.z;};
+    auto point=[&](unsigned i){return s.vertices[s.indices[i]].position;};
+    for(unsigned k=0;k<s.stationCore;k+=3) {
+        const auto a=point(k),b=point(k+1),c=point(k+2);
+        if(std::min({a.y,b.y,c.y})<3.85f)continue;
+        const float x=(a.x+b.x+c.x)/3,z=(a.z+b.z+c.z)/3;
+        if(std::abs(x-1.f)>20.5f||std::abs(z+1.f)>29.5f)continue;
+        const auto e=delta(b,a),f=delta(c,a);
+        const float area=square({e.y*f.z-e.z*f.y,e.z*f.x-e.x*f.z,e.x*f.y-e.y*f.x});
+        const float longest=std::max({square(e),square(f),square(delta(c,b))});
+        if(area<.017f*.017f||area<.091f*.091f*longest)continue;
+        w.roofs.push_back({a,b,c});
+    }
+}
+
 void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
     auto data=readGlb(input);
     auto cast=readGlb(hunters);
@@ -303,12 +325,14 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
         }
         d.count=static_cast<std::uint32_t>(scene.indices.size())-d.first;
     }
+    overhead(w,scene);
+    foliage::bake(w,scene);
     auto hash=writeContent(out,w,scene);
     auto loaded=readWorld(out);
     auto checked=readScene(out,loaded.fingerprint);
     auto manifest=out;manifest.replace_extension(".json");
     std::ofstream file(manifest);
-    file<<"{\n  \"map\": \"Tide Station\",\n  \"version\": 2,\n  \"fingerprint\": \""<<std::hex<<std::setfill('0')<<std::setw(16)<<hash<<"\",\n  \"map_id\": \""<<std::setw(16)<<loaded.mapId<<std::dec
+    file<<"{\n  \"map\": \"Tide Station\",\n  \"version\": 3,\n  \"fingerprint\": \""<<std::hex<<std::setfill('0')<<std::setw(16)<<hash<<"\",\n  \"map_id\": \""<<std::setw(16)<<loaded.mapId<<std::dec
         <<"\",\n  \"colliders\": "<<w.solids.size()<<",\n  \"vertices\": "<<checked.vertices.size()
         <<",\n  \"triangles\": "<<checked.indices.size()/3<<"\n}\n";
     file.close();

@@ -43,6 +43,12 @@ float4 skyPS(Sky i):SV_Target {
         col+=float3(.397,.272,.142)*beam*(.48+.85*lining);
         col+=float3(.697,.534,.381)*pow(ray,31.)*gapLight*lining;
         col=lerp(col,col*float3(.706,.781,.866),.74*(1.-gapLight));
+        float outside=smoothstep(38.,61.,max(abs(f.eyeTime.x),abs(f.eyeTime.z)));
+        float hoar=bandNoise(sheet*11.93+.38*hem+1.37*trail);
+        float edge=smoothstep(.356,.745,cap*.68+hoar*.32);
+        float top=smoothstep(.048,.478,v.y);
+        float3 liningColor=float3(.269,.146,.044)*beam*(.318+.719*edge);
+        col+=outside*(liningColor+top*((hoar-.441)*.169+.14*(edge-.633)));
     }
     if (item.animation.x<.5) col=sceneTint(col,i.h.xy/f.screen.xy);
     return float4(toLinear(col),1);

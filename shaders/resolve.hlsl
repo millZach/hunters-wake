@@ -84,6 +84,18 @@ float contactShade(float2 uv,float2 pixel,float z) {
         direction=mul(float2x2(.362375,-.932032,.932032,.362375),direction);
     }
     float shade=coverage*.079;
+    // At ground level an overhanging bank affects a larger solid angle
+    // than a leaf or pebble. Keep this radius clear of the station lens.
+    float exterior=f.field.w*smoothstep(38.,61.,max(abs(f.eyeTime.x),abs(f.eyeTime.z)));
+    if(exterior>.001 && z>1.48) {
+        float bank=0.;
+        [unroll]for(int k=0;k<4;k++) {
+            float radius=clamp((.217+.123*(k+phase))/metres,1.5,43.);
+            bank+=horizonPair(uv,pixel,z,metres,direction*radius,1.017);
+            direction=mul(float2x2(.707107,-.707107,.707107,.707107),direction);
+        }
+        shade+=.049*bank*exterior*smoothstep(1.48,4.31,z);
+    }
     // At arm's length sample the contact between scales, lashes and fibres.
     [branch]if(metres<.0044) {
         float small=0.;
@@ -110,6 +122,7 @@ float4 temporalPS(float4 pos:SV_Position):SV_Target {
     bool liquid=d<bedDepth.Load(int3(pos.xy,0));
     float shade=1.;
     [branch]if(!liquid)shade=contactShade(uv,pixel,current.a);
+    if(raw.a<1.)shade=lerp(1.,shade,saturate(raw.a));
     float transmission=shade*shade;
     current.rgb*=transmission;
     float weight=f.temporal.x;
@@ -205,6 +218,16 @@ float4 resolvePS(float4 pos:SV_Position):SV_Target {
     c+=glow*.038*sharpness*(1.-saturate(c));
     c=lerp(luma(c).xxx,c,.94);
     if(f.field.w>.5) {
+        // Cool skylight in the shadows, a small warm lift in direct
+        // light. Leave the station's practical lights at their own white.
+        float outside=smoothstep(38.,61.,max(abs(f.eyeTime.x),abs(f.eyeTime.z)));
+        float level=luma(c);
+        float3 rich=lerp(level.xxx,c,1.113);
+        float3 lift=lerp(float3(.911,.982,1.03),float3(1.061,1.026,.973),smoothstep(.074,.575,level));
+        lift=lerp(lift,float3(.976,1.013,1.028),smoothstep(.381,.726,level));
+        float power=1.+.41*(level-.33)*(1.-level);
+        rich=(rich*lift)*power;
+        c=lerp(c,rich,outside*.803);
         float2 screen=(pos.xy-f.screen.xy*.5)/f.screen.y;
         float r=length(screen);
         float border=smoothstep(.219,.716,r);

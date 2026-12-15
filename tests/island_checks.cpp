@@ -1,4 +1,5 @@
 #include "undertow/field.hpp"
+#include "undertow/cascade.hpp"
 #include "../src/network/wire.hpp"
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,21 @@ Match alive(const World& w) {
     m.phase=Phase::Prepare;m.remaining=prepareTime(w);return m;
 }
 Vec3 ground(const World& w,float x,float z) {return {x,w.land->elevation(x,z),z};}
+void overhead(const World& w) {
+    const auto m=alive(w);
+    // Recovered eye positions from the south approach. Both the tank
+    // and the outer edge of the canopy previously allowed a clear view.
+    auto blocked=[&](Vec3 a,Vec3 b) {
+        return !lineOfSight(w,m,a,b)&&!lineOfSight(w,m,b,a);
+    };
+    check(blocked({1.74457f,8.47485f,35.2444f},{-8.77168f,1.204f,-2.54026f}),"sight through intake");
+    check(blocked({1.20403f,8.2529f,34.70386f},{-3.75f,1.204f,4.39313f}),"sight through canopy");
+    check(blocked({-6,6,16.3f},{-6,6,22.7f}),"sight through tank wall");
+    for(float z:{19.72f,-23.72f}) {
+        check(blocked({0,8,z},{0,2,z}),"sight through roof");
+        for(float y:{2.f,9.f})check(lineOfSight(w,m,{0,y,z-3.1f},{0,y,z+3.1f}),"blocked open passage");
+    }
+}
 void prepare(const World& w) {
     auto m=alive(w);std::array<Input,2> in{};
     check(m.wild && m.remaining==18000 && m.field.bears.size()==10,"island reset");
@@ -26,6 +42,22 @@ void prepare(const World& w) {
         ++glass;check(std::abs(x.feet.z-w.divideZ)<splitZone,"rare cache left contested area");
     }
     check(glass==20,"rare cache count");
+    // Comparable supplies on the first stretch, even where one path
+    // climbs sooner. Keep every stop clear of water, trees and other loot.
+    for(int pair=0;pair<3;++pair) {
+        float span[2]{};
+        for(int seat=0;seat<2;++seat) {
+            const auto& item=s.caches[cacheCount-20-6+2*pair+seat];
+            check(item.amount==1&&item.type==(pair==1?Material::Wood:Material::Fibre),"trail supply");
+            const auto p=item.feet,home=w.spawns[seat].feet;
+            span[seat]=std::hypot(p.x-home.x,p.z-home.z);
+            check(std::abs(span[seat]-(23+pair*22))<5&&std::abs(p.z)<std::abs(home.z),"trail distance");
+            check(s.open(p,1.31f)&&p.y>Island::waterAt(p,0)+.2f,"blocked trail pickup");
+            for(auto& other:s.caches)if(&other!=&item)
+                check(std::hypot(p.x-other.feet.x,p.z-other.feet.z)>=6,"crowded trail pickup");
+        }
+        check(std::abs(span[0]-span[1])<4,"mismatched approach distances");
+    }
     for(int i=0;i<2;++i){in[i].forward=1;in[i].yaw=w.spawns[i].yaw;}
     for(int t=0;t<42;++t) {
         for(auto& input:in)input.buttons=t==18||t==36?Interact:0;
@@ -151,6 +183,26 @@ void threats(const World& w) {
     for(int t=0;t<89&&m.phase!=Phase::Result;++t)step(w,m,{});
     check(m.outcome==Outcome::Wildlife&&m.winner==1,"wildlife result");
 }
+void practiceDodge(const World& w) {
+    auto m=alive(w);
+    m.phase=Phase::Hunt;m.remaining=islandHunt;
+    auto& p=m.players[0];auto& rival=m.players[1];
+    p.yaw=0;rival.feet=ground(w,p.feet.x,p.feet.z-2.26f);
+    PracticePilot pilot;
+    int held=0;Vec3 start{};
+    for(int tick=0;tick<90&&!held;++tick) {
+        start=p.feet;
+        const auto cmd=pilot.sample(w,m,0);
+        step(w,m,{{cmd,{}}});
+        if(sidestepping(p))++held;
+    }
+    while(held&&held<sidestepTicks) {
+        auto cmd=pilot.sample(w,m,0);
+        check((cmd.buttons&Sprint)&&std::abs(cmd.strafe)>.82f&&!cmd.forward,"released dodge early");
+        step(w,m,{{cmd,{}}});++held;
+    }
+    check(held==sidestepTicks&&std::hypot(p.feet.x-start.x,p.feet.z-start.z)>1.9f,"short practice dodge");
+}
 void practiceInventory(const World& w) {
     // With a delayed snapshot a second bandage at 96 health can waste
     // the fibre needed for a bond. A single wound should spend one pair.
@@ -176,6 +228,20 @@ void highlands(const World& w) {
     check(!l.open({-154,150,44},.31f),"sheer face marked walkable");
     check(!l.clearGround({-218,106,44},{-83,106,44}),"sight through a peak");
     check(l.clearGround({-218,176,44},{-83,176,44}),"air above peaks blocked");
+    for(int j=0;j<int(cascade::drops.size());++j) {
+        const auto& d=cascade::drops[j];
+        const float x=d.lip.x-1.22f;
+        check(d.lip.y-d.foot.y>5.f&&l.cliff(x,d.lip.z),"cascade shelf or drop missing");
+        check(cascade::bed(x,cascade::center(x,j))<d.lip.y,"dry basin before spill");
+        if(j)check(d.lip.y==cascade::drops[j-1].foot.y,"cascade lost a landing");
+    }
+    check(std::abs(Island::runoff(-124).level-cascade::drops.back().foot.y)<.001f,"disconnected pool");
+    for(int i=0;i<=680;++i) {
+        float x=-128.f+i*.25f;
+        auto [z,height,width]=Island::runoff(x);
+        for(float side:{-1.f,1.f})
+            check(l.soil(x,z+side*(width+1.15f))>height-.036f,"exposed edge of tributary");
+    }
     const auto section=Island::runoff(-74);
     const auto bed=ground(w,-74,section.z);
     check(l.open(bed,.72f)&&bed.y>20&&section.level>bed.y+.13f,"no upland ford");
@@ -302,6 +368,9 @@ void cover(const World& w) {
     for(const auto& a:w.land->plants)if(a.kind==Growth::Brush&&a.base.z<-244&&
         w.land->open(a.base)&&w.land->canopy(a.base)>.94f) {shade=a.base;break;}
     check(shade.z<0,"no concealed slope");
+    const Vec3 a{-171.4512f,45.654503f,190.18996f},b{-167.69398f,41.437813f,197.70369f};
+    check(leafDepth(w,a,b)>1.f&&w.land->clearGround(a,b)&&!lineOfSight(w,m,a,b),"unobstructed through dense foliage");
+    check(leafDepth(w,a,{a.x,a.y,a.z+2})==0.f,"foliage interrupted contact");
     alien.feet=shade;
     std::array<Input,2> input{};input[1].buttons=Crouch;
     for(int i=0;i<24;++i)step(w,m,input);
@@ -324,7 +393,7 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceInventory(w);
+        overhead(w);prepare(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceInventory(w);practiceDodge(w);
         std::cout<<"Island opening, split, contested supply, build, craft, Rain Hall, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

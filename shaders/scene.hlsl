@@ -314,9 +314,18 @@ float3 growAt(inout float3 p,inout float3 n,uint id) {
             p.xz+=float2(.025,-.014)*breeze*smoothstep(.08,.46,height);
         }
     }
-    if(tree.turn.w<0.){p.y*=-tree.turn.w;n.y/=-tree.turn.w;n=normalize(n);}
-    p=p*tree.root.w+tree.root.xyz;
     n.xz=mul(spin,n.xz);
+    if(tree.turn.w<0.) {
+        // Change the tilt of the upper bedding without moving the stone's
+        // footing. Apply the same shear to the shadow, inverse to normals.
+        float2 tilt=.143*tree.turn.xy+float2(.041,-.026);
+        float lift=-tree.turn.w;
+        p.y=p.y*lift+dot(tilt,p.xz);
+        n.y/=lift;
+        n.xz-=n.y*tilt;
+        n=normalize(n);
+    }
+    p=p*tree.root.w+tree.root.xyz;
     return tree.turn.z;
 }
 Surface woodlandVS(InVertex v,uint id) {
@@ -613,6 +622,7 @@ float3 greenery(Surface i, bool mirror) {
         clip(smoothstep(.736,1.151,depth)-grain-.0001);
     }
     float breakthrough=f.field.w>.5?cloudKey(p):0.;
+    float outer=f.field.w*smoothstep(39.,64.,length(p.xz));
     if(i.kind!=32) {
         float4 leaf=frond(i.uv,i.kind);
         float crowd=bandNoise(p.xz*1.62+p.y*.53);
@@ -627,6 +637,12 @@ float3 greenery(Surface i, bool mirror) {
         if(f.field.w>.5) {
             green=lerp(green,green*float3(.744,1.041,1.19),i.kind==44?.83:.33);
             green=waxedLeaf(i,view,green,depth,open);
+            float wall=smoothstep(41.,55.,p.y)*(1.-smoothstep(12.,51.,abs(p.x+137.)));
+            green*=lerp(float3(1.,1.,1.),float3(.69,.786,.842),wall);
+            float transmission=saturate(dot(f.sun.xyz,-view));
+            float scatter=pow(transmission,4.)*breakthrough*open;
+            green*=lerp(float3(1.,1.,1.),float3(.887,.896,.842),outer);
+            green+=outer*float3(.246,.145,.022)*scatter*(.317+1.15*top);
         }
         return fogAt(p,green,depth);
     } else {
@@ -651,6 +667,7 @@ float3 greenery(Surface i, bool mirror) {
         foliage+=float3(.045,.062,.072)*tip*tip*horizon*(.42+.58*facing);
         foliage*=1.+float3(.57,.454,.259)*breakthrough*(.19+.81*horizon)*(.53+.62*tip);
         foliage+=float3(.125,.11,.053)*thin*breakthrough*horizon;
+        foliage+=float3(.233,.111,.013)*outer*thin*breakthrough*horizon*tip;
         float3 n=normalize(i.normal+.62*(tex.rgb-.5));
         float bead=smoothstep(.57,.92,abs(dot(n,normalize(f.sun.xyz+view))));
         foliage+=float3(.022,.048,.055)*tip*bead*(.55+.69*tex.b);
@@ -681,13 +698,25 @@ float3 marshGrass(Surface i,float3 n,float3 view,float depth) {
 // Blend scanned normal and reflectance maps before lighting. Tree cover is
 // sampled from the same plant survey used by the stealth simulation.
 #include "headwater.hlsli"
+#include "rainwell.hlsli"
 float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
     float3 p=i.pos;
     float2 s=p.xz;
     float3 dp=ddx(p),dq=ddy(p);
+    float gorge=smoothstep(39.65,44.,p.y)*(1.-smoothstep(101.,137.,p.y))
+                 *(1.-smoothstep(26.,50.,abs(p.z-73.)))*(1.-smoothstep(16.,38.,abs(p.x+135.)));
+    float3 rockColor=0;
+    [branch] if(gorge>.001) {
+        float damp=1.-smoothstep(4.,22.,abs(p.z-72.));
+        rockColor=gorgeStone(p,n,dp,dq,eye,depth,damp);
+        if(gorge>=.9999)return fogAt(p,rockColor,depth);
+    }
     float gate=smoothstep(.45,1.72,p.y);
     float clump=bandNoise(s*.43)+.236*(noise(s*4.56)-.5);
     float streak=bandNoise(s*float2(.079,.167));
+    float bank=(i.uv.x-.5)*4.+.424*(clump-.5)+.35*(streak-.5);
+    float gravel=i.uv.y*(1.-smoothstep(.176,.956,bank));
+    gate*=1.-gravel;
     float steep=1.-smoothstep(.705,.942,n.y);
     float sand=saturate(max(steep,1.-gate)+smoothstep(.644,.87,clump)*.61);
     float leaf=(1.-sand)*smoothstep(.28,.634,.74*clump+.26*streak);
@@ -704,31 +733,57 @@ float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
     diffuse=lerp(luma.xxx,diffuse,.53+.21*leaf)*lerp(float3(.664,.775,.794),float3(.85,.996,.821),gate);
     float moss=smoothstep(.614,.82,clump)*smoothstep(.28,.91,streak)*gate;
     diffuse*=lerp(float3(1,1,1),float3(.69,1.24,.664),moss);
+    diffuse*=lerp(float3(1.,1.,1.),float3(1.48,1.11,.916),gravel);
+    // Mixed mud, gravel and the fractured rock of eroded banks. Sample
+    // the rock at pebble scale, leaving seams of fines between the bars.
+    float outer=smoothstep(39.,58.,max(abs(p.x),abs(p.z)));
+    float wrack=max(gravel,outer*(1.-smoothstep(.37,1.37,p.y-f.screen.z+.46*(clump-.5))));
+    float scour=smoothstep(.226,.681,.595*clump+.405*streak+.117*noise(s*6.79))*wrack;
+    float2 chip=float2(.881*s.x+.553*s.y,.881*s.y-.553*s.x);
+    float4 cobble=0,relief=0;float3 facets=0;
+    projectedLayer(chip,ddx(chip),ddy(chip),dp,dq,13.,scour,cobble,relief,facets);
+    if(scour>.004) {
+        float4 part=cobble/scour;
+        float3 rock=toDisplay(part.rgb);
+        float grit=dot(rock,float3(.237,.674,.089));
+        float crust=smoothstep(.155,.591,grit);
+        float coverage=scour*(.47+.473*crust);
+        diffuse=lerp(diffuse,(.356*rock+.68*grit)*float3(.832,.908,.903)*(.697+.639*crust),coverage);
+        dye.a=lerp(dye.a,part.a,coverage);
+        bump=bump*(1.-coverage)+facets*.874;
+    }
     granite(p,n,depth,dp,dq,diffuse,bump,dye.a);
     float damp=1.-smoothstep(-.22,1.67,p.y-f.screen.z+.4*(clump-.5));
+    damp=max(damp,i.uv.y*(1.-smoothstep(.039,.82,bank)));
     float shade=.662+.338*i.openness;
     float wet=saturate(.31+.33*damp+.26*streak+.29*(grain.b-.57));
-    float3 N=normalize(n+bump*(.91-.38*wet));
+    float sheen=wrack*smoothstep(.53,.97,wet+.24*(clump-.5));
+    float3 N=normalize(n+bump*(.91-.38*wet+.496*wrack));
     float3 view=normalize(eye-p);
     float direct=visibility(p,n)*saturate(dot(N,f.sun.xyz));
     float ao=lerp(.45,1.,dye.a);
     float3 albedo=toLinear(diffuse)*ao*shade*(.825+.36*streak-.342*wet);
+    albedo*=1.-.268*sheen;
     float3 linearColor=albedo*(float3(.39,.549,.654)*(.463+.575*saturate(N.y))+
                                float3(.942,.913,.794)*direct*.677);
     float gap=cloudKey(p);
-    float pockets=lerp(.49,1.26,smoothstep(.18,.79,clump+.42*(streak-.4)));
+    float pockets=lerp(.36,1.44,smoothstep(.18,.79,clump+.42*(streak-.4)));
+    float washed=smoothstep(.12,.89,wrack);
+    float flakes=smoothstep(.07,.36,dot(diffuse,float3(.297,.583,.12)));
+    albedo*=lerp(float3(1.,1.,1.),float3(1.65,1.08,.631),washed*flakes);
     linearColor+=albedo*(float3(1.32,1.08,.533)*gap*direct*pockets+float3(.078,.086,.091));
     linearColor+=campLight(p,N,albedo);
     float3 outRay=reflect(-view,N);
     float cloud=smoothstep(-.02,.61,outRay.y);
     float rim=pow(saturate(1.-dot(N,view)),4.);
     float gloss=(.029+.25*rim)*wet*(.22+.78*wet);
-    linearColor+=float3(.467,.601,.653)*cloud*gloss*shade*ao;
+    linearColor+=float3(.467,.601,.653)*cloud*gloss*shade*ao*(1.+.973*sheen);
+    linearColor+=float3(.793,.716,.529)*.541*sheen*ao*pow(saturate(dot(f.sun.xyz,outRay)),86.)*direct;
     float contact=coverShade(p,f.coverA)*coverShade(p,f.coverB);
     if(f.contact.w>0.)contact*=footShade(p,f.soles[0],f.footAxis.xy)*footShade(p,f.soles[1],f.footAxis.xy);
     if(f.localPosition.w>0.)contact*=footShade(p,f.soles[2],f.footAxis.zw)*footShade(p,f.soles[3],f.footAxis.zw);
     linearColor+=float3(.260,.217,.131)*gloss*pow(saturate(dot(f.sun.xyz,outRay)),9.)*gap*direct;
-    return fogAt(p,toDisplay(linearColor*contact),depth);
+    return fogAt(p,lerp(toDisplay(linearColor*contact),rockColor,gorge),depth);
 }
 
 // Specialise at compile time. Scenery and floating equipment never need
@@ -746,28 +801,53 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     if(!hunter && !mirror && i.kind==61) {
         // The collecting pool and the landing share an elevation. Reuse
         // the upper reflection tile, perturbing it with falling run-off.
-        float2 q=p.xz-float2(-50.26,6.05);
+        float2 q=p.xz-poolCenter;
         float2 ellipse=q*float2(1.,1.163);
         float theta=atan2(ellipse.y,ellipse.x);
         float lip=1.422+.076*sin(3.*theta)+.029*sin(7.*theta);
-        float distance=abs(length(ellipse)-lip);
-        float splash=1.-smoothstep(.02,.282,distance);
+        float range=length(ellipse);
+        float distance=abs(range-lip);
         float time=f.eyeTime.w;
-        float2 surface=grain4(p.xz*float2(4.61,6.1)+time*float2(.11,.31)).rg-.5;
-        float2 wave=grain4(p.xz*float2(11.63,23.21)+time*float2(.47,-.17)).rg-.5;
-        float2 high=grain4(p.xz*39.2-time*.21).rg-.5;
-        float crest=sin(distance*36.1-time*9.3+wave.r*.68);
-        float2 push=surface*.0147+wave*.0123+high*(.009+.014*splash);
-        push.y+=crest*.006/(1.+4.*distance);
-        float2 uv=i.h.xy/f.screen.xy;
-        float3 sky=mirrored(uv+push*float2(.473,1.47),true);
-        float3 green=float3(.009,.037,.039)*(.57+.41*surface.r);
-        float opening=1.-smoothstep(.314,2.86,length(ellipse));
-        float froth=pow(saturate(.413+wave.r+.36*high.y),2.3)*splash;
-        float scattering=.11*opening+.29*froth;
-        float sheen=.431+.46*pow(saturate(1.-abs(view.y)),3.);
-        float3 result=green+sheen*sky+float3(.54,.793,.916)*scattering;
-        return fogAt(p,toDisplay(result),depth);
+        float splash=1.-smoothstep(.024,.246,distance);
+        float3 rings=0.;
+        float pixel=max(length(ddx(q)),length(ddy(q)));
+        [branch]if(distance<.618&&depth<19.) {
+            int sector=int(floor(frac(theta*.15915494)*outlets));
+            [unroll]for(int j=-6;j<=6;++j) {
+                RunoffDrop drop=roofDrain(sector+j,time);
+                float2 radius=p.xz-drop.foot;
+                float r=length(radius);
+                float front=r-.587*drop.age;
+                float motion=sin(front*117.)*exp(-37.*abs(front));
+                float amplitude=drop.amount*(1.-smoothstep(.033,.765,drop.age));
+                float guard=1.-smoothstep(.38,.469,r);
+                rings+=float3(radius*(motion/max(.005,r)),exp(-47.*r-36.*drop.age)+.083*abs(motion))*amplitude*guard;
+            }
+            rings*=1.-smoothstep(.014,.049,pixel);
+        }
+        float4 surface=grain4(p.xz*float2(3.61,4.76)+time*float2(.139,.19));
+        float4 wave=grain4(p.xz*float2(8.74,12.31)+time*float2(.32,-.27)+.247*surface.rg);
+        float4 high=grain4(p.xz*29.2-time*.74+.424*wave.bg);
+        float2 outward=ellipse/max(.001,range);
+        float2 slope=.023*(surface.rb-.5)+.022*(wave.zy-.5)+.012*(high.rg-.5);
+        float2 spill=sign(range-lip)*outward*sin(distance*39.-time*9.3+.926*wave.r)/(1.+5.2*distance);
+        slope+=.019*spill+.122*rings.xy*f.sun.w+.03*(high.bg-.5)*splash;
+        float3 N=normalize(float3(slope.x,1.,slope.y));
+        float3 ray=reflect(-view,N);
+        float4 target=mul(f.viewProj,float4(p+ray*float3(1.,-1.,1.)*4.82,1.));
+        float2 uv=.5+.5*target.xy/max(.001,target.w);
+        float3 mirror=mirrored(uv,true);
+        float3 vault=mirrored(i.h.xy/f.screen.xy,true);
+        mirror=lerp(mirror,vault,.079);
+        float3 bed=float3(.008,.026,.028)*(.61+.83*surface.a);
+        float opening=1.-smoothstep(.339,2.917,range);
+        float footprint=smoothstep(.013,.272,abs(ray.y));
+        float3 body=bed+float3(.042,.073,.085)*opening*(.67+.33*footprint);
+        float fresnel=.039+.91*pow(saturate(1.-abs(dot(view,N))),4.7);
+        float3 glow=body+mirror*(.253+.781*fresnel);
+        float bead=pow(saturate(.523*wave.g+.686*high.a-.196),5.)*splash;
+        glow+=float3(.65,.841,.894)*(.79*rings.z+.39*bead)*f.sun.w;
+        return fogAt(p,toDisplay(glow),depth);
     }
     if(hunter && (i.kind==55||i.kind==56)) {
         if(dissolves && item.animation.z>1.5)discard;
@@ -1017,12 +1097,23 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             float valley=smoothstep(.28,.57,dot(hue,float3(.29,.59,.12)));
             float ridgeMix=(1.-smoothstep(71.,98.,depth))*(i.kind==4?.62:.27+.29*moss);
             c*=lerp(1.,.629+.982*valley,ridgeMix);
+            if(i.kind==43&&item.animation.y<0.) {
+                float fleck=grainAt(p*float3(4.67,9.75,3.82)+cut*1.02).r;
+                float leaf=smoothstep(.297,.82,.32*tm+.47*cut+.21*fleck+.24*up);
+                float cool=smoothstep(.35,.63,tm+.16*(fleck-.5));
+                c*=lerp(float3(1.24,1.19,1.06),float3(.78,.939,1.01),cool);
+                c=lerp(c,c*float3(.714,.924,.39)+.054*hue,.57*leaf);
+            }
             mat.normal=unitOr(mat.normal+1.03*ridgeMix*ridge,mat.normal);
             mat.occlusion*=1.-ridgeMix*(1.-surface.a);
             moss*=.25+.75*smoothstep(.3,.49,hue.g);
             rough=lerp(rough,grain.z*.78,ridgeMix*.68);
         }
+        float wild=f.field.w*smoothstep(39.,64.,length(p.xz));
+        float turf=wild*smoothstep(.31,.78,moss+.37*(bands-.42));
         c=lerp(c,c*float3(.93,1.105,.72),moss);
+        c=lerp(c,lerp(float3(.094,.127,.053),float3(.425,.498,.168),saturate(.598*bands+.514*cut))*(.657+.546*grit),turf*.64);
+        rough=lerp(rough,.284+.395*turf,.681*wild);
         // The mineral tide line stays fixed on the stone. Only the fresh
         // wetting front travels up the exposed rock as the water rises.
         float waterMark=smoothstep(-.09,1.11,p.y-f.screen.z+cut*.36);
@@ -1961,6 +2052,11 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         float fade=occluded*(1.-smoothstep(22.,39.,depth));
         linearLight+=fade*(base*float3(.142,.192,.208)+
                 skyColor*(.069+.164*fr)*lit*glisten*(.46+.68*ledge));
+        float wetland=f.field.w*smoothstep(39.,64.,length(p.xz));
+        float sunFlash=pow(saturate(dot(f.sun.xyz,R)),98.);
+        float rainLight=pow(saturate(dot(R,normalize(float3(.315,.91,-.418)))),13.);
+        linearLight+=wetland*fade*(.318*sunFlash*float3(1.,.815,.524)+rainLight*float3(.073,.097,.112))*
+                    (.289+.718*glisten)*(.417+.576*ledge);
     }
     if(!hunter && i.kind==60) {
         float fresnel=pow(saturate(1.-nv),2.24);

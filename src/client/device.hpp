@@ -5,6 +5,7 @@
 #include "overlay.hpp"
 #include "visibility.hpp"
 #include "woodland.hpp"
+#include "waterline.hpp"
 #ifndef UNDERTOW_NO_WINDOW
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -62,7 +63,7 @@ struct PresentImage : Image {
 };
 enum Pipeline {
     Terrain, Actor, Hands, BodyDepth, HandDepth, Reflected, Scenery, MirrorScenery,
-    Foliage, MirrorFoliage, Prime, Sun, SolidSun, Sky, Water, Stream, Mimic, Rain, Temporal, Resolve, Hud, PipelineCount
+    Foliage, MirrorFoliage, Prime, Sun, SolidSun, Sky, Water, Stream, Falls, Mimic, Rain, Temporal, Resolve, Hud, PipelineCount
 };
 
 struct Renderer::Impl {
@@ -105,6 +106,7 @@ struct Renderer::Impl {
     bool fixedSunReady{};
     glm::mat4 cachedSun{};
     woodland::Stands stands;
+    std::vector<Waterline::Breaker> breakers;
     std::vector<Draw> windCasters;
     bool anisotropic{},multiDraw{},clipWater{};
     Buffer vertices,indices;

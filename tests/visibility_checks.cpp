@@ -250,6 +250,23 @@ int main() try {
             distance(-32,0,k)!=(k<2?255:0)||distance(192,0,k)!=255||distance(507,0,k)!=255)
             throw std::runtime_error("Unexpected high or low tide contact");
     }
+    auto station=shore.pixels;
+    const std::array rocks{Plant{{32,0,-35},0,1.36f,Growth::Boulder}};
+    shore.addIsland([](float x,float z){return x<-60.f?-3.f:z>0.f?1.f:-.4f;},rocks);
+    const int n=Waterline::side;
+    if(shore.pixels.size()!=2*n*n||!std::equal(station.begin(),station.end(),shore.pixels.begin()))
+        throw std::runtime_error("Island depth changed the station waterline");
+    auto tile=[&](int i,int j){return shore.pixels.at(n*n+(n/2+j)*n+n/2+i);};
+    if(tile(-103,1)[1]!=0||tile(-102,1)[1]!=3||tile(0,-2)[2]!=8||tile(0,-1)[2]!=4||
+       tile(0,-10)[1]!=255||tile(0,0)[2]!=0||tile(0,14)[0]!=tile(0,14)[3]||
+       tile(0,0)[0]<=tile(0,0)[3]||tile(0,-6)[0]>=tile(0,-1)[3])
+        throw std::runtime_error("Island seabed, fetch distance or shore slope");
+    if(tile(54,-45)[2]!=0||tile(54,-45)[0]<=tile(50,-45)[0]||shore.breakers.empty())
+        throw std::runtime_error("No shore break at the exposed bank or submerged rock");
+    for(const auto& point:shore.breakers)
+        if(std::max(std::abs(point.center.x),std::abs(point.center.y))<50.f||
+           std::abs(glm::length(point.inward)-1.f)>.0001f)
+            throw std::runtime_error("Invalid shore break in sheltered water");
     // A split UV seam is one lamp. Separate lamps on either side of
     // the cell boundary must be visible to both cells, in both directions.
     Scene dock;

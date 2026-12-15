@@ -48,7 +48,7 @@ struct Telemetry {
     Reconciliation worstLive{},worstFreeze{};
     std::vector<Reconciliation> discontinuities;
     float peakCorrection{};
-    void print(bool rendering,int cap) const;
+    void print(bool rendering,int cap,std::string_view study={}) const;
 };
 void imageReport(std::string_view,std::span<const std::uint8_t>,unsigned width,unsigned height);
 void audioReport(std::span<const std::int16_t>,int rate,std::size_t clipped);

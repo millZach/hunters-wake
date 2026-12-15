@@ -133,6 +133,8 @@ bool vaultTarget(const World&,const Match&,int seat,const Hunter&,Vec3& destinat
 // Step the front-facing reach after both bodies have moved. The caller
 // decides whether this is a server tag or a local occupancy forecast.
 bool advanceReach(const World&,const Match&,Hunter& alien,const Hunter& cyborg,bool strike);
+// Effective leaf area along a view, zero on Tide Station. Saturates in thick cover.
+float leafDepth(const World&,Vec3 from,Vec3 to);
 bool lineOfSight(const World&, const Match&, Vec3 from, Vec3 to);
 // Height of the nearest walkable surface for foot placement on ramps and slabs.
 float supportOffset(const World&,const Match&,Vec3 floorPoint);
@@ -177,7 +179,7 @@ private:
     std::vector<Vec3> path,walkable;
     std::uint64_t walkMap{};
     std::size_t next{};
-    unsigned leg{}, routeId{}, seenTicks{}, failures{},turnTicks{1};
+    unsigned leg{}, routeId{}, seenTicks{}, recognition{}, failures{},turnTicks{1};
     float faceLedge{},dodgeSide{};
     bool saw{}, heard{}, crossing{},returned{},lostRival{},approachingLedge{},hasSearch{},lureHandled{};
     const char* intent{"waiting"};

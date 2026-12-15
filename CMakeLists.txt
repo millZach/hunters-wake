@@ -71,6 +71,9 @@ function(compile_shader source entry profile)
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/maritime.hlsli>"
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/rooms.hlsli>"
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/headwater.hlsli>"
+            "$<$<STREQUAL:${source},water>:${PROJECT_SOURCE_DIR}/shaders/coastal.hlsli>"
+            "$<$<OR:$<STREQUAL:${source},water>,$<STREQUAL:${source},falls>>:${PROJECT_SOURCE_DIR}/shaders/sea.hlsli>"
+            "$<$<OR:$<STREQUAL:${source},scene>,$<STREQUAL:${source},rain>>:${PROJECT_SOURCE_DIR}/shaders/rainwell.hlsli>"
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/groom.hlsli>" VERBATIM)
   set(COMPILED_SPV ${COMPILED_SPV} "${spv}" PARENT_SCOPE)
 endfunction()
@@ -81,6 +84,7 @@ compile_shader(scene actorPS ps)
 compile_shader(scene mimicPS ps)
 compile_shader(scene sceneryVS vs)
 compile_shader(scene sceneryPS ps)
+compile_shader(scene streamVS vs)
 compile_shader(scene streamPS ps)
 compile_shader(scene mirrorPS ps)
 compile_shader(scene clippedActorVS vs)
@@ -97,6 +101,8 @@ compile_shader(sky skyVS vs)
 compile_shader(sky skyPS ps)
 compile_shader(water waterVS vs)
 compile_shader(water waterPS ps)
+compile_shader(falls fallsVS vs)
+compile_shader(falls fallsPS ps)
 compile_shader(rain rainVS vs)
 compile_shader(rain rainPS ps)
 compile_shader(resolve resolveVS vs)

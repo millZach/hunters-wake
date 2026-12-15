@@ -20,6 +20,7 @@ LEVEL = BIN / "data/station.utw"
 GAME = BIN / "HuntersWake.exe"
 SERVER = BIN / "undertow_server.exe"
 VIEWS = ("south", "north", "camp", "camp-north", "bower", "causeway", "aisle", "pool", "overlook",
+         "waterfall", "lip", "gorge", "spray", "surf", "inlet", "foreshore", "shallows", "ford", "riffle", "plunge", "outflow",
          "narrows", "moss", "fork", "ravine", "divide", "cascade", "creek", "upland", "ridge", "river", "wood", "rise", "valley", "island",
          "rainbreak", "fieldcraft", "shorebear", "bear-bank", "bear-warning", "bear-step", "bear-head", "wood-bundle", "timber", "blending", "hidden", "hidden-near", "kit", "kit-alien", "bond", "bond-alien", "bond-locked", "orison", "undertide",
          "orison-first", "undertide-first", "low", "high", "quay", "pier", "strand", "pumps", "operations", "receiver", "quayside", "tunnel", "passage", "sluice", "bridge", "roost", "oculus", "cyborg", "alien", "prism", "spur", "prism-first", "spur-first", "kestrel", "mantle", "encounter",
@@ -28,7 +29,7 @@ VIEWS = ("south", "north", "camp", "camp-north", "bower", "causeway", "aisle", "
          "front", "front-alien", "jacket", "boots", "face", "blink", "chest-alien", "stride-alien",
          "sensor", "sensor-front", "sensor-left", "gate", "gate-sharp", "hall", "hall-sharp",
          "temple", "nape", "crest", "gills", "blink-alien", "profile", "profile-alien", "back", "back-alien", "beacon", "guide", "guide-alien",
-         "switchgear", "meters", "meters-mid", "meters-high", "meters-east", "salvage", "roofline", "weather", "inlet", "grove", "apron",
+         "switchgear", "meters", "meters-mid", "meters-high", "meters-east", "salvage", "roofline", "weather", "grove", "apron",
          "shelter-alien", "decoy", "decoy-alien", "spent", "latch", "latch-alien", "shelter-top", "shelter-top-alien")
 CAMERAS = ("first", "rear", "front", "left", "right")
 PORT = 27631
@@ -233,7 +234,16 @@ def image_reports(stdout):
     return {entry["file"]: entry["metrics"] for entry in entries}
 
 
-def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first', desktop=False, captions=False, island=False):
+def view_clock(at_ms, replay):
+    if at_ms is None:
+        return []
+    if replay or not 0 <= at_ms <= 3600000:
+        raise ValueError("Use --at-ms 0..3600000 for named views only. Replays own their clock.")
+    return ["--at-ms", str(at_ms)]
+
+
+def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first',
+            desktop=False, captions=False, island=False, at_ms=None):
     render = inspector(desktop, island)
     if output.suffix != ".png":
         raise ValueError("Capture path must end with .png")
@@ -252,6 +262,7 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
         command = [*render, "--frames", "4", "--fps", "30",
                    "--capture", image, "--width", str(width), "--height", str(height)]
         command += ["--replay", replay, "--seat", str(seat), "--camera", camera] if replay else ["--view", view or "low"]
+        command.extend(view_clock(at_ms, replay))
         if hud:
             command.append("--hud")
         if captions:
@@ -266,7 +277,7 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
     tick = re.search(r" / tick (\d+) / round ", result.stdout)
     return {"file": str(output.resolve()), "width": width, "height": height,
             "renderer": backend(result.stdout), "source": str(replay or view or "low"), "hud": hud, "captions": captions, "camera": camera,
-            "metrics": image_reports(result.stdout).get("frame.png"),
+            "at_ms": at_ms, "metrics": image_reports(result.stdout).get("frame.png"),
             "tick": int(tick[1]) if tick else None, "seat": seat if replay else None,
             "sha256": hashlib.sha256(data).hexdigest()}
 
@@ -274,15 +285,17 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
 def snapshot(args):
     emit(ok=True, **capture(args.output, view=args.view, replay=args.replay, seat=args.seat,
                             hud=args.hud, captions=args.captions, width=args.width, height=args.height,
-                            camera=args.camera, desktop=args.desktop, island=args.island))
+                            camera=args.camera, desktop=args.desktop, island=args.island, at_ms=args.at_ms))
 
 
 def pace(args):
-    """Replay a fixed segment. Do not overwrite a good capture on a bad request."""
+    """Measure one fixed segment or view. Keep the prior capture on failure."""
     render = inspector(args.desktop, args.island)
-    if not args.replay.is_file():
+    if args.view and (args.from_tick is not None or args.seat or args.captions or args.camera != 'first'):
+        raise ValueError("Use --from-tick, --seat, --captions and external cameras with a replay")
+    if args.replay and not args.replay.is_file():
         raise FileNotFoundError(f"Replay not found at {args.replay}")
-    if not 7 <= args.frames <= 36000 or not 15 <= args.fps <= 360 or args.from_tick < 1:
+    if not 7 <= args.frames <= 36000 or not 15 <= args.fps <= 360 or (args.replay and (args.from_tick or 0) < 1):
         raise ValueError("Choose 7..36000 frames, 15..360 Hz, and a positive first tick.")
     if args.output.suffix != ".png":
         raise ValueError("Expected a .png file for the last frame.")
@@ -290,9 +303,13 @@ def pace(args):
     with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
         image = Path(tmp) / "last.png"
         query = [*render, "--motion", "--metrics",
-                 "--replay", args.replay, "--seat", str(args.seat), "--from-tick", str(args.from_tick),
                  "--frames", str(args.frames), "--fps", str(args.fps), "--capture", image,
                  "--width", str(args.width), "--height", str(args.height), "--camera", args.camera]
+        if args.view:
+            query.extend(["--view", args.view])
+        else:
+            query.extend(["--replay", args.replay, "--seat", str(args.seat), "--from-tick", str(args.from_tick)])
+        query.extend(view_clock(args.at_ms, args.replay))
         if args.hud:
             query.append("--hud")
         if args.captions:
@@ -305,12 +322,16 @@ def pace(args):
         data = image.read_bytes()
         if not data.startswith(b"\x89PNG\r\n\x1a\n") or struct.unpack(">II", data[16:24]) != (args.width, args.height):
             raise RuntimeError("Playback returned an invalid PNG or unexpected dimensions.")
-        if not timing or timing["last_tick"] != args.from_tick+(args.frames-1)*60//args.fps:
+        if not timing or (args.view and timing.get("view") != args.view):
+            raise RuntimeError("Missing timing report for this view.")
+        if args.replay and timing["last_tick"] != args.from_tick+(args.frames-1)*60//args.fps:
             raise RuntimeError("Playback ended before the requested frame.")
         report = image_reports(result.stdout)[image.name]
         image.replace(args.output)
     emit(ok=True, renderer=backend(result.stdout), frames=args.frames, warmup_frames=6, camera=args.camera, hud=args.hud, captions=args.captions, timing=timing,
-         replay=str(args.replay.resolve()), replay_sha256=hashlib.sha256(args.replay.read_bytes()).hexdigest(),
+         replay=str(args.replay.resolve()) if args.replay else None,
+         replay_sha256=hashlib.sha256(args.replay.read_bytes()).hexdigest() if args.replay else None,
+         view=args.view, at_ms=args.at_ms,
          frame=dict(file=str(args.output.resolve()), width=args.width, height=args.height,
                     metrics=report, sha256=hashlib.sha256(data).hexdigest()))
 
@@ -336,6 +357,7 @@ def gallery(args):
     with tempfile.TemporaryDirectory(dir=args.output) as temporary:
         command = [*render, "--gallery", temporary,
                    "--width", str(args.width), "--height", str(args.height)]
+        command.extend(view_clock(args.at_ms, args.replay))
         if args.hud:
             command.append("--hud")
         if args.captions:
@@ -362,7 +384,7 @@ def gallery(args):
         for item in results:
             (Path(temporary) / (item["name"] + ".png")).replace(item["file"])
     emit(ok=True, renderer=backend(run.stdout), width=args.width, height=args.height, hud=args.hud,
-         camera=args.camera, captions=args.captions, images=results)
+         camera=args.camera, captions=args.captions, at_ms=args.at_ms, images=results)
 
 
 def check(args):
@@ -633,11 +655,14 @@ def cli():
     p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     p.add_argument("--file", type=Path, help="Default is first-cell on Tide Station or camp on Wild Island.")
     p.add_argument("--render", action="store_true", help="Verify the inspector and capture the last tick.")
-    p = command("pace", pace, "Measure a Vulkan replay segment, including GPU pass times where available.")
+    p = command("pace", pace, "Measure an animated view or a Vulkan replay segment, including GPU pass times where available.")
     p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     p.add_argument("--camera", default="first", choices=CAMERAS, help="Offline only. External angles require HUD off.")
-    p.add_argument("--replay", required=True, type=Path)
-    p.add_argument("--from-tick", type=int, required=True)
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--view", choices=VIEWS)
+    source.add_argument("--replay", type=Path)
+    p.add_argument("--at-ms", type=int, help="Start the animation clock here for a named view.")
+    p.add_argument("--from-tick", type=int, help="Required with --replay.")
     p.add_argument("--seat", type=int, choices=(0, 1), default=0)
     p.add_argument("--frames", type=int, default=121, help="Frame count including six warm-up frames.")
     p.add_argument("--fps", type=int, default=120, help="Target rate and replay sampling frequency.")
@@ -651,6 +676,7 @@ def cli():
     p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     p.add_argument("--camera", default="first", choices=CAMERAS, help="Offline only. External angles require HUD off.")
     p.add_argument("views", nargs="*", help=", ".join(VIEWS))
+    p.add_argument("--at-ms", type=int, help="Set the environment clock for all named views.")
     p.add_argument("--replay", type=Path, help="JSONL simulation or server recording")
     p.add_argument("--ticks", type=int, nargs="+", help="Increasing replay tick numbers to inspect")
     p.add_argument("--seat", type=int, choices=[0, 1], default=0)
@@ -662,6 +688,7 @@ def cli():
     p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--view", choices=VIEWS)
+    p.add_argument("--at-ms", type=int, help="Set the environment clock for a named view.")
     mode.add_argument("--replay", type=Path)
     p.add_argument("--camera", default="first", choices=CAMERAS)
     p.add_argument("--seat", type=int, choices=(0, 1), default=0)

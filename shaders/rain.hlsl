@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "rainwell.hlsli"
 
 struct Rain {
     float4 h:SV_Position;
@@ -7,23 +8,26 @@ struct Rain {
     nointerpolation float3 source:TEXCOORD2;
     nointerpolation float bead:TEXCOORD3;
 };
-float rand1(float n) {
-    float x=frac(n*.1031);
-    x*=x+33.33;
-    return frac(x*(x+x));
-}
 Rain rainVS(uint n:SV_VertexID) {
     const float2 strip[6]={float2(-1,0),float2(1,0),float2(1,1),
                            float2(1,1),float2(-1,1),float2(-1,0)};
     uint id=n/6;
     float2 vertex=strip[n%6];
-    float3 seed=float3(rand1(id+1),rand1(id+4221),rand1(id+15213));
+    float3 seed=float3(drainRand(id+1),drainRand(id+4221),drainRand(id+15213));
     float t=f.eyeTime.w;
     float3 p,trail;
     float opacity;
-    float bead=rand1(id+27867.);
+    float bead=drainRand(id+27867.);
     float width=(id<23100?.85:id<24200?.97:1.38)+.52*seed.y;
-    if(id<5400 && f.eyeTime.x<-38.31) {
+    bool hall=f.eyeTime.x<-38.31&&length(f.eyeTime.xz-poolCenter)<30.;
+    if(hall&&id<outlets) {
+        RunoffDrop drop=roofDrain(int(id),t);
+        p=float3(drop.foot.x,drop.top-4.905*drop.age*drop.age,drop.foot.y);
+        width=1.26+drop.amount;
+        opacity=.824*drop.amount*smoothstep(.012,.153,drop.age);
+        trail=float3(0,-.011-.078*drop.age,0);
+        bead=1.;
+    } else if(id<5400 && hall) {
         // Drops detach along the actual elliptical lip of the roof.
         // The profile is shared with rain_hall() in vaults.py.
         float a=seed.x*6.2831853;
@@ -32,7 +36,7 @@ Rain rainVS(uint n:SV_VertexID) {
         float top=7.593+.363*dir.x+.061*sin(4.*a);
         float seconds=sqrt((top-3.60)/4.905);
         float age=frac(seed.y+t/seconds)*seconds;
-        float flux=rand1(floor(seed.x*166.)+.052);
+        float flux=drainRand(floor(seed.x*166.)+.052);
         float radius=r-(.066-.049*age)+.19*(seed.z-.5)*(.31+age);
         p.xz=float2(-50.26,6.05)+radius*dir*float2(1.,.86);
         p.y=top-4.905*age*age;
@@ -62,7 +66,8 @@ Rain rainVS(uint n:SV_VertexID) {
         float lens=smoothstep(2.1,7.5,d);
         float flare=.64+.56*seed.z;
         width=lerp(.94,1.87,bead)*lerp(1.53,.78,lens)*(fine?.84:1.);
-        opacity=wet*(.251+.612*bead)*flare*(.397+.856*lens)*(fine?.79:1.);
+        float outside=smoothstep(38.,76.,length(p.xz))*f.field.w;
+        opacity=wet*(.251+.612*bead)*flare*(.397+.856*lens)*(fine?.79:1.)*(1.-.27*outside);
         float3 fall=speed+.64*drift*cos(gust.x)+1.14*crosswind*cos(gust.y);
         trail=fall*(.013+.023*seed.z);
     } else if(id<24200) {
@@ -76,7 +81,7 @@ Rain rainVS(uint n:SV_VertexID) {
         float y=dock?3.078:4.589;
         float cycle=t*(.91+.33*seed.z)+seed.y;
         float age=frac(cycle);
-        float noise=rand1(anchor*77.+floor(cycle)*.074);
+        float noise=drainRand(anchor*77.+floor(cycle)*.074);
         p=float3(x+.052*(seed.z-.5),y-4.908*age*age,z+side*.026*seed.z);
         p.x+=age*(.034+.221*age);
         float d=length(p-f.eyeTime.xyz);

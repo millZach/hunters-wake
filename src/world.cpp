@@ -1,4 +1,5 @@
 #include "undertow/content.hpp"
+#include "undertow/foliage.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -11,7 +12,7 @@ namespace undertow {
 namespace {
 using Bytes = std::vector<std::byte>;
 namespace fs = std::filesystem;
-constexpr std::uint32_t worldId=0x32575455, sceneId=0x434d5455; // UTW2 / UTMC
+constexpr std::uint32_t worldId=0x33575455, sceneId=0x434d5455; // UTW3 / UTMC
 constexpr std::uint32_t maxVertices=7500000,maxIndices=26500000;
 static_assert(std::endian::native==std::endian::little && sizeof(Collider)==32);
 struct Header { std::uint32_t magic, size; std::uint64_t otherHash; };
@@ -82,6 +83,9 @@ Bytes load(const fs::path& name,std::uint32_t magic,std::uint64_t& id) {
 }
 void validate(const World& w) {
     auto valid=[](Vec3 v){return std::abs(v.x)<10000 && std::abs(v.y)<10000 && std::abs(v.z)<10000;};
+    require(!w.roofs.empty()&&w.roofs.size()<=65536,"Missing or excessive overhead geometry");
+    for(const auto& face:w.roofs)for(auto p:face)
+        require(valid(p)&&p.y>=3.85f,"Invalid overhead geometry");
     require(!w.solids.empty() && w.solids.size()<=4096,"Missing or excessive collision geometry");
     require(w.spawns[0].feet.z>w.divideZ && w.spawns[1].feet.z<w.divideZ,
             "The two spawns must lie on opposite sides of the preparation line");
@@ -131,6 +135,9 @@ std::uint64_t writeContent(const std::filesystem::path& p, const World& w, const
     validate(w);validate(s);
     Bytes b,m;
     append(b,w.divideZ);append(b,w.spawns);append(b,w.pickups);append(b,w.beacon);appendList(b,w.solids);
+    require(w.leafArea.size()==foliage::bytes,"Missing foliage volumes");
+    appendList(b,w.leafArea);
+    appendList(b,w.roofs);
     append(m,s.draws);append(m,s.bind);append(m,s.stationCore);appendList(m,s.vertices);appendList(m,s.indices);
     const auto wh=hash(b),mh=hash(m),id=combined(wh,mh);
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
@@ -139,10 +146,17 @@ std::uint64_t writeContent(const std::filesystem::path& p, const World& w, const
     return id;
 }
 World readWorld(const std::filesystem::path& p) {
-    World w;auto bytes=load(p,worldId,w.fingerprint);w.mapId=hash(bytes); Reader r{bytes};
+    World w;auto bytes=load(p,worldId,w.fingerprint);Reader r{bytes};
     w.divideZ=r.take<float>();w.spawns=r.take<decltype(w.spawns)>();w.pickups=r.take<decltype(w.pickups)>();
     w.beacon=r.take<Vec3>();
-    r.list(w.solids,4096);require(r.data.empty(),"Unexpected bytes in world");
+    r.list(w.solids,4096);
+    // Station replays depend only on the original station portion. The
+    // island folds the vegetation and roofs into its gameplay identifier.
+    w.mapId=hash(std::span<const std::byte>(bytes).first(bytes.size()-r.data.size()));
+    r.list(w.leafArea,foliage::bytes);
+    require(w.leafArea.size()==foliage::bytes,"Invalid foliage volumes");
+    r.list(w.roofs,65536);
+    require(r.data.empty(),"Unexpected world data");
     validate(w);return w;
 }
 Scene readScene(const std::filesystem::path& p,std::uint64_t fingerprint) {

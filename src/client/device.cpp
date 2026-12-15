@@ -1,5 +1,4 @@
 #include "device.hpp"
-#include "waterline.hpp"
 #include "lamp_field.hpp"
 #include <algorithm>
 #include <cstring>
@@ -22,7 +21,8 @@ Access dependency(VkImageLayout layout) {
         return {VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT|VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT};
     case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-        return {VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
+        return {VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT|VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
     case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
         return {VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT};
     case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
@@ -344,8 +344,11 @@ void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,cons
     for(auto& x:random) x=generator();
     noise=texture(std::as_bytes(std::span(random)),{256,256},VK_FORMAT_R8G8B8A8_UNORM);
     {
-        const Waterline mask(scene);
-        shore=texture(std::as_bytes(std::span(mask.pixels)),{Waterline::side,Waterline::side},VK_FORMAT_R8G8B8A8_UNORM);
+        Waterline mask(scene);
+        if(footing.land)mask.addIsland([&](float x,float z){return footing.land->soil(x,z);},footing.land->plants);
+        breakers=std::move(mask.breakers);
+        const auto height=std::uint32_t(mask.pixels.size()/Waterline::side);
+        shore=texture(std::as_bytes(std::span(mask.pixels)),{Waterline::side,height},VK_FORMAT_R8G8B8A8_UNORM);
     }
     {
         const LampField grid(scene);

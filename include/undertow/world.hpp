@@ -28,6 +28,10 @@ struct World {
     std::array<Vec3, supplyCount> pickups{};
     Vec3 beacon{1.8f,3.6f,-2.f};
     std::vector<Collider> solids;
+    // Opaque overhead faces that can be seen from higher island terrain.
+    using RoofFace=std::array<Vec3,3>;
+    std::vector<RoofFace> roofs;
+    std::vector<std::uint8_t> leafArea; // Foliage density for the island, shared across matches.
     std::shared_ptr<const Island> land;
 };
 // Throws std::runtime_error if the cooked content is invalid.

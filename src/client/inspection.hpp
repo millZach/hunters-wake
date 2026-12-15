@@ -10,7 +10,7 @@ struct Options {
     std::filesystem::path capture,replay,listen,recording,gallery;
     std::vector<std::wstring> studies;
     std::vector<std::uint32_t> ticks;
-    int fromTick{},pad{-2},audioDevice{-1};
+    int fromTick{},studyTime{-1},pad{-2},audioDevice{-1};
     bool listDevices{},speakers{},island{},setup{},localDuel{};
     std::wstring shot,side,camera=L"first";
     int width=1440,height=810,fps=120,frames{},seat{};
@@ -24,6 +24,9 @@ class Inspection {
     const World& world;
     const std::array<BindPose,2> rigs;
     std::vector<View> timeline;
+    bool cut(int frame) const {
+        return frame==0 || frame*timeline.size()/opt.frames!=(frame-1)*timeline.size()/opt.frames;
+    }
 public:
     Inspection(const Options&,const World&,const std::array<BindPose,2>&,View&);
     void begin(View&,int frame) const;

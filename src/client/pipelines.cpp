@@ -30,7 +30,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     const bool sun=pass==Sun || pass==SolidSun;
     const bool mesh=pass==Terrain || pass==Actor || pass==Hands || pass==Reflected || pass==Scenery || pass==MirrorScenery ||
                     pass==Mimic || pass==Foliage || pass==MirrorFoliage || pass==Stream || sun || pass==Prime;
-    const bool blended=pass==Rain || pass==Mimic || pass==Hud;
+    const bool blended=pass==Rain || pass==Falls || pass==Mimic || pass==Hud;
     VkVertexInputBindingDescription binding{0,pass==Hud?uint32_t(sizeof(UiVertex)):uint32_t(sizeof(Vertex)),VK_VERTEX_INPUT_RATE_VERTEX};
     const VkVertexInputAttributeDescription geo[]={
         {0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,position)},
@@ -53,7 +53,7 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
         vertex.pVertexAttributeDescriptions=pass==Hud?uiAttrs:geo;
     }
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-    ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    ia.topology=pass==Water?VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkPipelineViewportStateCreateInfo view{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     view.viewportCount=1;view.scissorCount=1;
     VkPipelineRasterizationStateCreateInfo r{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
@@ -76,6 +76,9 @@ VkPipeline Renderer::Impl::makePipeline(Pipeline pass,const char* vert,const cha
     attach.colorBlendOp=VK_BLEND_OP_ADD;
     attach.srcAlphaBlendFactor=VK_BLEND_FACTOR_ONE;
     attach.dstAlphaBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    // In spray use the spare alpha channel to attenuate contact shading
+    // of the rock behind the water, before temporal reconstruction.
+    if(pass==Falls)attach.srcAlphaBlendFactor=VK_BLEND_FACTOR_ZERO;
     attach.alphaBlendOp=VK_BLEND_OP_ADD;
     attach.colorWriteMask=pass==Prime?0:0xf;
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -116,7 +119,8 @@ void Renderer::Impl::makePipelines() {
                                 makePipeline(Reflected,"sceneVS","mirrorPS");
     pipes[Sky]=makePipeline(Sky,"skyVS","skyPS");
     pipes[Water]=makePipeline(Water,"waterVS","waterPS");
-    pipes[Stream]=makePipeline(Stream,"sceneryVS","streamPS");
+    pipes[Stream]=makePipeline(Stream,"streamVS","streamPS");
+    pipes[Falls]=makePipeline(Falls,"fallsVS","fallsPS");
     pipes[Rain]=makePipeline(Rain,"rainVS","rainPS");
     pipes[Temporal]=makePipeline(Temporal,"resolveVS","temporalPS");
     pipes[Resolve]=makePipeline(Resolve,"resolveVS","resolvePS");

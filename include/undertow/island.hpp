@@ -34,7 +34,7 @@ struct Island {
     std::array<Vec3,2> camps{};
     std::array<Vec3,herdSize> dens{};
     struct Cell {
-        std::vector<unsigned> solids,plants;
+        std::vector<unsigned> solids,plants,roofs;
         float low{1e3f},high{-1e3f};
     };
     std::vector<Cell> grid;

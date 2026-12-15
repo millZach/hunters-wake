@@ -38,7 +38,7 @@ void Telemetry::startFrame(Clock::time_point now,Clock::time_point deadline,bool
     }
     start=now;pending={};
 }
-void Telemetry::print(bool rendering,int cap) const {
+void Telemetry::print(bool rendering,int cap,std::string_view study) const {
     Json out={{"mode",rendering?"hidden_vulkan":"network_only"},{"cap_hz",cap},{"seat",seat},
         {"first_tick",firstTick},{"last_tick",lastTick},{"round",round},{"hunts_observed",releaseCount},
         {"results_observed",resultCount},{"snapshots",snapshots},{"gaps",interpolatedGaps},{"max_gap_ticks",worstGap},
@@ -58,6 +58,7 @@ void Telemetry::print(bool rendering,int cap) const {
     if(!replay)out["worst_freeze"]=explain(worstFreeze);
     if(!replay)out["discontinuities"]=Json::array();
     for(const auto& s:discontinuities)out["discontinuities"].push_back(explain(s));
+    if(!study.empty())out={{"mode","view_vulkan"},{"view",study},{"cap_hz",cap},{"interval_ms",distribution(interval)}};
     if(rendering) {
         out["present_mode"]=presentMode;
         constexpr const char* names[]={"total","shadow","reflection","opaque","water_rain","resolve_overlay"};
