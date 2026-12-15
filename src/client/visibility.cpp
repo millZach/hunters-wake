@@ -12,43 +12,71 @@ namespace {
 bool vegetation(std::uint32_t material) {
     return material==32 || material==44 || material==45;
 }
-// Use real rigged vertices for lower resolution passes. The representative
-// closest to each cell centre keeps its UVs, skin weights and material.
-// Close inspection and active first-person body parts retain the original mesh.
-Draw reducedHunter(const Scene& scene,Draw src,std::vector<std::uint32_t>& packed,float cell) {
+// Retain a real vertex (including UVs, normals, material and skin) per
+// cell. A scene uses one common grid across all visibility batches so the
+// same edge on two adjacent pieces cannot collapse in different directions.
+Draw reducedMesh(const Scene& scene,Draw src,std::vector<std::uint32_t>& packed,float cell,
+                 std::span<Visibility::Caster> station={}) {
+    if(!src.count)return {};
     struct Pick {std::uint32_t index;float score;};
     std::unordered_map<std::uint64_t,Pick> groups;
     groups.reserve(src.count/20);
     const auto key=[&](std::uint32_t index){
         const auto& v=scene.vertices[index];
         const auto& p=v.position;
-        const glm::vec3 pos=glm::vec3(p.x,p.y,p.z)/cell;
-        const glm::vec3 center=glm::round(pos);
+        const auto pos=glm::vec3(p.x,p.y,p.z)/cell;
+        const auto center=glm::round(pos);
         const auto axis=[](float f){return std::uint64_t(std::uint16_t(int(f)));};
         return std::pair{(std::uint64_t(v.material)<<48)|(axis(center.x)<<32)|
                         (axis(center.y)<<16)|axis(center.z),glm::dot(pos-center,pos-center)};
     };
-    // Rehashing an unordered_map preserves references to its elements.
-    // Cache the choice per shared vertex to avoid hashing every index again.
-    std::vector<const Pick*> selected(scene.vertices.size());
+    // Pointers into the map survive a rehash. Keep a compact direct lookup
+    // for this mesh, rather than a new entry per vertex of the whole island.
+    const auto begin=packed.begin()+src.first;
+    const auto [least,greatest]=std::minmax_element(begin,begin+src.count);
+    const auto first=*least;
+    std::vector<const Pick*> selected(*greatest-first+1);
     for(std::uint32_t i=src.first;i<src.first+src.count;++i) {
-        const auto index=scene.indices[i];
-        if(selected[index])continue;
+        const auto index=packed[i];
+        if(selected[index-first])continue;
+        if(!station.empty()) {
+            // The height field defines collision. Its relief, cutout leaves
+            // and the moving water and wind geometry remain untouched.
+            const auto material=scene.vertices[index].material;
+            if(material>=64 || vegetation(material))continue;
+        }
         const auto [code,d]=key(index);
         auto [it,inserted]=groups.try_emplace(code,Pick{index,d});
         if(!inserted && d<it->second.score)it->second={index,d};
-        selected[index]=&it->second;
+        selected[index-first]=&it->second;
     }
-    const auto vertex=[&](std::uint32_t i) {return selected[scene.indices[i]]->index;};
-    Draw result{std::uint32_t(packed.size()),0};
-    for(std::uint32_t i=src.first;i<src.first+src.count;i+=3) {
-        const auto a=vertex(i),b=vertex(i+1),c=vertex(i+2);
-        if(a!=b&&b!=c&&c!=a) {
-            packed.push_back(a);packed.push_back(b);packed.push_back(c);
+    const auto vertex=[&](std::uint32_t i) {
+        const auto index=packed[i];
+        const auto* pick=selected[index-first];
+        return pick?pick->index:index;
+    };
+    auto append=[&](Draw original) {
+        Draw result{std::uint32_t(packed.size()),0};
+        for(std::uint32_t i=original.first;i<original.first+original.count;i+=3) {
+            const auto a=vertex(i),b=vertex(i+1),c=vertex(i+2);
+            if(a!=b&&b!=c&&c!=a) {
+                packed.push_back(a);packed.push_back(b);packed.push_back(c);
+            }
         }
+        result.count=std::uint32_t(packed.size())-result.first;
+        if(result.count==original.count && station.empty()) {
+            packed.resize(result.first);
+            return original;
+        }
+        return !result.count&&station.empty()?original:result;
+    };
+    if(station.empty())return append(src);
+    for(auto& batch:station) {
+        const auto material=scene.vertices[packed[batch.draw.first]].material;
+        if(!batch.moves && material<64)batch.distant=append(batch.draw);
+        else batch.distant=batch.draw;
     }
-    result.count=std::uint32_t(packed.size())-result.first;
-    return result.count?result:src;
+    return {};
 }
 }
 TideRows tideRows(const glm::mat4& inverse,vec3 eye,const World& world,float water) {
@@ -274,6 +302,13 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         dst+=count;
     }
     if(dst!=site.first+site.count)throw std::logic_error("Station index count changed during partition");
+    distantProps={};
+    if(scene.tributary.count) {
+        reducedMesh(scene,site,packed,districtCell,casters);
+        for(Asset a:{Camp,Bower,Wood,Fibre,Glass,Ring,BearBody,BearHead,BearJaw,
+                     BearFL,BearFR,BearBL,BearBR,HallSteps,Rainbreak})
+            distantProps[a]=reducedMesh(scene,scene.draws[a],packed,propCell);
+    }
     for(unsigned role=0;role<firstPerson.size();++role) {
         Draw draw{};
         draw.first=std::uint32_t(packed.size());
@@ -293,9 +328,9 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         }
         draw.count=std::uint32_t(packed.size())-draw.first;
         firstPerson[role].partition(scene,packed,draw);
-        silhouette[role]=reducedHunter(scene,actor,packed,.018f);
-        midDetail[role]=reducedHunter(scene,actor,packed,mediumCell);
-        nearDetail[role]=reducedHunter(scene,actor,packed,nearCell);
+        silhouette[role]=reducedMesh(scene,actor,packed,.018f);
+        midDetail[role]=reducedMesh(scene,actor,packed,mediumCell);
+        nearDetail[role]=reducedMesh(scene,actor,packed,nearCell);
     }
     return packed;
 }
@@ -314,7 +349,7 @@ void Visibility::collectSun(std::vector<Draw>& out,const Frustum& clip,bool movi
 }
 
 void Visibility::surfaces(Surfaces& lists,std::span<const std::uint32_t> visible,
-                          const Frustum& clip,float minimumY) const {
+                          const Frustum& clip,float minimumY,bool distant) const {
     lists.solid.clear();
     lists.leaves.clear();
     for(auto i:visible) {
@@ -323,7 +358,8 @@ void Visibility::surfaces(Surfaces& lists,std::span<const std::uint32_t> visible
             const auto& span=casters[k];
             if(span.center.y+span.extent.y<minimumY || !clip.sees(span.center,span.extent))continue;
             auto& out=span.moves?lists.leaves:lists.solid;
-            const auto part=span.draw;
+            const auto part=distant?span.distant:span.draw;
+            if(!part.count)continue;
             if(!out.empty() && out.back().first+out.back().count==part.first)
                 out.back().count+=part.count;
             else out.push_back(part);

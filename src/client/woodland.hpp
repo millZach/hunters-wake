@@ -126,6 +126,14 @@ struct Stands {
     void collect(const Island& island,const Frustum& fr,vec3 eye,bool reflected,bool shadow,bool overview) {
         for(auto& l:lists)l.clear();
         auto add=[&](Asset id,Planted p){lists[id-Fir0B].push_back(p);};
+        // Four signed local slopes keep opposite sides of a root ball or a
+        // grass clump on the ground even at the crown of a narrow ridge.
+        auto grades=[&](vec3 point,float span) {
+            auto rise=[&](float x,float z) {
+                return (island.elevation(point.x+x*span,point.z+z*span)-point.y)/span;
+            };
+            return vec4(rise(1,0),rise(0,1),rise(-1,0),rise(0,-1));
+        };
         for(int j=0;j<Island::cz;++j)for(int i=0;i<Island::cx;++i) {
             const auto& cell=island.grid[j*Island::cx+i];
             if(cell.plants.empty())continue;
@@ -141,24 +149,16 @@ struct Stands {
                 const float r=glm::length(at-eye),s=p.scale;
                 const bool tree=p.kind<=Growth::Snag;
                 const bool rock=p.kind==Growth::Boulder;
-                const float scatter=float((id*177701u)>>24u)*(1.f/255.f);
+                const float scatter=float((id*2654435761u)>>24u)*(1.f/255.f);
                 const float dist=r*(reflected?2.41f:shadow?1.63f:1.f)*(.94f+.12f*scatter);
                 if(!tree&&!rock&&dist>(p.kind==Growth::Brush?52.f:p.kind==Growth::Fern?43.f:27.f))continue;
                 if(rock && dist>163.f&&!overview)continue;
-                const vec3 extent=tree?vec3(5.88f,11.73f,5.88f)*s:vec3(2.2f*s);
-                if(!fr.sees(at+vec3(0,tree?9.4f*s:.36f*s,0),extent))continue;
+                const vec3 extent=tree?vec3(6.76f,14.45f,6.76f)*s:vec3(2.2f*s);
+                if(!fr.sees(at+vec3(0,tree?12.63f*s:.36f*s,0),extent))continue;
                 Planted instance{{at,s},{std::cos(p.yaw),std::sin(p.yaw),.815f+.372f*scatter,0}};
                 if(tree) {
                     const unsigned level=dist<(shadow?16.f:reflected?16.f:23.f)?0:dist<76.f?1:2;
-                    // Pin only the flare to the bank. Separate uphill and downhill
-                    // samples keep the long roots grounded at stream edges and ridges.
-                    if(!level) {
-                        const float span=1.27f*s;
-                        auto grade=[&](float dx,float dz) {
-                            return (island.elevation(at.x+dx*span,at.z+dz*span)-at.y)/span;
-                        };
-                        instance.grade=vec4(grade(1,0),grade(0,1),grade(-1,0),grade(0,-1));
-                    }
+                    if(!level)instance.grade=grades(at,1.27f*s);
                     // Change the crown without shrinking the collision trunk.
                     instance.turn.w=(.731f+.579f*float(((id*308782289u)>>16u)&255u)/255.f)*(level==2?1.156f:level==1?1.07f:1.f);
                     if(p.kind==Growth::Snag)add(Asset(Snag0B+level),instance);
@@ -176,8 +176,16 @@ struct Stands {
                 }
                 else if(p.kind==Growth::Fern)add(id&1?BrackenA:BrackenB,instance);
                 else if(p.kind==Growth::Brush)add(id&1?BrushA:BrushB,instance);
-                else add(Tuft,instance);
-                if(!shadow&&!reflected&&dist<17.f&&!tree)add(Scree,instance);
+                else {
+                    instance.grade=grades(at,.63f*s);
+                    add(Tuft,instance);
+                }
+                if(!shadow&&!reflected&&dist<17.f&&!tree) {
+                    instance.root.y=at.y;
+                    instance.turn.w=0;
+                    instance.grade=grades(at,.82f*s);
+                    add(Scree,instance);
+                }
                 // The survey plants above drive concealment. Small clumps
                 // below the ankle follow them without adding collision.
                 if(!shadow&&!reflected&&dist<29 && p.base.y>.43f) {
@@ -193,11 +201,13 @@ struct Stands {
                         if(y<.39f||std::abs(y-at.y)>1.56f)continue;
                         const float h=(code>>16)/65535.f;
                         const float fade=std::clamp((29.f-dist)*.275f,0.f,1.f);
-                        const bool fern=j==1&&(tree||rock||p.kind==Growth::Fern)&&h>.31f;
+                        const bool fern=(j==1&&(tree||rock||p.kind==Growth::Fern)&&h>.21f)
+                            ||(j==3&&tree&&h>.68f);
                         const float size=(.42f+.74f*h)*fade;
                         if(size<.11f)continue;
-                        add(fern?(code&256u?BrackenA:BrackenB):Tuft,
-                            {{root.x,y-.008f,root.z,size},{ca,sa,.84f+.45f*rnd,0}});
+                        Planted small{{root.x,y-.008f,root.z,size},{ca,sa,.79f+.48f*rnd,0}};
+                        if(!fern)small.grade=grades({root.x,y,root.z},.63f*size);
+                        add(fern?(code&256u?BrackenA:BrackenB):Tuft,small);
                     }
                 }
             }

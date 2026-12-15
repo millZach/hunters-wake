@@ -200,6 +200,28 @@ int main() try {
     if(visible.solid.size()!=1 || visible.solid[0].first!=0 || visible.solid[0].count!=1152*3 ||
        visible.leaves.size()!=1 || visible.leaves[0].first!=1152*3 || visible.leaves[0].count!=3)
         throw std::runtime_error("Close shadows mixed alpha-tested foliage with rigid casters");
+    // A bolt below one pixel may collapse in the distance. A wind-cut
+    // leaf and even the smallest triangle of the shared ground must survive.
+    Scene district;
+    for(unsigned material:{1u,32u,64u}) {
+        const auto start=std::uint32_t(district.vertices.size());
+        for(Vec3 p:{Vec3{.006f,.002f,.41f},Vec3{.011f,.002f,.41f},Vec3{.006f,.009f,.41f}})
+            district.vertices.push_back({p,{},0,material});
+        district.indices.insert(district.indices.end(),{start,start+1,start+2});
+    }
+    district.draws[Station]={0,9};
+    district.tributary={9,3};
+    district.indices.insert(district.indices.end(),{6,7,8});
+    const auto distantIndices=vis.partition(district);
+    vis.collect(cells,camera,{0,0,0},-1.f);
+    vis.surfaces(visible,cells,camera,-1.f,true);
+    if(visible.solid.size()!=1 || visible.solid.front().count!=3 ||
+       distantIndices[visible.solid.front().first]!=6 || visible.leaves.size()!=1 ||
+       distantIndices[visible.leaves.front().first]!=3 || distantIndices[district.tributary.first]!=6)
+        throw std::runtime_error("District reduction changed terrain, stream or foliage");
+    vis.surfaces(visible,cells,camera,-1.f);
+    if(visible.solid.size()!=2 || distantIndices[visible.solid.front().first]!=0)
+        throw std::runtime_error("Close approach did not restore district detail");
     // A post crosses all tide levels, a hanging section only the two
     // highest. Neither the floor nor an unplaced asset can emit foam.
     Scene coast;

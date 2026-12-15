@@ -39,6 +39,7 @@ struct Visibility {
         Draw draw;
         bool moves;
         glm::vec3 center{},extent{};
+        Draw distant{};
     };
     std::vector<Caster> casters;
     // The wide projection and static scene are fixed for the map lifetime.
@@ -48,7 +49,9 @@ struct Visibility {
     // survivors. Keep the cell and material ordering of the colour pass.
     struct Surfaces { std::vector<Draw> solid,leaves; };
     void surfaces(Surfaces&,std::span<const std::uint32_t> visible,
-                  const Frustum&,float minimumY) const;
+                  const Frustum&,float minimumY,bool distant=false) const;
+    static constexpr float districtCell=.078f, propCell=.031f;
+    std::array<Draw,AssetCount> distantProps{};
     static constexpr float mediumCell=.007f, nearCell=.0031f;
     std::array<Draw,hunterBodies.size()> silhouette{},midDetail{},nearDetail{};
     std::array<BodyRanges,hunterBodies.size()> firstPerson;

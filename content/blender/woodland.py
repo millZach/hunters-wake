@@ -15,6 +15,81 @@ def sprig(a,b,width,shade,turn):
          uv=[(u,.445),(v,.445),(v,.031),(u,.031)])
 
 
+def old_growth(bark,axis,width,radius,height,rings,species):
+    """A buttressed bole with flutes continuous to the large surface roots."""
+    up=V((0,1,0))
+    rng=Random(471811+species*221)
+    count=(6,8,5,4)[species]
+    phase=rng.uniform(0,tau)
+    lobes=[]
+    for j in range(count):
+        a=phase+tau*(j+rng.uniform(-.26,.26))/count
+        lobes.append((a,rng.uniform(.43,1.02),rng.uniform(.17,.32),
+                      rng.uniform(-.71,.71),rng.uniform(.69,1.39)))
+    pts=[];faces=[]
+    turns=38
+    for layer,t in enumerate(rings):
+        y=max(0.,height*t)
+        foot=math.exp(-y*1.9)
+        for j in range(turns):
+            a=tau*j/turns
+            d=V((cos(a),0,sin(a)))
+            ripple=.03*sin(7*a+.63*y)+.022*cos(12*a+.23*y)+.047*cos(3*a+.53*t)
+            relief=0.
+            for angle,strength,spread,drift,rise in lobes:
+                da=a-angle-.117*drift*min(y,3.)
+                fold=math.exp((cos(da)-1.)/(spread*spread))
+                relief+=strength*fold*math.exp(-y/(.38*rise))
+            r=width(t)*(1.+ripple-.183*foot+.42*relief)
+            pts.append(axis(t)+d*r)
+            if layer:
+                b=(layer-1)*turns+j
+                c=(layer-1)*turns+(j+1)%turns
+                faces.append((b,b+turns,c+turns,c))
+    geom(bark,pts,faces,True)
+
+    # The ridge comes out of a flute in the trunk, bends around a stone
+    # and divides into thinner laterals before it disappears underground.
+    for a,strength,spread,drift,rise in lobes:
+        d=V((cos(a),0,sin(a)));s=V((-d.z,0,d.x))
+        length=radius*rng.uniform(3.2,6.16)*(.63+.47*strength)
+        breadth=radius*strength
+        bend=rng.uniform(.058,.186)
+        base=rng.uniform(-.049,.029)
+        def run(u):
+            return d*(radius*.68+length*u)+s*(drift*length*u*u+
+                bend*(sin(u*7.+drift)-sin(drift))*u)
+        cross=((0,.937,.39,.64),(.04,.624,.55,.72),(.106,.37,.66,.71),
+               (.16,.244,.682,.74),(.28,.098,.571,.72),(.41,.05,.459,.562),
+               (.53,.047,.39,.499),(.65,.02,.32,.445),(.79,-.022,.276,.319),
+               (.91,-.035,.188,.255),(1.,-.116,.131,.194),(1.085,-.26,.047,.069))
+        ridge=[];faces=[];sections=10
+        for k,(u,h,w,thick) in enumerate(cross):
+            center=run(u)+up*(h*(.63+.47*rise)+base+.024*sin(14*u))
+            along=(run(u+.015)-run(u-.015)).normalized()
+            side=V((-along.z,0,along.x))
+            for j in range(sections):
+                theta=tau*j/sections
+                scale=breadth*(1.+.12*cos(theta*3.+u*2.34)+.07*sin(theta*5.+u*11.))
+                ridge.append(center+scale*(side*cos(theta)*w+up*sin(theta)*thick))
+                if k:
+                    i=(k-1)*sections+j
+                    q=(k-1)*sections+(j+1)%sections
+                    faces.append((i,i+sections,q+sections,q))
+        geom(bark,ridge,faces,True)
+        for j in range(3):
+            u=rng.uniform(.32,.69)
+            angle=rng.choice((-1,1))*rng.uniform(.45,.96)
+            step=length*rng.uniform(.21,.41)
+            tangent=d*cos(angle)+s*sin(angle)
+            fork=run(u)
+            path=[fork+up*.031,fork+tangent*step*.36+up*.044,
+                  fork+tangent*step*.61+d*.064-up*.01,
+                  fork+tangent*step*.78+d*.143-up*.042,
+                  fork+tangent*step*.91+d*.18-up*.129]
+            strand(bark,path,[breadth*r for r in (.244,.185,.143,.078,.019)],6)
+
+
 def evergreen(species,level):
     seq=('FIR','CEDAR','PINE','SNAG')[species]
     up=V((0,1,0))
@@ -22,10 +97,10 @@ def evergreen(species,level):
     snag=species==3
     bark=(5,('4a3c34','46392c','574834','706660')[species])
     colors=(('2e4938','2b4132','3d5236'),('3a4929','475b31','344529'),('263e38','1f382b','364635'))[species%3]
-    height=(16.3,19.6,16.7,9.6)[species]
+    height=(21.6,24.9,22.1,12.1)[species]
     radius=(.292,.369,.292,.25)[species]
     spread=(3.4,4.1,3.63,1.81)[species]
-    base=(.236,.271,.401,.23)[species]
+    base=(.214,.227,.348,.194)[species]
     rng=Random(22107+species*617)
     lean=rng.uniform(-1.12,1.29)
     def axis(t):
@@ -35,24 +110,13 @@ def evergreen(species,level):
     set_group(f'{seq}{level}B')
     knots=((-1.5,-.11,.14,.36,.65,1.,1.5,2.,3.,4.,6.,9.),(-1.41,.6,3.,7.),(-1.53,5.))[level]
     rings=[y/height for y in knots if y<height*.85]+[.822,.948,1.]
-    strand(bark,[axis(t) for t in rings],[width(t) for t in rings],(13,7,4)[level])
-    if level==0:
-        # Live root flares and the torn stubs of older branches. Moss
-        # follows the high side of each large root into the soil.
+    if level:
+        strand(bark,[axis(t) for t in rings],[width(t) for t in rings],(0,8,5)[level])
+    else:
+        old_growth(bark,axis,width,radius,height,rings,species)
         sub=Random(417+41*species)
-        for j in range(9):
-            a=j*2.4+sub.uniform(-.3,.3)
-            d=V((sin(a),0,cos(a)))
-            s=V((-d.z,0,d.x))
-            z=radius*sub.uniform(2.7,5.3)
-            points=[axis(.019),d*radius*.76+up*.31,
-                    d*radius*1.54+s*.073+up*.133,d*z*.68+up*.013+s*.077,
-                    d*z+s*.113-up*.208,d*z*1.16-up*.562]
-            strand(bark,points,[radius*k for k in (.81,.599,.53,.311,.217,.066)],8)
-            strand((15,'575936'),[p+up*radius*k for p,k in zip(points[1:5],(.45,.473,.285,.17))],
-                   [radius*t for t in (.135,.159,.158,.055)],6)
-        for j in range(26):
-            t=sub.uniform(.034,.319)
+        for j in range(16):
+            t=sub.uniform(.076,.319)
             a=j*2.441
             p=axis(t);d=V((sin(a),sub.uniform(-.51,.76),cos(a)))
             tube(bark,p,p+d*sub.uniform(.229,.791),sub.uniform(.022,.056),6,.008)
@@ -143,17 +207,35 @@ def evergreen(species,level):
 def meadow():
     rng=Random(71660)
     set_group("TUFT")
-    for i in range(74):
-        a=rng.uniform(-pi,pi)
-        d=V((cos(a),0,sin(a)))
-        start=d*rng.uniform(.01,.66)
-        start.y=-.118
-        wind=rng.uniform(.098,.34);height=rng.uniform(.24,.491)
-        q=start+d*wind*.37+V((0,height*.72+.082,0))
-        tip=start+d*wind+V((.041,height+.074,0))
-        side=V((-d.z,0,d.x))*rng.uniform(.007,.025)
-        geom((15,rng.choice(('83823e','697641','627234','99814b'))),
-             [start-side,start+side,q+side*.69,q-side*.69,tip],[(0,1,2,3),(3,2,4)])
+    up=V((0,1,0))
+    # Tufts are several overlapping rosettes. Each blade stays planted at
+    # the pale sheath, twists in the wind and curls down under its own weight.
+    for clump in range(7):
+        center=rng.uniform(-pi,pi)
+        crown=V((cos(center),0,sin(center)))*rng.uniform(.03,.58)
+        size=rng.uniform(.18,.49)
+        tint=rng.choice(('727732','777844','4c693e','406138','687438','948245'))
+        for leaf in range(11):
+            a=leaf*2.4+center+rng.uniform(-.33,.33)
+            d=V((cos(a),0,sin(a)));s=V((-d.z,0,d.x))
+            curl=(leaf+rng.random())/11
+            start=crown+d*(.018+.096*curl)-up*.064
+            h=size*rng.uniform(.54,1.09)
+            length=h*(.216+curl*.97)
+            lean=rng.uniform(-.31,.32)
+            width=rng.uniform(.004,.014)
+            points=[];uv=[]
+            for t,w in ((0.,.64),(.384,1.),(.76,.465),(1.,.0)):
+                p=start+d*length*t**1.64+s*lean*h*t*t+up*(.054+h*(1.88*t-(.60+.81*curl)*t*t))
+                if w:
+                    side=(s+.34*t*d+(.13+lean)*t*up)*width*w
+                    points.extend((p-side,p+side))
+                    uv.extend(((0.,t),(1.,t)))
+                else:
+                    points.append(p)
+                    uv.append((.5,1.))
+            geom((12,tint),points,[(0,1,3,2),(2,3,5,4),(4,5,6)],True,uv)
+    rng=Random(55109)
     set_group("LITTER")
     for i in range(16):
         a=rng.uniform(-pi,pi);p=V((sin(a),0,cos(a)))*rng.uniform(0.,.51)
@@ -179,6 +261,38 @@ def meadow():
         strand((5,'4d3726'),[p,q*.535+V((.03,.092,0)),q*1.04],[.016,.011,.006],4)
 
 
+def sword_fern(i):
+    """Fold a glistening blade along both sides of a curved central rib.
+    Each chart uses one complete frond on the fern_02 scan."""
+    set_group(f'BRACKEN{i}_fronds')
+    rng=Random(734171+237*i)
+    up=V((0,1,0))
+    for j in range(17):
+        a=j*2.4+rng.uniform(-.32,.32)
+        d=V((cos(a),0,sin(a)));s=V((-d.z,0,d.x))
+        layer=(j+rng.random())/17
+        width=rng.uniform(.076,.137)*(.8+.38*layer)
+        true_length=rng.uniform(.75,1.36)*(.47+.67*layer)
+        height=rng.uniform(.46,.82)
+        twist=rng.uniform(-.6,.6)
+        shade=rng.choice(('395431','526835','3a5739','485835'))
+        u,l,r,base,end=(.166,.081,.248,.957,.097) if j%2 else (.39,.309,.47,.785,.017)
+        points=[];uv=[];faces=[]
+        for k in range(9):
+            t=k/8.
+            p=(.047+true_length*t**1.28)*d+s*twist*.156*sin(4.*t)*t
+            p.y=height*(1.84*t-(.7+layer*.94)*t*t)-.045
+            mid=len(points)+1
+            across=width*(s+up*(twist*t+.057*sin(a+6.*t)))
+            valley=up*width*(.13+.117*sin(a+2.1*t))
+            points.extend((p-across+valley,p,p+across+valley))
+            v=base+(end-base)*t
+            uv.extend(((l,v),(u,v),(r,v)))
+            if k:
+                faces.extend(((mid-4,mid-1,mid,mid-3),(mid-3,mid,mid+1,mid-2)))
+        geom((44,shade),points,faces,True,uv)
+
+
 def undergrowth():
     src=Path(__file__).resolve().parent/'parts'/'tidelands.glb'
     bpy.ops.import_scene.gltf(filepath=str(src),merge_vertices=True)
@@ -196,6 +310,7 @@ def undergrowth():
         ob.matrix_world=(Matrix.Translation(g.blender(p)) @ Matrix.Rotation(yaw,4,'Z') @
                          Matrix.Rotation(roll,4,'X') @ Matrix.Diagonal((*scale,1.)))
     for i in range(2):
+        sword_fern(i)
         add(f'BRACKEN{i}_a','fern_02_'+('b','c')[i],(0,-.09,0),(2.21,2.36,2.55),i*2.41)
         for j in range(3):
             a=2.4*j+i*.76

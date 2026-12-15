@@ -299,6 +299,14 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     DrawData mimicPose{};
     VkDeviceSize batchOffset=0;
     std::uint32_t planted=0;
+    const float focal=.5f*float(size.height)/std::tan(glm::radians(v.lensAngle())*.5f);
+    // At island distances, bolts and individual strands can be smaller
+    // than one pixel. The long lens and a higher resolution automatically
+    // bring the district and its props back to full detail sooner.
+    const auto stationEdge=glm::max(glm::abs(v.eye-vec3(-15,4,-2))-vec3(53,24,34),vec3(0));
+    const float districtRange=glm::length(stationEdge);
+    const bool distant=footing.land && districtRange>std::max(67.f,1.53f*focal*Visibility::districtCell);
+    const float propRange=std::max(26.f,1.62f*focal*Visibility::propCell);
     auto geometry=[&](Pipeline pass,bool nearTile=false,bool deck=false,TideRows rows=TideRows{}){
         pipeline(pass);
         const float mirror=nearTile?2.f:deck?3.f:pass==Reflected?1.f:0.f;
@@ -338,7 +346,12 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             const DrawData d{model,{mirror,rig<0?material:float(rig+1),speed,cycle}};
             if(rig<0) {
                 push(d);
-                const Draw range=a==Cover && speed<.5f?visibility.steelCover:draws[a];
+                Draw range=a==Cover && speed<.5f?visibility.steelCover:draws[a];
+                if(auto farRange=visibility.distantProps[a];farRange.count) {
+                    const auto at=a==HallSteps?vec3(-36,2.16f,6.6f):vec3(model[3]);
+                    if(glm::distance(at,v.eye)>propRange+(a==HallSteps?18.f:3.f))
+                        range=farRange;
+                }
                 issue(range);
                 return;
             }
@@ -367,7 +380,6 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 // output resolution buys back detail at the same distance.
                 const vec3 at=vec3(model[3])+vec3(0,.94f,0);
                 const float nearSide=glm::distance(v.eye,at)-1.03f;
-                const float focal=.5f*float(size.height)/std::tan(glm::radians(v.lensAngle())*.5f);
                 const bool echo=speed>1.5f;
                 auto range=draws[a];
                 if(nearSide>std::max(8.5f,1.27f*focal*Visibility::mediumCell))range=visibility.midDetail[role];
@@ -416,7 +428,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             }
         }
         if(pass==Terrain)stamp(6);
-        if(pass==Terrain && visibility.occluders.count) {
+        if(pass==Terrain && !distant && visibility.occluders.count) {
             push({mat4(1),{mirror,float(Station),0.f,0.f}});
             pipeline(Prime);
             issue(visibility.occluders);
@@ -503,7 +515,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             visibility.collect(visible,frustum,v.eye,floor);
             // Rigid casters need only their positions. Keep moving foliage
             // in the masked pipeline in both light and camera space.
-            visibility.surfaces(visibleStation,visible,frustum,floor);
+            visibility.surfaces(visibleStation,visible,frustum,floor,distant);
             if(pass==Sun)pipeline(SolidSun);
             batch(visibleStation.solid);
             if(pass==Terrain)stamp(7);

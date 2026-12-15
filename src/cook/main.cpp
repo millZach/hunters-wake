@@ -84,8 +84,8 @@ void appendMesh(Scene& target,const cgltf_node& n,int body) {
         const auto joints=cgltf_find_accessor(&prim,cgltf_attribute_type_joints,0);
         const auto weights=cgltf_find_accessor(&prim,cgltf_attribute_type_weights,0);
         const auto uv=cgltf_find_accessor(&prim,cgltf_attribute_type_texcoord,0);
-        if((kind==32 || (kind>=42 && kind<=45)) && !uv)
-            throw std::runtime_error("Shore mesh requires atlas coordinates");
+        if((kind==32 || kind==12 || (kind>=42 && kind<=45)) && !uv)
+            throw std::runtime_error("Vegetation and scanned surfaces require texture coordinates");
         const auto colors=cgltf_find_accessor(&prim,cgltf_attribute_type_color,0);
         std::array<std::uint32_t,jointCount> palette{};
         if(body>=0) {

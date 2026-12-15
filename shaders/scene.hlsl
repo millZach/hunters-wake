@@ -108,7 +108,8 @@ void bend(inout float3 p,InVertex v) {
     }
     if(v.kind==44 || v.kind==45) {
         float gust=sin(f.eyeTime.w*1.97+p.x*.52+.29*p.z)+.47*sin(3.7*f.eyeTime.w+p.z*2.6);
-        p.xz+=float2(.015,-.011)*gust*sqrt(saturate(v.uv.y));
+        float tip=v.kind==44?1.-saturate(v.uv.y):saturate(v.uv.y);
+        p.xz+=float2(.015,-.011)*gust*tip;
         return;
     }
     if(v.kind!=32)return;
@@ -302,6 +303,16 @@ float3 growAt(inout float3 p,inout float3 n,uint id) {
         float crown=smoothstep(1.5,6.4,p.y);
         p.y+=flare*(bed-.034*length(p.xz))+.75*crown*(1.-tree.turn.w);
         p.xz*=lerp(1.,tree.turn.w,crown);
+    } else if(tree.turn.w==0.) {
+        // Roots and litter follow the slope. Only the raised edges of a
+        // blade can bend. Also runs in the depth-only shadow pipeline.
+        float height=p.y;
+        p.y+=dot(max(float4(p.xz,-p.xz),0.),tree.grade);
+        if(height>.08 && any(tree.grade)) {
+            float2 world=p.xz*tree.root.w+tree.root.xz;
+            float breeze=sin(f.eyeTime.w*1.97+world.x*.52+.29*world.y);
+            p.xz+=float2(.025,-.014)*breeze*smoothstep(.08,.46,height);
+        }
     }
     if(tree.turn.w<0.){p.y*=-tree.turn.w;n.y/=-tree.turn.w;n=normalize(n);}
     p=p*tree.root.w+tree.root.xyz;
@@ -309,6 +320,7 @@ float3 growAt(inout float3 p,inout float3 n,uint id) {
     return tree.turn.z;
 }
 Surface woodlandVS(InVertex v,uint id) {
+    if(v.kind==5)v.uv=float2(length(v.p.xz),v.p.y);
     float3 shade=growAt(v.p,v.n,id);
     Surface s=transformSurface(v,false);
     s.color*=shade;
@@ -561,6 +573,31 @@ float cloudKey(float3 p) {
     return (.16+.84*smoothstep(.33,.726,v))*(1.-.65*smoothstep(.68,1.5,f.sun.w));
 }
 
+// Broadleaf highlights break up along each vein. Read the same frond atlas
+// as the alpha test so the wet line follows a leaf as the wind moves it.
+float3 waxedLeaf(Surface i,float3 view,float3 base,float depth,float open) {
+    float2 st=i.uv;
+    float4 detail=reliefMap.Sample(wrapSampler,float3(st,i.kind==44?14:15));
+    float3 normal=normalize(i.normal);
+    if(dot(view,normal)<0)normal=-normal;
+    float3 a=ddx(i.pos),b=ddy(i.pos);
+    float2 s=ddx(st),t=ddy(st);
+    float parity=s.x*t.y>s.y*t.x?1.:-1.;
+    float3 u=unitOr(a*t.y-b*s.y,float3(1,0,0))*parity;
+    float3 v=unitOr(b*s.x-a*t.x,float3(0,0,1))*parity;
+    float2 bump=detail.rg*2.-1.;
+    float3 m=normalize(normal+.82*(u*bump.x+v*bump.y));
+    float3 reflected=reflect(-view,m);
+    float pointing=saturate(abs(dot(view,m)));
+    float rim=pow(1.-pointing,3.);
+    float vein=.54+.46*smoothstep(.28,.74,detail.b);
+    float gloss=.031+.23*rim;
+    float bead=pow(saturate(dot(reflected,normalize(float3(.24,.90,.38)))),15.);
+    float catchlight=gloss*smoothstep(-.17,.56,reflected.y)+.14*bead;
+    float visibleRange=1.-smoothstep(11.,31.,depth);
+    return base*(.83+.21*detail.b)+float3(.55,.73,.8)*vein*visibleRange*catchlight*(.63+.58*open);
+}
+
 // Only the wind-driven meshes test alpha. All rigid scenery can use
 // early depth tests without holes in the canopy or the underlying rocks.
 float3 greenery(Surface i, bool mirror) {
@@ -587,6 +624,10 @@ float3 greenery(Surface i, bool mirror) {
         green*=lerp(.42,1.,smoothstep(.006,.274,p.y));
         green*=1.+breakthrough*open*float3(.578,.459,.174)*(.58+.57*top);
         green+=float3(.104,.094,.032)*breakthrough*pow(saturate(dot(f.sun.xyz,-view)),2)*open;
+        if(f.field.w>.5) {
+            green=lerp(green,green*float3(.744,1.041,1.19),i.kind==44?.83:.33);
+            green=waxedLeaf(i,view,green,depth,open);
+        }
         return fogAt(p,green,depth);
     } else {
         float4 sprig=needles(i.uv);
@@ -610,8 +651,30 @@ float3 greenery(Surface i, bool mirror) {
         foliage+=float3(.045,.062,.072)*tip*tip*horizon*(.42+.58*facing);
         foliage*=1.+float3(.57,.454,.259)*breakthrough*(.19+.81*horizon)*(.53+.62*tip);
         foliage+=float3(.125,.11,.053)*thin*breakthrough*horizon;
+        float3 n=normalize(i.normal+.62*(tex.rgb-.5));
+        float bead=smoothstep(.57,.92,abs(dot(n,normalize(f.sun.xyz+view))));
+        foliage+=float3(.022,.048,.055)*tip*bead*(.55+.69*tex.b);
         return fogAt(p,foliage,depth);
     }
+}
+
+// Thin, two-sided grass takes light through the tip. Treating it like a
+// wet solid washes out the green and leaves a row of bright square stalks.
+float3 marshGrass(Surface i,float3 n,float3 view,float depth) {
+    float t=saturate(i.uv.y);
+    float3 p=i.pos;
+    float brightness=smoothstep(0.,.91,t);
+    float stem=1.-abs(i.uv.x*2.-1.);
+    float sun=visibility(p,float3(0,1,0));
+    float gap=cloudKey(p);
+    float back=pow(saturate(dot(f.sun.xyz,-view)),3.);
+    float3 tip=lerp(i.color*float3(.67,.79,.55),i.color,brightness);
+    float3 grass=tip*(.33+.52*brightness+.20*sun+.173*stem);
+    grass*=.75+.265*abs(dot(n,f.sun.xyz));
+    grass+=float3(.091,.119,.038)*brightness*back*(.35+sun);
+    grass+=float3(.053,.072,.079)*brightness*pow(1.-saturate(dot(n,view)),3.);
+    grass*=1.+float3(.53,.442,.149)*sun*gap;
+    return fogAt(p,grass,depth);
 }
 
 // Forest soil, washed aggregate and the darker saturated river margins.
@@ -679,6 +742,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
     if(!hunter && i.kind==64)return forestFloor(i,n,eye,depth,mirror);
+    if(!hunter && i.kind==12)return marshGrass(i,n,view,depth);
     if(!hunter && !mirror && i.kind==61) {
         // The collecting pool and the landing share an elevation. Reuse
         // the upper reflection tile, perturbing it with falling run-off.
@@ -990,6 +1054,28 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         }
         float snow=smoothstep(50,71,p.y+21*(tm-.5))*smoothstep(.49,.89,n.y+tm*.22);
         c=lerp(c,float3(.695,.754,.78),snow);
+    } else if(!hunter && i.kind==5 && item.animation.y<0.) {
+        // Wet cambium under the firs. Use height above each tree's own
+        // footing, so the lichen line follows the bank rather than sea level.
+        float foot=1.-smoothstep(.14,1.83,i.uv.y+.24*(large-.5));
+        float crown=saturate(.37+.52*up+.45*foot);
+        float2 st=float2(p.x+.592*p.z,p.y+.1*p.z);
+        float stria=bandNoise(st*float2(7.2,.77)+.19*flake.rg);
+        float lichen=bandNoise(p.xz*3.8+p.y*.83+.33*flake.rg);
+        float spores=.53*lichen+.24*flake.y+.23*fine.g;
+        float growth=.37*foot+.23*up+.27*patch+.26*spores;
+        float moss=smoothstep(.567,.772,growth+.079*large);
+        float gray=smoothstep(.693,.812,spores+.153*foot)*(.27+.43*crown);
+        float rut=smoothstep(.47,.88,.57*stria+.32*large+.24*flake.r);
+        c*=float3(.921,.954,.963)*(.691+.73*stria+.21*flake.g-.30*rut);
+        c=lerp(c,float3(.405,.452,.38)*(.353+.95*spores),gray);
+        float3 nap=lerp(float3(.078,.139,.081),float3(.418,.465,.166),saturate(.77*spores+.39*lichen-.14));
+        c=lerp(c,nap*(.58+.85*fine.b+.142*stria),.857*moss);
+        c*=.67+.33*smoothstep(-.058,.26,i.uv.y);
+        mat.normal=normalize(mat.normal+(.18+.42*moss)*(fine.rbg-.5)+.122*(flake.brg-.5));
+        rough=lerp(.296+.29*flake.r,.83,moss);
+        soaked=max(soaked,.329+.29*foot);
+        surfaceAO*=.826+.174*smoothstep(.0,.392,i.uv.y);
     } else if(!hunter && (i.kind==5 || i.kind==9)) {
         c*=(.69+.61*flake.r)*(.74+.41*patch);
         rough=.75;
