@@ -162,7 +162,10 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
     m.phase=Phase::Prepare;m.remaining=prepareTime(w);
     for(auto& p:m.players)p.active=true;
     v.eye={-3,eyeStanding,16};v.pitch=.073f;
-    if(w.land && (name==L"south" || name==L"north" || name==L"valley" || name==L"river" ||
+    const bool gloam=name==L"gloam"||name==L"gloam-front"||name==L"gloam-side"||
+                     name==L"gloam-top"||name==L"gloam-head"||name==L"gloam-stride"||
+                     name==L"gloam-warn"||name==L"gloam-hide";
+    if(w.land && (gloam || name==L"south" || name==L"north" || name==L"valley" || name==L"river" ||
                   name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" || name==L"bower" ||
                   name==L"shorebear" || name==L"bear-bank" || name==L"bear-warning" || name==L"bear-head" ||
                   name==L"bear-step" || name==L"wood-bundle" || name==L"timber" || name==L"hidden" ||
@@ -223,6 +226,28 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             v.eye={at.x+1.308f,at.y+.588f,at.z+1.34f};
             v.yaw=-.773f;v.pitch=-.213f;v.fov=23.f;
             v.fNumber=4.4f;v.focusDistance=1.914f;
+        } else if(gloam) {
+            auto& b=m.field.bears[outerDens];
+            const bool hide=name==L"gloam-hide";
+            b.feet={-26.196f,0,-61.7441f};
+            b.feet.y=w.land->elevation(b.feet.x,b.feet.z);
+            b.yaw=0;b.stride=name==L"gloam-stride"?.734f:4.672f;
+            if(name==L"gloam-warn")b.warn=16;
+            auto look=[&](glm::vec3 offset,glm::vec3 target,float lens) {
+                v.eye=xyz(b.feet)+offset;
+                const auto d=target-offset;
+                v.yaw=std::atan2(d.x,-d.z);
+                v.pitch=std::atan2(d.y,std::hypot(d.x,d.z));
+                v.fov=lens;v.focusDistance=glm::length(d);v.fNumber=6.4f;
+            };
+            if(name==L"gloam-side")look({5.77f,.65f,.364f},{0,.59f,.364f},24);
+            else if(name==L"gloam-top")look({.025f,6.1f,.33f},{0,.51f,.33f},23);
+            else if(name==L"gloam-front")look({0,.61f,-4.3f},{0,.56f,-.67f},22);
+            else if(name==L"gloam-head")look({.236f,.754f,-2.67f},{.020f,.601f,-1.17f},23);
+            else if(name==L"gloam-warn")look({.873f,.736f,-2.614f},{0,.713f,-1.07f},27);
+            else if(name==L"gloam-stride")look({4.7f,.962f,-1.563f},{0,.516f,.203f},26);
+            else if(hide)look({1.534f,1.046f,-4.616f},{0,.666f,-.819f},24);
+            else look({1.089f,.723f,-3.483f},{.018f,.536f,-.602f},28);
         } else if(name==L"shorebear" || name==L"bear-bank" || name==L"bear-warning" ||
                   name==L"bear-step" || name==L"bear-head") {
             auto& b=m.field.bears[0];
@@ -679,6 +704,27 @@ void Inspection::prepare(View& view,int frame,fs::path& screenshot) const {
     if(opt.frames && frame+1==opt.frames && !opt.capture.empty())screenshot=opt.capture;
     if(!opt.shot.empty())view.match.roster=opt.network.roster;
     if(opt.studyTime>=0&&!opt.motion)view.seconds=opt.studyTime*.001f;
+    if(world.land&&!opt.shot.empty()&&!opt.studies.empty()) {
+        const auto index=opt.motion?frame*timeline.size()/opt.frames:
+                         !opt.gallery.empty()?std::size_t(frame/4):0;
+        const auto& study=opt.studies[index];
+        if(study==L"gloam-stride") {
+            // Track one patrol at its real speed and stride length. Always
+            // start at the same coordinates when seeking between captures.
+            auto& b=view.match.field.bears[outerDens];
+            const float travel=std::clamp((view.seconds-7.125f)*1.32f,-2.1f,2.1f);
+            b.feet.z=-61.7441f-travel;
+            b.feet.y=world.land->elevation(b.feet.x,b.feet.z);
+            b.stride=.734f+4.91f*travel;
+            view.eye.z=b.feet.z-1.563f;
+            view.eye.y=b.feet.y+.962f;
+        } else if(study==L"gloam-warn"&&(opt.studyTime>=0||opt.motion)) {
+            auto& b=view.match.field.bears[outerDens];
+            const int elapsed=int(std::lround((view.seconds-7.125f)*60.f));
+            b.warn=std::uint8_t(std::clamp(16-elapsed,0,32));
+            b.rest=std::uint8_t(elapsed>=16?std::max(0,97-elapsed):0);
+        }
+    }
     view.temporal=opt.temporal;
     view.still=(!opt.shot.empty()||!opt.replay.empty())&&!opt.motion;
     view.cameraCut=frame==0 || (!opt.gallery.empty() && frame%4==0) ||

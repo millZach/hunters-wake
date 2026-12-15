@@ -598,11 +598,11 @@ void expandIsland(World& w) {
             p.x+=r(-delta,delta);p.z+=r(-delta,delta);
             p.y=s.elevation(p.x,p.z);
             if(p.y<.7f||!s.open(p,1.22f)||std::abs(p.z+2)<26.f)continue;
-            if(i>=6 && std::abs(p.z+2)>44.f)continue;
+            if(isGloam(i) && std::abs(p.z+2)>44.f)continue;
             s.dens[i]=p;
             break;
         }
-        if(s.dens[i].y<.7f)throw std::runtime_error("Shorebear outside the island");
+        if(s.dens[i].y<.7f)throw std::runtime_error("Predator outside the island");
     }
     tidalStones(s);
     for(int j=0;j<I::nz-1;++j)for(int i=0;i<I::nx-1;++i) {

@@ -24,7 +24,7 @@ namespace fs=std::filesystem;
 constexpr int rate=48000;
 constexpr float tau=6.28318531f;
 using Samples=std::vector<float>;
-enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Bellow=29,Bough=30,ClipCount=Bough+5};
+enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Bellow=29,Bough=30,Rasp=Bough+5,ClipCount};
 // Air over a moving crest. The short, band-limited rush peaks as the
 // empty hand crosses the body. No contact transient on this sound.
 Samples swipeSound() {
@@ -74,6 +74,31 @@ Samples wildSound(bool growl,unsigned take=0) {
             const float pressure=(start+.57f*toe)*(1.f-u*u);
             out[i]=pressure*(low*.316f+(r-low)*(.032f+crackle*.387f)+mid*.569f);
         }
+    }
+    return out;
+}
+// The central patrol has a rough paired rasp with a brief metallic
+// resonance under the exhalation. Build the source once, independent of
+// the stereo propagation, distance and occlusion used for all wildlife.
+Samples gloamRasp() {
+    Samples out(std::size_t(rate*.78f));
+    unsigned seed=0x9bba13adu;
+    float fast=0,slow=0,breath=0,pulse=0,ring=0;
+    for(unsigned i=0;i<out.size();++i) {
+        seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+        const float t=float(i)/rate,u=float(i)/out.size();
+        const float noise=float(seed>>8)*(2.f/16777216.f)-1.f;
+        fast+=.39f*(noise-fast);slow+=.051f*(fast-slow);breath+=.011f*(slow-breath);
+        const float f=96.f+48.f*std::sin(4.73f*u)+11.f*std::sin(63.f*t)+96.f*breath;
+        pulse+=tau*f/rate;
+        ring+=tau*(657.f+173.f*std::cos(4.3f*u)+172.f*slow)/rate;
+        const float rasp=std::max(.0f,std::sin(pulse*1.014f+slow*3.7f+.37f*std::sin(.53f*pulse)));
+        const float rumble=.166f*std::sin(.51f*pulse+slow)+.079f*std::sin(pulse*2.037f);
+        const float air=(fast-slow)*(.127f+.52f*rasp*rasp)+(slow-breath)*.67f;
+        const float servo=.041f*std::sin(ring+std::sin(pulse))*(1.f-u);
+        const float rasping=.54f+.46f*std::sin(10.9f*u+.61f);
+        out[i]=std::min(1.f,t*28.f)*std::min(1.f,2.41f*(1.f-u))*
+               (rumble+air*(.48f+rasping)+servo);
     }
     return out;
 }
@@ -315,21 +340,24 @@ class Mixer {
             const auto& b=m.field.bears[i];const auto& prior=last.field.bears[i];
             if(!prior.health||std::abs(b.feet.x-self.feet.x)>27||std::abs(b.feet.z-self.feet.z)>27)continue;
             const auto source=spatial(v,b.feet);
+            const bool cat=isGloam(i);
+            const int call=cat?Rasp:Bellow;
             if(b.warn&&!prior.warn) {
-                play(Bellow,source,.82f,.914f+.041f*float(i%4));
-                play(Strain,source,.173f,.68f);
-                caption(v,"Shorebear growl",5,source,.8f);
+                play(call,source,cat?.745f:.82f,.914f+.041f*float(i%4));
+                play(cat?Servo+2:Strain,source,cat?.151f:.173f,.68f);
+                caption(v,cat?"Gloam growl":"Shorebear growl",5,source,.8f);
             } else if(b.health<prior.health) {
-                play(Bellow,source,.51f,b.health?1.28f:.672f);
+                play(call,source,.51f,b.health?1.28f:.672f);
                 if(!b.health)play(Boot+3,source,.56f,.57f);
             } else if(b.target>=0&&prior.target!=b.target) {
-                play(Bellow,source,.63f,.818f);
-                caption(v,"Shorebear huff",3,source,.62f);
+                play(call,source,cat?.46f:.63f,cat?1.237f:.818f);
+                caption(v,cat?"Gloam rasp":"Shorebear huff",3,source,.62f);
             }
             if((b.stride<3.141593f)!=(prior.stride<3.141593f)&&!b.bound&&b.health) {
-                play(Boot+int(i%5),source,.42f,.576f+.046f*float(i%3));
-                play(Bough+int((i+m.tick)%5),source,.399f,.704f+.026f*float(i%4));
-                caption(v,"Heavy steps",1,source,.34f);
+                play(Boot+int(i%5),source,cat?.24f:.42f,.576f+.046f*float(i%3));
+                play(Bough+int((i+m.tick)%5),source,cat?.289f:.399f,.704f+.026f*float(i%4));
+                if(cat&&b.stride<3.141593f)play(Servo+1,source,.112f,.762f);
+                caption(v,cat?"Soft steps":"Heavy steps",1,source,.34f);
             }
         }
         if(pack.event!=FieldEvent::None&&pack.serial!=was.pack.serial) {
@@ -600,6 +628,7 @@ public:
             falls.sound=readClip(root/"falls.wav",2);
             creek.sound=readClip(root/"creek.wav",2);
             clips[Bellow]=wildSound(true);
+            clips[Rasp]=gloamRasp();
             for(int j=0;j<5;++j)clips[Bough+j]=wildSound(false,j);
         }
         int id=0;

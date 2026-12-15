@@ -200,7 +200,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         }
         const std::array info{"One return here if your health reaches zero.",
             "Block movement and sight. Two per hunter.",
-            "Slow a rival or shorebear. One trigger per ring.",
+            "Slow a rival or predator. One trigger per ring.",
             "Recover 48 health once the wound settles.",
             "Leave a trail of false footsteps for eight seconds.",
             synth?"Focus faster and reach farther.":"Reach farther and strike harder.",
@@ -344,7 +344,7 @@ const std::vector<UiVertex>& Overlay::draw(const View& v,int width,int height,bo
         const bool win=m.winner==v.seat;
         const auto headline=m.winner<0?"Time expired":win?"You won the hunt":"Your rival won";
         text(headline,{left,y-114*u},45*u,ink(white),0);
-        const char* cause=m.outcome==Outcome::Wildlife?"Shorebear":m.outcome==Outcome::Beacon?"Beacon control":m.outcome==Outcome::Recall?"Tag lead":
+        const char* cause=m.outcome==Outcome::Wildlife?"Wildlife":m.outcome==Outcome::Beacon?"Beacon control":m.outcome==Outcome::Recall?"Tag lead":
                           m.winner<0?"Level at the bell":m.players[m.winner].role==Role::Alien?"Contact":"Focus";
         const auto us=m.score[v.seat],them=m.score[1-v.seat];
         const char* state=us==them?"Tied":us>them?"You lead":"You trail";

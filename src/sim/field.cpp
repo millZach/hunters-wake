@@ -9,8 +9,8 @@ const char* eventName(FieldEvent e) {
     constexpr std::array names{"","Wood collected","Fibre collected","Tideglass collected",
         "Recall shelter built","Barricade built","Snare set","Health restored","Echo released",
         "Tideglass bound","More supplies needed","Find camp, shelter or Rain Hall","Find clear, level ground",
-        "Already full","Caught in a snare","Snare released","Shorebear struck","Still recovering",
-        "Wounded","Hit","Recalled","Nothing in reach","Protected until the hunt","Pulse","Snare triggered","Shorebear down",
+        "Already full","Caught in a snare","Snare released","Predator struck","Still recovering",
+        "Wounded","Hit","Recalled","Nothing in reach","Protected until the hunt","Pulse","Snare triggered","Predator down",
         "Already bound for this hunt"};
     static_assert(names.size()==unsigned(E::Bound)+1);
     return unsigned(e)<names.size()?names[unsigned(e)]:"";

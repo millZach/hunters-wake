@@ -231,7 +231,22 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     lastEye=v.eye;historyRound=v.match.round;++frameNumber;
     animate(frame.bones,bind,v,footing);
     frame.hearth=vec4(0);
+    std::array<woodland::AnimalPose,herdSize> animals;
+    frame.paws.fill(vec4(0));
     if(footing.land) {
+        std::array<float,2> nearest{25.f,25.f};
+        for(unsigned den=0;den<herdSize;++den) {
+            const auto& b=v.match.field.bears[den];
+            const float range=glm::distance(xyz(b.feet)+vec3(0,.74f,0),v.eye);
+            if(b.claimed||range>192.f)continue;
+            woodland::animal(*footing.land,b,isGloam(den),v.seconds,animals[den]);
+            const int next=nearest[0]>nearest[1]?0:1;
+            if(!b.health||range>=nearest[next])continue;
+            nearest[next]=range;
+            auto* paw=frame.paws.data()+5*next;
+            std::copy_n(animals[den].paws.begin(),4,paw);
+            paw[4]=vec4(std::cos(b.yaw),std::sin(b.yaw),b.feet.x,b.feet.z);
+        }
         const int north=v.eye.z<0.f;
         auto p=xyz(footing.land->camps[north]);
         if(glm::distance(p,v.eye)<85.f) {
@@ -341,6 +356,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             const int rig=rigIndex(a);
             const float material=(a==Orison || (a>=Orrery&&a<=Corolla))?float(Prism):
                 (a==Undertide||a==Nacre||a==Ravel)?float(Spur):
+                a>=GloamBody&&a<=GloamBR?.375f:
                 a>=BearBody&&a<=BearBR?.5f:a==Rainbreak?.75f:a==Wood?.875f:a==Bower?.625f:
                 a>=Fir0B?0.f:float(a);
             const DrawData d{model,{mirror,rig<0?material:float(rig+1),speed,cycle}};
@@ -447,11 +463,13 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 if(frustum.sees(at+vec3(0,1.56f,0),vec3(2.61f,1.91f,2.46f)))
                     draw(v.match.players[j].role==Role::Alien?Bower:Camp,glm::rotate(moveTo(at),j?3.14159265f:0.f,vec3(0,1,0)));
             }
-            for(auto& b:v.match.field.bears) {
+            for(unsigned den=0;den<herdSize;++den) {
+                const auto& b=v.match.field.bears[den];
+                const bool cat=isGloam(den);
                 auto center=xyz(b.feet)+vec3(0,.74f,0);
-                if(b.claimed || glm::distance(center,v.eye)>192.f ||
-                   !frustum.sees(center,vec3(1.66f,1.44f,1.66f)))continue;
-                woodland::animal(island,b,v.seconds,draw);
+                if(!animals[den].count ||
+                   !frustum.sees(center,cat?vec3(2.38f):vec3(1.66f,1.44f,1.66f)))continue;
+                animals[den].submit(draw);
             }
             for(int j=0;j<2;++j) {
                 for(const auto& b:v.match.field.walls[j])if(b.active&&

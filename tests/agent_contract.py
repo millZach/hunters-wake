@@ -89,7 +89,10 @@ def island():
         assert all(p["health"] == 100 and not any(p["satchel"].values()) for p in state["players"])
         assert all(p["field"]["bond"] == "none" for p in state["players"])
         assert not any(state["island"][k] for k in ("depleted", "barricades", "snares"))
-        assert all(b["health"] == 100 for b in state["island"]["shorebears"])
+        patrols = state["island"]["shorebears"]
+        assert all(b["health"] == 100 for b in patrols)
+        assert [b["species"] for b in patrols] == ["shorebear"] * 6 + ["gloam"] * 4
+        assert all(b["guard"] == (b["species"] == "gloam") for b in patrols)
         match.reset(seed=84535, swapped=True, bonds=["none", "shroud"], full_prep=True)
         state = match.step(17999, p0=bot, p1=bot)
         assert state["phase"] == "prepare" and state["remaining"] == 1

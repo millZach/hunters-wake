@@ -25,7 +25,8 @@ enum Asset : std::uint32_t {
     CragFar, BrackenA, BrackenB, BrushA, BrushB, Tuft, Scree,
     Camp, Wood, Fibre, Glass, Ring,
     BearBody, BearHead, BearJaw, BearFL, BearFR, BearBL, BearBR, Orison, Undertide, Rainbreak,
-    Orrery, Sundial, Corolla, Nacre, Ravel, HallSteps, Bower, AssetCount
+    Orrery, Sundial, Corolla, Nacre, Ravel, HallSteps, Bower,
+    GloamBody, GloamHead, GloamJaw, GloamTail, GloamFL, GloamFR, GloamBL, GloamBR, AssetCount
 };
 static_assert(WellDoor==12); // Shutter travel in scene.hlsl
 inline constexpr std::array hunterBodies{CyborgBody,AlienBody,RookBody,SailBody};

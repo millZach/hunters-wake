@@ -40,12 +40,13 @@ struct alignas(16) FrameData {
     glm::vec4 footAxis;
     std::array<glm::vec4,2> wells;
     std::array<glm::mat4,3*jointCount> bones;
+    std::array<glm::vec4,10> paws;
 };
 struct alignas(16) DrawData {
     glm::mat4 model{1};
     glm::vec4 animation{};
 };
-static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==896+192*jointCount);
+static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==1056+192*jointCount);
 inline constexpr unsigned timestampCount=8;
 struct FrameSlot {
     VkCommandPool pool{};

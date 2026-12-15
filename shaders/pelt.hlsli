@@ -1,0 +1,74 @@
+// Gloam. The fur, rosettes and lichen share rest coordinates so the
+// individual scales ride with the tail through the shadow and colour passes.
+void pantherFinish(Surface i,float3 n,float wet,float depth,inout Finish mat,
+                   out float3 dye,out float rough,out float glow) {
+    float3 q=i.rest;
+    glow=0.;mat.metal=0.;mat.occlusion=1.;mat.normal=n;
+    float4 field=grainAt(q*float3(19.,21.,17.));
+    float4 tuft=grainAt(q*float3(62.,77.,49.));
+    float4 pores=grainAt(q*491.);
+    if(i.kind==17) {
+        float face=1.-smoothstep(-1.17,-.93,q.z);
+        float crown=smoothstep(.46,1.04,q.y);
+        float side=smoothstep(.21,.76,abs(i.restNormal.x));
+        float detail=1.-smoothstep(2.,10.,depth);
+        float2 warp=3.38*field.rg+1.24*tuft.ba;
+        // Fur flows to the paws below the shoulders and caudally on the back.
+        float angle=.061+.52*crown+.72*smoothstep(.98,1.28,q.z);
+        float s,c;sincos(angle,s,c);
+        float2 flank=float2(c*q.z+s*q.y,c*q.y-s*q.z);
+        float2 back=float2(q.x+.26*q.y+.047*sin(q.y*14.+q.z*6.),q.z-.58*q.y);
+        float2 mask=float2(abs(q.x),q.y-.627);
+        float2 curl=float2(atan2(mask.y,max(.002,mask.x))*86.,length(mask)*105.+q.z*46.);
+        float4 locks=lerp(grain4(back*float2(734.,146.)+warp),
+                          grain4(flank*float2(674.,135.)+warp),side);
+        float4 sweep=grain4(curl+warp*2.4);
+        float4 strands=lerp(locks,.43*sweep+.57*grain4(curl*1.78+warp*4.72+sweep.rg*3.42),face);
+        strands=lerp(.5,strands,detail);
+        float rosette=1.-smoothstep(.045,.12,abs(.63*field.a+.37*field.g-.62));
+        float3 nap=lerp(i.color,float3(.159,.153,.154),.33);
+        float fleck=pow(saturate(strands.y),8.)*.219;
+        dye=nap*(.46+.37*field.g+.38*tuft.r+.89*strands.x-.241*rosette)+fleck;
+        float2 nearEye=float2(abs(q.x)-.088,q.y-.716);
+        float socket=exp(-dot(nearEye,nearEye)*870.)*face;
+        dye*=1.-socket*.446;
+        // Colonies at the hindquarters break the silhouette among the ferns.
+        // Coarse islands have a broken pale rim and small irregular fruiting bodies.
+        float mantle=smoothstep(.184,.623,q.z+.112*field.z-.085*field.g);
+        float3 root=mul(item.model,float4(0.,0.,0.,1.)).xyz;
+        float cover=bandNoise(.43*root.xz);
+        float pigment=smoothstep(.23,.70,cover);
+        mantle=max(mantle,(1.-face)*pigment*.33);
+        float4 colony=grainAt(q*8.7);
+        float bloom=.60*colony.x+.22*field.z+.14*tuft.w+.10*strands.y;
+        float moss=mantle*smoothstep(.377,.646,bloom);
+        float scale=.37*field.x+.36*tuft.z+.16*tuft.r+.07*pores.x+.04*strands.r;
+        float floret=mantle*smoothstep(.522,.633,scale)*smoothstep(.29,.619,bloom);
+        float frost=smoothstep(.64,.69,scale)*(1.-smoothstep(.69,.79,scale));
+        float3 lichen=lerp(float3(.246,.230,.142),float3(.341,.391,.173),.57*tuft.g+.43*pigment);
+        dye=lerp(dye,lichen*(.46+.42*field.y+.50*strands.z),moss*.817);
+        dye=lerp(dye,float3(.611,.60,.50)*(.38+.51*tuft.w+.41*frost+.41*pores.x),floret*.95);
+        float3 fibers=.28*(field.rbg-.5)+.45*(tuft.gbr-.5)+.83*(strands.rgb-.5);
+        fibers+=(moss*.314+floret*.422+.10)*(pores.rgb-.5)*detail;
+        mat.normal=normalize(n+fibers-n*dot(n,fibers));
+        mat.occlusion=clamp(.76+.164*field.r+.157*crown-.116*socket,.46,1.);
+        rough=clamp(.56+.186*strands.y+.233*moss+.096*floret-.119*wet,.26,.96);
+    } else if(i.kind==6) {
+        float wear=smoothstep(.46,.78,.63*tuft.x+.42*pores.y);
+        dye=i.color*(.73+.43*pores.r+.21*field.y);
+        dye=lerp(dye,float3(.55,.485,.392),.42*wear);
+        mat.normal=normalize(n+.104*(pores.gbr-.5));
+        mat.metal=.84-.39*wear;
+        rough=.29+.249*pores.b-.104*wet;
+    } else if(i.kind==10) {
+        dye=i.color;rough=.10;
+        if(i.color.r>.85&&i.color.g>.84)glow=.777;
+        if(i.color.g<.19&&i.color.r>.25&&q.x>0.) {
+            glow=clamp((i.color.r-.18)*(.39+.83*item.animation.w),0.,.91);
+        }
+    } else {
+        dye=i.color*(.82+.35*pores.g+.10*tuft.x);
+        mat.normal=normalize(n+.203*(pores.grb-.5));
+        rough=.399+.21*pores.r-.13*wet;
+    }
+}

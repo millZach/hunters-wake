@@ -223,7 +223,7 @@ void beast(const World& w,Match& m,unsigned id) {
     if(b.rest)--b.rest;
     if(b.bound){--b.bound;b.warn=0;return;}
     const Vec3 home=w.land->dens[id];
-    const bool guard=id>=6;
+    const bool guard=isGloam(id);
     const auto range=(guard?37.f:27.f)*(1.102f-.23f*rainfall(m));
     auto canSee=[&](const Hunter& p){
         return lineOfSight(w,m,above(b.feet,.92f),above(p.feet,height(p)*.627f));

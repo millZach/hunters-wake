@@ -240,10 +240,28 @@ void expression(inout float3 p,inout float3 n,uint kind,float2 anchor) {
 // The elbow and carpus bend inside the mesh, preserving seam normals.
 // These angles are also used for the depth-only sun and reflection passes.
 void flexLimb(inout float3 p,inout float3 n) {
-    if(item.animation.y!=.5 || all(item.animation.zw==0.))return;
+    bool cat=item.animation.y==.375;
+    if((item.animation.y!=.5&&!cat) || all(item.animation.zw==0.))return;
+    if(cat && item.animation.z>1.5) {
+        if(item.animation.z>3.) {
+            // Weight the tip more heavily than the base so its turn trails
+            // the pelvis. Both colour and shadow use this rest-space arc.
+            float phase=item.animation.w-(p.z-.81)*1.58;
+            float reach=smoothstep(.827,2.07,p.z+.27*max(p.y-.442,0.));
+            float sn,cs;sincos(.376*reach*sin(phase),sn,cs);
+            float2x2 turn=float2x2(cs,sn,-sn,cs);
+            float2 base=float2(0.,.825);
+            p.xz=base+mul(turn,p.xz-base);
+            p.y+=.073*reach*sin(phase*.83-.769);
+            n.xz=mul(turn,n.xz);
+        }
+        return;
+    }
     bool fore=p.z<0.;
-    float2 elbow=fore?float2(.531,-.380):float2(.55,.528);
-    float2 wrist=fore?float2(.160,-.514):float2(.186,.687);
+    float2 elbow=cat?(fore?float2(.510,-.369):float2(.503,.496)):
+                     (fore?float2(.531,-.380):float2(.55,.528));
+    float2 wrist=cat?(fore?float2(.162,-.649):float2(.164,.847)):
+                     (fore?float2(.160,-.514):float2(.186,.687));
     float2 bend=item.animation.zw*(1.-smoothstep(float2(elbow.x-.094,wrist.x-.052),
                                                  float2(elbow.x+.105,wrist.x+.057),p.yy));
     float2 sn,cs;sincos(bend,sn,cs);
@@ -435,6 +453,7 @@ void projectedLayer(float2 t,float2 dx,float2 dy,float3 px,float3 py,float layer
 }
 #include "maritime.hlsli"
 #include "groom.hlsli"
+#include "pelt.hlsli"
 
 // Four by five packed slices from the station cooker. Clamp each lookup
 // inside its own texels. Interpolate in height to keep actors in the same
@@ -473,7 +492,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
         stone.metal=0.;
         return stone;
     }
-    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63||item.animation.y==.5||item.animation.y==.625||item.animation.y>=13.))) {
+    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63||item.animation.y==.375||item.animation.y==.5||item.animation.y==.625||item.animation.y>=13.))) {
         Finish tissue;
         tissue.normal=n;tissue.color=i.color;tissue.metal=0;
         tissue.occlusion=1.;tissue.roughness=.4;
@@ -572,6 +591,22 @@ float footShade(float3 p,float4 foot,float2 axis) {
     float contact=.73*exp2(-dot(q,q)*1.54-30.*h);
     float ambient=.32*exp2(-dot(blur,blur)-7.2*h);
     return (1.-contact)*(1.-ambient);
+}
+
+float animalShade(float3 p) {
+    float shade=1.;
+    [unroll]for(int k=0;k<10;k+=5) {
+        float4 root=f.paws[k+4];
+        float2 d=p.xz-root.zw;
+        [branch]if(f.paws[k].w>0. && dot(d,d)<4.84) {
+            float2 q=float2(dot(d,root.xy),dot(d,float2(-root.y,root.x)));
+            float h=abs(p.y-f.paws[k].y);
+            float contact=1.-.349*exp2(-9.*q.x*q.x-1.86*q.y*q.y-2.17*h);
+            [unroll]for(int j=0;j<4;++j)contact*=footShade(p,f.paws[k+j],root.xy);
+            shade*=lerp(contact,1.,smoothstep(18.,25.,length(p-f.eyeTime.xyz)));
+        }
+    }
+    return shade;
 }
 
 // A moving break in the overcast. Use the same projected cloud shadow
@@ -779,7 +814,7 @@ float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
     float gloss=(.029+.25*rim)*wet*(.22+.78*wet);
     linearColor+=float3(.467,.601,.653)*cloud*gloss*shade*ao*(1.+.973*sheen);
     linearColor+=float3(.793,.716,.529)*.541*sheen*ao*pow(saturate(dot(f.sun.xyz,outRay)),86.)*direct;
-    float contact=coverShade(p,f.coverA)*coverShade(p,f.coverB);
+    float contact=coverShade(p,f.coverA)*coverShade(p,f.coverB)*animalShade(p);
     if(f.contact.w>0.)contact*=footShade(p,f.soles[0],f.footAxis.xy)*footShade(p,f.soles[1],f.footAxis.xy);
     if(f.localPosition.w>0.)contact*=footShade(p,f.soles[2],f.footAxis.zw)*footShade(p,f.soles[3],f.footAxis.zw);
     linearColor+=float3(.260,.217,.131)*gloss*pow(saturate(dot(f.sun.xyz,outRay)),9.)*gap*direct;
@@ -887,7 +922,9 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 c=mat.color;
     float emissive=0,surfaceAO=1;
     float rough=mat.roughness;
-    if(!hunter&&item.animation.y==.5&&i.kind==17) {
+    if(!hunter&&item.animation.y==.375) {
+        pantherFinish(i,n,soaked,depth,mat,c,rough,emissive);
+    } else if(!hunter&&item.animation.y==.5&&i.kind==17) {
         // Guard hair runs down the flank but fans out from the short,
         // lighter muzzle. All three fields follow the rest-space sculpt.
         float3 q=i.rest;
@@ -1887,7 +1924,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             mat.normal=unitOr(mat.normal+.182*grain,n);
             rough=.37+.34*grit+.16*scrub-.141*soaked;
         }
-    } else if(i.kind==17 && item.animation.y!=.5) {
+    } else if(i.kind==17 && item.animation.y!=.5 && item.animation.y!=.375) {
         float rib=bandNoise(plane*float2(9.5,37.5));
         float4 micro=grain4(plane*672.);
         c*=.57+.57*rib+.22*micro.x+.14*patch;
@@ -2044,6 +2081,14 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 indirectSpec=skyColor*(F0+(1-F0)*fr)*(1-.82*rough)*(.42+.58*soaked);
     float3 linearLight=base*(1.-metal*.64)*(environment*occluded+bounce+sunLight)
                      +indirectSpec*occluded+ggx*sunLight+bounce*F0*(1.-.64*rough);
+    if(!hunter&&item.animation.y==.375&&i.kind==17) {
+        float3 axis=mul((float3x3)item.model,normalize(float3(.18*i.rest.x,-.7,.88)));
+        float3 hair=unitOr(axis-N*dot(axis,N),axis);
+        float grazing=pow(saturate(1.-nv),2.72);
+        float broad=pow(saturate(1.-abs(dot(hair,H))),4.36);
+        float glint=(.2+.8*broad)*(.007+.043*grazing)*(.27+.73*soaked);
+        linearLight=linearLight*float3(1.10,1.015,.929)+glint*occluded*float3(.813,.87,.944);
+    }
     if(!hunter && (i.kind==4||i.kind==42||i.kind==43) && depth<39.) {
         // Water breaks the reflected cloud into islands between wet facets.
         float ledge=saturate(.29+.72*N.y);
@@ -2633,12 +2678,16 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 surf=toDisplay(linearLight*mat.occlusion*contact);
     float wet=saturate(up*.83+.035);
     if(!hunter && i.kind==10) {
-        if(item.animation.y==.5) {
+        if(item.animation.y==.5||item.animation.y==.375) {
             // Window glass reflects an entire cloud. A shaded cornea
-            // catches a thin upper rim beneath the bear's brow.
+            // catches a thin upper rim beneath the brow.
             float sparkle=pow(saturate(dot(R,normalize(float3(-.29,.69,-.58)))),54.);
             float3 irid=toDisplay(max(.001,linearLight*1.31))*float3(1.12,.94,.82);
             surf=irid*.66+.052*i.color+toDisplay(skyColor)*(.022+.058*fr+.14*sparkle);
+            if(item.animation.y==.375) {
+                float dome=smoothstep(.18,.78,R.y)*(1.-smoothstep(.81,.98,R.y));
+                surf+=toDisplay(skyColor)*(.124*dome+.18*sparkle)+.121*i.color;
+            }
         } else surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);
     }
     if(!hunter && i.kind==39)surf=roomGlass(p,n,view,R,i.color,large,depth);

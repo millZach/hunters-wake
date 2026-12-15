@@ -10,6 +10,7 @@ sys.path.insert(0,str(folder))
 from geometry import flush
 import woodland
 import shorebear
+import gloam
 import fieldcamp
 import tideglass
 import rainbreak
@@ -31,6 +32,7 @@ rainbreak.build()
 orrery.build()
 hall_steps.build()
 bower.build()
+gloam.build()
 flush()
 bpy.context.view_layer.update()
 # Keep all origins local in the export. Instances on the island are laid

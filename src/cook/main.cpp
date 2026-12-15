@@ -179,6 +179,14 @@ Asset group(std::string_view s) {
     if(s.starts_with("CACHE_fibre_"))return Fibre;
     if(s.starts_with("CACHE_glass_"))return Glass;
     if(s.starts_with("CACHE_ring_"))return Ring;
+    if(s.starts_with("GLOAM_body_"))return GloamBody;
+    if(s.starts_with("GLOAM_head_"))return GloamHead;
+    if(s.starts_with("GLOAM_jaw_"))return GloamJaw;
+    if(s.starts_with("GLOAM_tail_"))return GloamTail;
+    if(s.starts_with("GLOAM_FL_"))return GloamFL;
+    if(s.starts_with("GLOAM_FR_"))return GloamFR;
+    if(s.starts_with("GLOAM_BL_"))return GloamBL;
+    if(s.starts_with("GLOAM_BR_"))return GloamBR;
     if(s.starts_with("BEAR_body_"))return BearBody;
     if(s.starts_with("BEAR_head_"))return BearHead;
     if(s.starts_with("BEAR_jaw_"))return BearJaw;

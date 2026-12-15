@@ -74,6 +74,7 @@ function(compile_shader source entry profile)
             "$<$<STREQUAL:${source},water>:${PROJECT_SOURCE_DIR}/shaders/coastal.hlsli>"
             "$<$<OR:$<STREQUAL:${source},water>,$<STREQUAL:${source},falls>>:${PROJECT_SOURCE_DIR}/shaders/sea.hlsli>"
             "$<$<OR:$<STREQUAL:${source},scene>,$<STREQUAL:${source},rain>>:${PROJECT_SOURCE_DIR}/shaders/rainwell.hlsli>"
+            "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/pelt.hlsli>"
             "$<$<STREQUAL:${source},scene>:${PROJECT_SOURCE_DIR}/shaders/groom.hlsli>" VERBATIM)
   set(COMPILED_SPV ${COMPILED_SPV} "${spv}" PARENT_SCOPE)
 endfunction()

@@ -48,9 +48,27 @@ inline void survey(Scene& scene,const World& w) {
     scene.tributary.count=std::uint32_t(next.size())-scene.tributary.first;
     scene.indices.swap(next);
 }
-template<class Draw>
-void animal(const Island& island,const Shorebear& bear,float clock,Draw&& draw) {
-    auto root=xyz(bear.feet);
+struct AnimalPose {
+    struct Part { Asset mesh; glm::mat4 transform; float bend,toe; };
+    std::array<Part,8> parts;
+    unsigned count{};
+    std::array<vec4,4> paws{};
+    void add(Asset mesh,const glm::mat4& model,float bend=0.f,float toe=0.f) {
+        parts[count++]={mesh,model,bend,toe};
+    }
+    template<class Draw> void submit(Draw&& draw) const {
+        for(unsigned i=0;i<count;++i) {
+            const auto& p=parts[i];
+            draw(p.mesh,p.transform,p.bend,p.toe);
+        }
+    }
+};
+// Calculate each pose once, including the actual pad centres after terrain
+// correction. Reflection, contact, sun and camera passes consume the same pose.
+inline void animal(const Island& island,const Shorebear& bear,bool cat,float clock,AnimalPose& pose) {
+    pose.count=0;
+    pose.paws.fill(vec4(0));
+    const vec3 root(bear.feet.x,bear.feet.y,bear.feet.z);
     const auto yaw=-bear.yaw;
     const vec3 axis(std::sin(bear.yaw),0,-std::cos(bear.yaw));
     const vec3 side(std::cos(bear.yaw),0,std::sin(bear.yaw));
@@ -59,10 +77,16 @@ void animal(const Island& island,const Shorebear& bear,float clock,Draw&& draw) 
         const vec3 back=root-dir*reach,front=root+dir*reach;
         return std::atan2(island.elevation(front.x,front.z)-island.elevation(back.x,back.z),2*reach);
     };
-    const float along=std::clamp(slope(axis,.629f),-.618f,.618f);
-    const float across=std::clamp(slope(side,.38f),-.45f,.45f);
+    // The long rear stride spans steeper banks than the outer patrols.
+    // Express the cross slope in the already pitched longitudinal plane.
+    const float limit=cat?.737f:.618f;
+    const float along=std::clamp(slope(axis,cat?.783f:.629f),-limit,limit);
+    const float lateral=slope(side,.38f);
+    const float across=cat?std::clamp(std::atan(std::tan(lateral)*std::cos(along)),-.528f,.528f):
+                            std::clamp(lateral,-.45f,.45f);
     const float wave=up?bear.stride:0.f;
-    const float lurch=bear.warn?std::sin(3.141593f*bear.warn/41.f):
+    const float warning=std::sin(3.141593f*bear.warn/(cat?33.f:41.f));
+    const float lurch=bear.warn?warning:
                       bear.rest>61?-.67f*std::sin((bear.rest-61)*.15708f):0;
     const float hurt=std::sin(bear.recoil*.2244f);
     const float breath=up?.0072f*std::sin(clock*2.64f+root.z):0;
@@ -71,19 +95,34 @@ void animal(const Island& island,const Shorebear& bear,float clock,Draw&& draw) 
     auto base=glm::rotate(glm::translate(glm::mat4(1.f),root),yaw,vec3(0,1,0));
     base=glm::rotate(base,along,vec3(1,0,0));
     base=glm::rotate(base,across,vec3(0,0,1));
-    base=glm::translate(base,vec3(0,breath+.025f*std::cos(wave*2)-stoop-.452f*fall,0));
+    const float rise=up?(cat?.015f:.025f)*std::cos(wave*2):0.f;
+    base=glm::translate(base,vec3(0,breath+rise-stoop-(cat?.444f:.452f)*fall,0));
     auto pivot=[](glm::mat4 m,vec3 at,float a,vec3 axis){
         return glm::translate(glm::rotate(glm::translate(m,at),a,axis),-at);
     };
-    base=pivot(base,{0,.815f,0},fall*1.391f+.053f*hurt+.017f*std::sin(wave),{0,0,1});
-    auto torso=pivot(base,{0,.84f,0},.066f*lurch-.048f*hurt,{1,0,0});
-    draw(BearBody,torso);
-    auto head=pivot(torso,{0,.883f,-.683f},.196f*lurch+.16f*hurt+.041f*std::sin(wave*2)-.07f,{1,0,0});
-    head=pivot(head,{0,.883f,-.683f},.07f*std::cos(wave)+.044f*std::sin(clock*1.28f),{0,1,0});
-    draw(BearHead,head);
+    base=pivot(base,{0,cat?.735f:.815f,0},fall*1.391f+.053f*hurt+.017f*std::sin(wave),{0,0,1});
+    auto torso=pivot(base,{0,cat?.754f:.84f,0},.066f*lurch-.048f*hurt,{1,0,0});
     const float pant=up?.021f+.015f*std::sin(clock*4.78f+root.z*.64f):.083f;
     const float gape=pant+.622f*glm::smoothstep(.026f,.98f,lurch)+.11f*hurt;
-    draw(BearJaw,pivot(head,{0,.777f,-1.072f},-gape,{1,0,0}));
+    if(cat) {
+        // The shoulder girdle rises on the supporting side. Keep the gaze
+        // steadier than the shoulders when the cat lowers into its stride.
+        torso=pivot(torso,{0,.736f,0},.034f*std::sin(wave),{0,1,0});
+        pose.add(GloamBody,torso);
+        auto head=pivot(torso,{0,.755f,-.849f},-.129f+.176f*lurch+.127f*hurt+.017f*std::sin(wave*2),{1,0,0});
+        const float glance=up?.042f*std::sin(clock*1.49f+root.x)-.027f*std::sin(wave):0;
+        head=pivot(head,{0,.755f,-.849f},glance,{0,1,0});
+        pose.add(GloamHead,head,2.f,up?.19f+.81f*warning:0.f);
+        pose.add(GloamJaw,pivot(head,{0,.564f,-1.064f},-.81f*gape,{1,0,0}));
+        const float swish=up?clock*1.68f+.23f*std::sin(wave)+root.z:0.f;
+        pose.add(GloamTail,torso,up?4.f:0.f,swish);
+    } else {
+        pose.add(BearBody,torso);
+        auto head=pivot(torso,{0,.883f,-.683f},.196f*lurch+.16f*hurt+.041f*std::sin(wave*2)-.07f,{1,0,0});
+        head=pivot(head,{0,.883f,-.683f},.07f*std::cos(wave)+.044f*std::sin(clock*1.28f),{0,1,0});
+        pose.add(BearHead,head);
+        pose.add(BearJaw,pivot(head,{0,.777f,-1.072f},-gape,{1,0,0}));
+    }
     // Follow the ground at each paw, not just the centre of the animal.
     // Opposite knee and wrist rotations keep the pads flat in stance.
     // The rigid upper joint advances by the amount lost to lower flexion.
@@ -91,11 +130,15 @@ void animal(const Island& island,const Shorebear& bear,float clock,Draw&& draw) 
     for(unsigned j=0;j<4;++j) {
         const bool fore=j<2;
         const float sign=(j%2)?1.f:-1.f;
-        const vec3 hinge=fore?vec3(.205f*sign,.865f,-.464f):vec3(.194f*sign,.863f,.602f);
-        const vec3 elbow=fore?vec3(hinge.x,.531f,-.380f):vec3(hinge.x,.55f,.528f);
-        const vec3 wrist=fore?vec3(hinge.x,.16f,-.514f):vec3(hinge.x,.186f,.687f);
-        const vec3 pad=fore?vec3(hinge.x,0,-.573f):vec3(hinge.x,0,.618f);
-        const float a=wave+(fore?0.f:2.57f)+(j%2?3.141593f:0.f);
+        const auto hinge=cat?(fore?vec3(.198f*sign,.824f,-.53f):vec3(.174f*sign,.753f,.614f)):
+                             (fore?vec3(.205f*sign,.865f,-.464f):vec3(.194f*sign,.863f,.602f));
+        const auto elbow=cat?(fore?vec3(hinge.x,.510f,-.369f):vec3(hinge.x,.503f,.496f)):
+                             (fore?vec3(hinge.x,.531f,-.380f):vec3(hinge.x,.55f,.528f));
+        const auto wrist=cat?(fore?vec3(hinge.x,.162f,-.649f):vec3(hinge.x,.164f,.847f)):
+                             (fore?vec3(hinge.x,.16f,-.514f):vec3(hinge.x,.186f,.687f));
+        const auto pad=cat?(fore?vec3(.232f*sign,0,-.791f):vec3(.191f*sign,0,.703f)):
+                           (fore?vec3(hinge.x,0,-.573f):vec3(hinge.x,0,.618f));
+        const float a=wave+(fore?0.f:(cat?2.96f:2.57f))+(j%2?3.141593f:0.f);
         const float forward=std::sin(a);
         const float swing=walk*std::max(0.f,std::cos(a));
         const float flex=fore?.39f:-.47f;
@@ -103,16 +146,18 @@ void animal(const Island& island,const Shorebear& bear,float clock,Draw&& draw) 
         const float arc=walk*(.351f*forward-.036f*forward*forward*forward)-.49f*knee+
                         (fore?.083f*lurch:-.026f*lurch);
         const float toe=-arc-knee-.42f*swing*(1.f-forward);
-        auto leg=pivot(base,hinge,arc,{1,0,0});
+        auto leg=pivot(cat?torso:base,hinge,arc,{1,0,0});
         if(up) {
             const auto ankle=pivot(pivot(leg,elbow,knee,{1,0,0}),wrist,toe,{1,0,0});
             const vec3 foot=vec3(ankle*vec4(pad,1));
             float floor=island.elevation(foot.x,foot.z);
             const float lift=(fore?.135f:.108f)*swing;
             // Limit correction at breakwaters and on the edges of ledges.
-            leg[3].y+=std::clamp(floor+lift-.008f-foot.y,-.185f,.199f);
+            const float correction=std::clamp(floor+lift-.008f-foot.y,-.185f,.199f);
+            leg[3].y+=correction;
+            pose.paws[j]=vec4(foot.x,foot.y+correction,foot.z,cat?.112f:.151f);
         }
-        draw(Asset(BearFL+j),leg,knee,toe);
+        pose.add(Asset((cat?GloamFL:BearFL)+j),leg,knee,toe);
     }
 }
 struct Planted {vec4 root,turn,grade{};};

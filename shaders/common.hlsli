@@ -33,6 +33,7 @@ struct Frame {
     float4 footAxis; // Lateral directions for remote and local feet.
     float4 wells[2]; // Flooded hatch positions and age of the outgoing ripple.
     column_major float4x4 bones[63]; // other, local, last departure
+    float4 paws[10]; // Two nearby animals, four ground contacts and one axis/root each.
 };
 struct Instance {
     column_major float4x4 model;

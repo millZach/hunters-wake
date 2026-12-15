@@ -32,6 +32,7 @@ python tools/uw.py gallery --island waterfall gorge lip plunge spray cascade rif
 python tools/uw.py listen --island --view waterfall gorge plunge riffle cascade --output out/cascade.wav
 python tools/uw.py gallery --island camp camp-north bower river fieldcraft wood-bundle timber hidden --output out/woods
 python tools/uw.py gallery --island shorebear bear-head bear-step bear-warning bond bond-alien bond-locked --output out/details
+python tools/uw.py gallery --island gloam gloam-head gloam-front gloam-side gloam-top gloam-hide gloam-stride gloam-warn --at-ms 7125 --output out/predator
 ```
 
 ```python
@@ -63,7 +64,7 @@ with Session(island=True) as match:
 - The four drops share [one profile](include/undertow/cascade.hpp) with the terrain and [stream mesh](src/client/runoff.hpp). The [spray shader](shaders/falls.hlsl) follows each stream from its lip to impact. Inspect `lip` for shelf contact, `plunge` for spray and `ford` for a crossing.
 - The UTW3 world file includes foliage density and solid overhead surfaces. Rebuild the cooker, server and clients together when updating an older checkout. After a change to island ground, cover or supplies, regenerate frozen island recordings from their input scenarios. Replaying a recording against a different map ID fails by design.
 - `map.creek` samples the western stream from the falls to the river. `players[i].water_depth_m` uses the local stream or tide. Use `gallery --island creek causeway aisle pool overlook --output out/crossing` for the ground-level route.
-- `map.caches` contains 112 sites. The five station cases start at 112. A downed shorebear yields fibre at ID 117 plus its patrol index. Shared changes appear in `state.island`. The omniscient debugging state includes both hunters, so use `field.sees_rival` and sound cues when implementing a fair observer.
+- `map.caches` contains 112 sites. The five station cases start at 112. A downed predator yields fibre at ID 117 plus its patrol index. The existing `state.island.shorebears` array now identifies each animal by `species`. IDs 0–5 are outer shorebears and 6–9 are central Gloams. Set `--at-ms` between 5600 and 8600 to inspect a full patrol stride. The warning peaks at 7125 ms. Shared changes appear in `state.island`. The omniscient debugging state includes both hunters, so use `field.sees_rival` and sound cues when implementing a fair observer.
 - Game code for this area lives in [terrain](src/sim/island.cpp), [supplies and recipes](src/sim/field.cpp), [wildlife and combat](src/sim/wildlife.cpp) and [practice navigation](src/sim/ranger.cpp). Island geometry is generated once from the same survey in simulation and rendering. Edit [the Blender scene](content/blender/wilds.py) and its modules to change the wild assets.
 
 ### Navigate the woods

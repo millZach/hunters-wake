@@ -380,7 +380,8 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
                 cmd.buttons|=Focus;
             }
         }
-        return done(duel?(alien?"close":"track"):"shorebear");
+        return done(duel?(alien?"close":"track"):
+                    isGloam(unsigned(beast-m.field.bears.data()))?"gloam":"shorebear");
     }
     const bool start=m.phase==Phase::Prepare;
     auto offCooldown=m.tick>=buildAttempt;

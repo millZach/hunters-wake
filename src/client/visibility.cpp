@@ -307,7 +307,8 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
     if(scene.tributary.count) {
         reducedMesh(scene,site,packed,districtCell,casters);
         for(Asset a:{Camp,Bower,Wood,Fibre,Glass,Ring,BearBody,BearHead,BearJaw,
-                     BearFL,BearFR,BearBL,BearBR,HallSteps,Rainbreak})
+                     BearFL,BearFR,BearBL,BearBR,HallSteps,Rainbreak,
+                     GloamBody,GloamHead,GloamJaw,GloamTail,GloamFL,GloamFR,GloamBL,GloamBR})
             distantProps[a]=reducedMesh(scene,scene.draws[a],packed,propCell);
     }
     for(unsigned role=0;role<firstPerson.size();++role) {

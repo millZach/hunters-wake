@@ -12,7 +12,7 @@ You start about **608 metres apart**. The map spans 600 by 800 metres, including
 
 **Prepare for up to five minutes.** Look behind you at the start. A canvas lean-to marks the cyborg camp and a ribbed shell canopy marks the alien camp. Both have the same crafting range. Gather bound wood and tall fibre stalks near your camp with E. As you head inland, each trail has two more fibre pickups and a bundle of wood in the first 70 metres. The central reserve stays closed, but six shorebears already roam the outer woods. Build a one-use recall shelter with Q. If both hunters have built one, they can both press Enter to open the hunt early.
 
-**Hunt for up to fifteen minutes.** Four more shorebears guard the reserve. Rare tideglass lies near the crossings and in the station. On the west side of the station, climb the curved bridge into **Rain Hall**. The pool holds one shared tideglass deposit. Bring two fibre and you can bind an upgrade there. The bridge is exposed on the way back. Snares work on the crossing, but a wall cannot close it. Recover fibre from a downed shorebear, lay a snare, or use an echo lure to draw a patrol away. A shelter will return you once when health runs out, including from wildlife. Without a shelter, losing your last health loses the round. In the final 75 seconds, seven uncontested seconds on the upper beacon also wins. A timeout compares control time, then recalls spent.
+**Hunt for up to fifteen minutes.** Four Gloams guard the reserve. Look for lichen on a long black tail and listen for a rasp beneath the rain. The red eye brightens as a Gloam opens its jaw. Rare tideglass lies near the crossings and in the station. On the west side of the station, climb the curved bridge into **Rain Hall**. The pool holds one shared tideglass deposit. Bring two fibre and you can bind an upgrade there. The bridge is exposed on the way back. Snares work on the crossing, but a wall cannot close it. Recover fibre from a downed predator, lay a snare, or use an echo lure to draw a patrol away. A shelter will return you once when health runs out, including from wildlife. Without a shelter, losing your last health loses the round. In the final 75 seconds, seven uncontested seconds on the upper beacon also wins. A timeout compares control time, then recalls spent.
 
 | Hunter | Island strengths |
 | --- | --- |
@@ -31,7 +31,7 @@ Press **Tab** or the right shoulder button to check supplies, see costs and choo
 | --- | --- | --- |
 | Recall shelter | 2 wood, 1 fibre | Return to this position once with full health. |
 | Barricade | 2 wood | Block sight and movement. Two active per hunter. |
-| Tide snare | 1 wood, 1 fibre | Briefly slow a rival or stop a shorebear. Two active per hunter, each spent on first contact. |
+| Tide snare | 1 wood, 1 fibre | Briefly slow a rival or stop a predator. Two active per hunter, each spent on first contact. |
 | Field dressing | 2 fibre | Restore up to 48 health after the wound settles. |
 | Echo lure | 1 fibre | Leave eight seconds of false footsteps. |
 | Orison prism or Undertide spurs | 2 fibre, 2 glass | Orison extends focus range and charges faster. Undertide gives the alien more reach and a stronger hit. |
@@ -164,6 +164,7 @@ Double-click **Preview Waterfall.cmd** for a 30-second, five-camera tour of Wild
 .\uw.cmd build
 .\uw.cmd build --offline
 .\uw.cmd gallery --island waterfall gorge lip plunge spray riffle creek surf --at-ms 7860 --output out/river
+.\uw.cmd gallery --island gloam gloam-side gloam-front gloam-top gloam-head gloam-stride gloam-hide gloam-warn --output out/predator
 .\uw.cmd listen --island --view waterfall plunge riffle --output out/river.wav
 .\uw.cmd pace --island --view waterfall --fps 60 --frames 91 --at-ms 7860 --output out/falls.png
 .\uw.cmd gallery low bridge roost portrait mantle --output out/views

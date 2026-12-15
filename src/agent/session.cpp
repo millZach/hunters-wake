@@ -108,7 +108,8 @@ void fieldState(const World& w,const Match& m,Json& result) {
     for(unsigned i=0;i<herdSize;++i) {
         const auto& b=m.field.bears[i];
         bears.push_back({{"id",i},{"feet",vec(b.feet)},{"yaw",b.yaw/radians},{"health",b.health},
-            {"guard",i>=6},{"stride",b.stride},{"target",int(b.target)},{"windup",b.warn},
+            {"guard",isGloam(i)},{"species",isGloam(i)?"gloam":"shorebear"},
+            {"stride",b.stride},{"target",int(b.target)},{"windup",b.warn},
             {"recovery",b.rest},{"snared",b.bound},{"recoil",b.recoil},{"looted",b.claimed}});
     }
     for(int i=0;i<2;++i) {
@@ -390,16 +391,16 @@ Json info(const World& world){
         options["practice"]["example"]["bonds"]={"evolve","shroud"};
         options["state"]["tag_available"]="Alien is free of cooldown, recovery, vault and escape restrictions in a hunt.";
         options["state"]["can_tag"]="A strike at the current poses would land on the rival next tick. A hit can remove health, consume a shelter or end the hunt.";
-        options["state"]["field"]="Target -1 means none, 0 to 9 are shorebears, 10 is the rival. Times are ticks, health and shade use 0..100.";
+        options["state"]["field"]="Target -1 means none, 0 to 5 are shorebears, 6 to 9 are Gloams, 10 is the rival. Times are ticks, health and shade use 0..100.";
         options["step"]="1 to 18000 ticks. until=result stops on the first result. Craft, interact, jump and ready pulse once per step.";
         rules["cyborg"]="Hold focus to charge. Scope extends range. Each hit has a cooldown. Rook projects farther. Kestrel sidesteps sooner.";
         rules["alien"]="Strike at close range, focus pulses. Crouch in foliage for camouflage. Sail blends sooner and creeps faster. Mantle has more reach and resists damage.";
         rules["bonds"]="At camp, shelter or the Rain Hall pool choose one bond for this hunt. Evolve improves reach and power. Shroud shortens the evasive cooldown. It gives cyborgs quiet steps and a delayed focus cue while crouched, or carries alien camouflage across gaps.";
         rules["shelter"]="One reserve life at a crafted shelter. Open the hunt early by readying after both hunters have built one.";
-        rules["lure"]="Decoy spends one fibre to draw nearby shorebears away.";
+        rules["lure"]="Decoy spends one fibre to draw nearby predators away.";
         rules["beacon"]="The centre deck opens for control in the final 75 seconds. Hold for seven uncontested seconds.";
         rules["wildlife"]="Active in both phases. Target -1 patrols, -2 pursues a lure. A windup precedes damage. Downed bears yield fibre.";
-        rules["harvest"]="Use interact once per pickup. Map cache IDs 0..111, station glass 112..116, shorebears 117..126. Hand actions pulse once per step.";
+        rules["harvest"]="Use interact once per pickup. Map cache IDs 0..111, station glass 112..116, predators 117..126. Hand actions pulse once per step.";
         options["recipes"]=Json::array();
         for(auto& r:recipes)options["recipes"].push_back({{"action",r.id},{"camp",r.atCamp},
             {"wood",r.cost[0]},{"fibre",r.cost[1]},{"glass",r.cost[2]},

@@ -5,6 +5,10 @@ namespace undertow {
 // Plain fixed-size simulation state. Only the island sends this extension.
 // A cache bit is shared by both hunters. A reused slot has no stale owner.
 inline constexpr unsigned herdSize=10,worksPerHunter=2;
+// Den order belongs to the island survey. Replays and packets keep stable
+// creature IDs. Both species share the same compact animation and event state.
+inline constexpr unsigned outerDens=6;
+constexpr bool isGloam(unsigned den) {return den>=outerDens&&den<herdSize;}
 inline constexpr unsigned bagLimit=16;
 enum class FieldEvent : std::uint8_t {
     None, Wood, Fibre, Glass, Shelter, Ward, Bind, Mended, Lured, Evolved,
@@ -23,7 +27,7 @@ struct Pack {
     bool empowered() const {return bond==Bond::Power;}
     bool hushed() const {return bond==Bond::Stealth;}
     // A partially charged focus belongs to one target. A switch always
-    // breaks the track, including between two different shorebears.
+    // breaks the track, including between two different predators.
     std::int8_t target{-1};
 };
 struct Works {

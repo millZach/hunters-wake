@@ -12,7 +12,7 @@ namespace undertow {
 namespace {
 using Bytes = std::vector<std::byte>;
 namespace fs = std::filesystem;
-constexpr std::uint32_t worldId=0x33575455, sceneId=0x434d5455; // UTW3 / UTMC
+constexpr std::uint32_t worldId=0x33575455, sceneId=0x444d5455; // UTW3 / UTMD
 constexpr std::uint32_t maxVertices=7500000,maxIndices=26500000;
 static_assert(std::endian::native==std::endian::little && sizeof(Collider)==32);
 struct Header { std::uint32_t magic, size; std::uint64_t otherHash; };
