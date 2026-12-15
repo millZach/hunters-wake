@@ -24,7 +24,7 @@ struct Gait {
                 this->*field=std::lerp(from.*field,this->*field,t);
         }
     } drive;
-    bool active{},ready{};
+    bool active{},ready{},onSoil{};
     float guard{},armRoom{1};
     int lead{}; // foot carrying a close reach, or zero during ordinary travel
     float load{};

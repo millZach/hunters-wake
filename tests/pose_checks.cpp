@@ -1,4 +1,5 @@
 #include "motion.hpp"
+#include "undertow/island.hpp"
 #include "gear.hpp"
 #include <algorithm>
 #include <cmath>
@@ -95,6 +96,59 @@ void checkGait(const World& world,const Scene& scene,Role role,int leg,Stats& st
             }
         }
     }
+}
+
+// Plant on both faces of a bank in the western watershed. Use the actual
+// skin weights and terrain under the toe, including across triangle seams.
+void checkBank(World island,const Scene& scene) {
+    expandIsland(island);
+    float miss=0.f,slide=0.f;
+    for(int model=0;model<4;++model) {
+        const auto role=Role(model%2);
+        const auto draw=scene.draws[hunterBodies[model]];
+        const auto& bind=scene.bind[int(role)];
+        std::array<std::vector<Vertex>,2> feet;
+        for(auto i=draw.first;i<draw.first+draw.count;i+=13) {
+            const auto& vertex=scene.vertices[scene.indices[i]];
+            if(vertex.position.y<.17f)feet[vertex.position.x>0].push_back(vertex);
+        }
+        for(int leg=0;leg<2;++leg)for(int direction=0;direction<8;++direction)
+        for(float speed:{0.f,2.3f,6.2f}) {
+            View v{};
+            v.match.wild=true;v.match.phase=Phase::Hunt;v.observer=true;
+            auto& p=v.match.players[1];p.role=role;
+            v.match.players[0].role=Role(1-int(role));
+            p.active=p.grounded=true;p.crouched=speed==2.3f;v.remoteLow=float(p.crouched);
+            p.yaw=direction*.785398163f;
+            const float c=std::cos(p.yaw),s=std::sin(p.yaw);
+            p.velocity={s*speed,0,-c*speed};
+            vec3 planted{};
+            for(int i=0;i<(speed==0?1:24);++i) {
+                const float travel=i*dt*speed;
+                if(travel>.37f)break;
+                p.feet={-26.23f+s*travel,0,54.92f-c*travel};
+                p.feet.y=island.land->elevation(p.feet.x,p.feet.z);
+                v.stride=(travel/strideMetres(speed)-.19f-.5f*leg)*6.2831853f;
+                v.seconds=i*dt;
+                advanceStride(v,scene.bind,island,dt);
+                Matrices pose{};
+                animate(pose,scene.bind,v,island);
+                auto place=[&](vec3 q){return xyz(p.feet)+vec3(c*q.x-s*q.z,q.y,s*q.x+c*q.z);};
+                const int toe=16+4*leg;
+                const auto point=place(vec3(pose[toe]*glm::vec4(xyz(bind[toe]),1)));
+                if(!i)planted=point;
+                slide=std::max(slide,distance(point,planted));
+                float clearance=10.f;
+                for(const auto& vertex:feet[leg]) {
+                    const auto pos=place(skin(pose,vertex));
+                    clearance=std::min(clearance,pos.y-island.land->elevation(pos.x,pos.z));
+                }
+                miss=std::max(miss,std::abs(clearance));
+            }
+        }
+    }
+    std::cout<<"Forest bank, maximum ground error "<<miss<<", loaded toe drift "<<slide<<'\n';
+    if(miss>.015f||slide>.004f)throw std::runtime_error("Lost footing on an island slope");
 }
 
 void checkFace(const Scene& scene) {
@@ -865,6 +919,7 @@ int main(int argc,char** argv) try {
     auto path=argc>1?argv[1]:"out/bin/data/station.utw";
     const auto w=readWorld(path);
     const auto scene=readScene(path,w.fingerprint);
+    checkBank(w,scene);
     checkIslandGear(scene,w);
     checkFace(scene);
     checkContact(scene,w);

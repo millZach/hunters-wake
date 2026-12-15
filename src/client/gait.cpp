@@ -1,4 +1,5 @@
 #include "motion.hpp"
+#include "undertow/island.hpp"
 #include "tracks.hpp"
 #include <algorithm>
 
@@ -83,6 +84,9 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
     gait.armRoom=armRoom(world,v.match,p,low);
     gait.low=low;
     gait.ready=p.active && p.grounded && !p.vault;
+    gait.onSoil=gait.ready && world.land && !stairs &&
+        (std::abs(p.feet.x-3.f)>20.5f || std::abs(p.feet.z+2.f)>24.5f) &&
+        std::abs(world.land->elevation(p.feet.x,p.feet.z)-p.feet.y)<.19f;
     // Inverse heading transforms world velocity into body-local travel.
     const vec3 along=vec3(std::cos(p.yaw)*p.velocity.x+std::sin(p.yaw)*p.velocity.z,0,
                            -std::sin(p.yaw)*p.velocity.x+std::cos(p.yaw)*p.velocity.z)/std::max(.05f,speed);
@@ -105,22 +109,39 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
     const float lateral=std::abs(along.x);
     const float open=(alien?.059f:.102f)*lateral;
     const float halfWidth=(alien?.094f:.047f)+open;
-    const float support=std::min(stairs?.386f:.724f,2*halfWidth/std::max(.01f,lateral));
+    const float strideLength=strideMetres(speed);
+    const auto stanceAt=[&](float travel) {
+        float span=stairs?.386f:.724f;
+        if(gait.onSoil&&moving>.01f) {
+            // Sample the slope at heel strike, rather than under the
+            // moving pelvis. The loaded foot then cannot creep across a
+            // ridge as the ground changes beneath the other leg.
+            const auto bed=[&](float offset) {
+                const auto k=(travel+offset)/speed;
+                return world.land->elevation(p.feet.x+p.velocity.x*k,p.feet.z+p.velocity.z*k);
+            };
+            const float rise=std::abs(bed(.61f)-bed(-.61f));
+            span*=1.f-.451f*glm::smoothstep(.19f,1.f,rise);
+        }
+        const float support=std::min(span,2*halfWidth/std::max(.01f,lateral));
+        return std::min(.57f,support/strideLength);
+    };
     for(int s=0;s<2;++s) {
         const float side=s?1.f:-1.f;
         const int thigh=s?17:13;
         // Retract a planted foot at precisely the body's translation speed.
         // Use a shorter stance phase at a sprint so the leg can still reach.
         const float cycle=glm::fract(stride/6.2831853f+s*.5f+.19f);
-        const float strideLength=strideMetres(speed);
-        const float stance=std::min(.57f,support/strideLength);
+        const float stance=stanceAt(-cycle*strideLength);
         const float swingT=std::clamp((cycle-stance)/(1-stance),0.f,1.f);
         const auto walk=motion::sample(motion::walk,swingT);
         const auto sprint=motion::sample(motion::sprint,swingT);
         const float flight=glm::smoothstep(3.f,6.6f,speed);
         const float plant=glm::smoothstep(.08f,1.14f,speed);
         const float phase=plant*(cycle<stance?1-2*cycle/stance:std::lerp(walk.c,sprint.c,flight));
-        const float travel=phase*strideLength*stance*.5f;
+        const float strideSpan=swingT>.0f&&gait.onSoil?
+            std::lerp(stance,stanceAt((1.f-cycle)*strideLength),glm::smoothstep(.12f,.91f,swingT)):stance;
+        const float travel=phase*strideLength*strideSpan*.5f;
         const float airborne=std::lerp(walk.a,sprint.a,flight)*moving*(1-.61f*lateral);
         const float toePitch=std::lerp(walk.b,sprint.b,flight)*moving*(stairs?.099f:alien?.72f:.87f)*(-along.z);
         const vec3 soleRest{bind[thigh+3].x,0,alien?-.098f:-.052f};
@@ -154,7 +175,7 @@ Gait planStride(const PoseFrame& v,int index,const BindPose& bind,const World& w
             const float height=glm::smoothstep(0.f,.64f*duration,nearLip)*
                                glm::smoothstep(0.f,.174f,1-nearLip);
             liftFoot=plant*height*.175f+airborne*.146f;
-        } else if(p.grounded) {
+        } else if(p.grounded&&!gait.onSoil) {
             const float c=std::cos(p.yaw),z=std::sin(p.yaw);
             const auto ground=Vec3{p.feet.x+c*sole.x-z*sole.z,p.feet.y,p.feet.z+z*sole.x+c*sole.z};
             float offset=supportOffset(world,v.match,ground);

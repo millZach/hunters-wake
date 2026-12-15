@@ -29,11 +29,41 @@ mat4 alignBone(vec3 from,vec3 to,vec3 root,vec3 tip) {
 }
 struct FootPlacement {
     vec3 ankle{},toe{};
-    float pitch{};
+    float pitch{},bank{},hock{};
 };
-vec3 rollFoot(vec3 offset,float pitch) {
+vec3 rollFoot(vec3 offset,float pitch,float bank) {
     float c=std::cos(pitch),s=std::sin(pitch);
-    return {offset.x,c*offset.y-s*offset.z,s*offset.y+c*offset.z};
+    const float x=offset.x,y=c*offset.y-s*offset.z;
+    return {x*std::cos(bank)-y*std::sin(bank),x*std::sin(bank)+y*std::cos(bank),
+            s*offset.y+c*offset.z};
+}
+// Fit the planted shoe or toe pad to a patch of real island terrain. The
+// pad spans several ground triangles at a crease. Measure the remaining
+// clearance at the rim after the rotation, then let the ankle and hip follow.
+float plantOnBank(const Island& island,const Hunter& p,vec3& sole,float& pitch,float& roll) {
+    const bool alien=p.role==Role::Alien;
+    const float c=std::cos(p.yaw),s=std::sin(p.yaw);
+    const auto bed=[&](float x,float z) {
+        x+=sole.x;z+=sole.z;
+        return island.elevation(p.feet.x+c*x-s*z,p.feet.z+s*x+c*z)-p.feet.y;
+    };
+    const float base=bed(0,0);
+    const float front=alien?.129f:.122f,back=alien?.073f:.137f;
+    const float side=alien?.111f:.061f;
+    const float forward=(bed(0,-front)-bed(0,back))/(front+back);
+    const float across=(bed(side,0)-bed(-side,0))/(2*side);
+    const float load=1.f-glm::smoothstep(.018f,.202f,sole.y);
+    const float bank=std::clamp(std::atan(across),-.551f,.551f)*load;
+    const float slope=std::clamp(std::atan(forward*std::cos(bank)),-.716f,.716f)*load;
+    float support=base;
+    for(float x:{-side,side})for(float z:{-front,back}) {
+        const auto edge=rollFoot({x,0,z},slope,bank);
+        support=std::max(support,bed(edge.x,edge.z)-edge.y);
+    }
+    sole.y+=std::clamp(std::lerp(base,support,load),-.479f,.547f);
+    pitch+=slope;
+    roll+=slope*(alien?.44f:1.f);
+    return bank;
 }
 void leg(Pose skin,const BindPose& bind,int i,const FootPlacement& goal,float side,float bend) {
     const vec3 target=goal.ankle;
@@ -55,8 +85,9 @@ void leg(Pose skin,const BindPose& bind,int i,const FootPlacement& goal,float si
     skin[i]=alignBone(hip,knee,root,joint);
     skin[i+1]=alignBone(knee,ankle,joint,end);
     const auto toe=goal.toe+(end-target);
-    skin[i+2]=alignBone(ankle,foot,end,toe);
-    skin[i+3]=move(toe-foot)*spin(foot,{goal.pitch,0,0});
+    skin[i+2]=goal.bank!=0?move(end-ankle)*spin(ankle,{goal.hock,0,goal.bank}):
+                          alignBone(ankle,foot,end,toe);
+    skin[i+3]=move(toe-foot)*spin(foot,{goal.pitch,0,goal.bank});
 }
 
 mat3 handBasis(vec3 direction,vec3 back) {
@@ -442,7 +473,8 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             sole+=hold.outward*std::max(0.f,minimum-dot(sole-lipPoint,hold.outward))*(1-glm::smoothstep(.321f,.445f,climbTime));
         }
         auto& goal=feet[s];
-        goal.toe=sole+rollFoot(toeRest-soleRest,toePitch);
+        if(gait.onSoil&&world.land)goal.bank=plantOnBank(*world.land,p,sole,toePitch,roll);
+        goal.toe=sole+rollFoot(toeRest-soleRest,toePitch,goal.bank);
         const auto metatarsal=ankleRest-toeRest;
         if(alien && (p.grounded||p.vault)) {
             // Keep the hock below the pelvis while clearing a high tread.
@@ -452,7 +484,8 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
                 std::asin(std::clamp(height/std::hypot(metatarsal.y,metatarsal.z),-.33f,1.f));
             roll=std::max(roll,angle);
         }
-        goal.ankle=goal.toe+rollFoot(metatarsal,roll);
+        goal.hock=roll;
+        goal.ankle=goal.toe+rollFoot(metatarsal,roll,goal.bank);
         goal.pitch=toePitch;
         if(p.grounded) {
             const float reach=distance(pivot(thigh),pivot(thigh+1))+distance(pivot(thigh+1),ankleRest);
@@ -462,7 +495,7 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
         }
     }
     if(hipAdjust>0.f) {
-        auto settle=move({0,-std::min(.224f,hipAdjust),0});
+        auto settle=move({0,-std::min(gait.onSoil?.268f:.224f,hipAdjust),0});
         for(int i=0;i<5;++i)skin[i]=settle*skin[i];
     }
     for(int s=0;s<2;++s) {
