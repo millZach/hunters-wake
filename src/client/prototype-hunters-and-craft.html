@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- Disposable, local-only play study. Compare three ways to pick a hunter and craft without a permanent HUD. Switch via ?variant=A, B or C. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunters Wake · Before the hunt</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#070b0c;color:#f4f6ee;font-family:"Segoe UI",system-ui,sans-serif}
+body,main{display:grid;place-items:center}main{height:100dvh;width:100%;padding:0 0 57px}
+#scene{container-type:inline-size;position:relative;isolation:isolate;width:min(100vw,calc((100dvh - 58px)*1.77778));aspect-ratio:16/9;overflow:hidden;--ink:#ffd696;background:#10191c;text-shadow:0 .1em .21em #0004}
+#scene[data-side=blue]{--ink:#b6f5eb}#scene *{margin:0;font-weight:400}
+#scene section{position:absolute;inset:0;font-size:1.59cqw}
+#scene aside{isolation:isolate;position:absolute;inset:0 0 0 22%;background:center 40%/cover var(--picture);z-index:-2}
+#scene article{display:flex;flex-direction:column;gap:1.3cqw}
+h1{font-size:5.1cqw;letter-spacing:-.031em;line-height:1.05}small{color:var(--ink);font-size:1.17cqw;letter-spacing:.18em;text-transform:uppercase}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}button:focus-visible{outline:2px solid #fff}
+#scene p{color:#c9d6d6;font-size:1.56cqw;line-height:1.42}#scene button:hover,#scene button[aria-pressed=true]{color:var(--ink)}
+#scene .start{align-self:start;color:#0c1c20;font-size:1.55cqw;font-weight:600;padding:1.1cqw 2.2cqw;background:var(--ink)}
+#scene .start:hover{background:white}
+#scene .options{display:grid;gap:.45cqw}
+#scene .row{display:flex;justify-content:space-between;gap:2cqw;color:#b7cacc;font-size:1.5cqw;padding:.74cqw .01cqw;text-align:left}
+.row output{color:white}.row:hover output{color:inherit}
+#A{background:linear-gradient(90deg,#041315 1%,#061719ed 29%,#06171900 68%)}#A article{position:absolute;inset:6cqw auto auto 6.6cqw;width:34cqw}
+#A .options{margin-top:1.1cqw;padding-top:1.1cqw;border-top:1px solid #c3d7cb47}
+#A .start{margin-top:1.6cqw}#A h1 button{font-size:.7em;color:var(--ink);margin-left:.56em}
+#B{align-items:stretch;display:flex;flex-direction:column;background:#0e171a}
+#B small{padding:3.3cqw 5cqw 2cqw}
+#B .pair{display:flex;flex:1;margin:0 5cqw;gap:1.2cqw}
+#B .pair button{flex:1;position:relative;text-align:left;display:flex;align-items:end;background:linear-gradient(transparent 38%,#000c),var(--picture) center/cover;padding:2cqw;font-size:3.92cqw}
+#B .pair button:first-child{border-bottom:.23cqw solid var(--ink)}#B .pair span{font-size:1.23cqw;letter-spacing:.07em}
+#B .options{display:flex;align-items:center;justify-content:space-between;gap:1.9cqw;padding:2.6cqw 5cqw}
+#B .row{white-space:nowrap;flex-direction:column;gap:.4cqw;font-size:1.27cqw}#B .row output{font-size:1.62cqw}
+#B .start{align-self:center}#C{background:linear-gradient(transparent 28%,#061517c9 66%,#061416 96%)}#C aside{left:0;background-position:center 32%}
+#C article{position:absolute;inset:auto 6cqw 4.7cqw;text-align:center;gap:.91cqw}
+#C .options{display:flex;justify-content:center;gap:3cqw}#C .start{align-self:center;margin-top:.9cqw}
+#C #picks{display:flex;justify-content:center;gap:3cqw;font-size:2.9cqw}
+#C p{color:white}#scene.craft aside{background-image:url(../../docs/causeway.png);left:0}
+#scene.craft section{background:linear-gradient(90deg,#03191bfa,#03191be3 33%,transparent 78%)}
+#scene.craft article{position:absolute;inset:5.2cqw auto auto 6cqw;width:39cqw;gap:.93cqw}
+#scene.craft .row{padding:.68cqw 0}#scene .off{opacity:.62}
+#scene.craft #B{background:#020b12a6;display:grid;place-items:center}
+#scene.craft #B article{position:static;text-align:center;align-items:center;width:86cqw}#scene.craft #B .options{gap:2.51cqw;padding:3cqw 0}
+#scene.craft #B small{padding:0}#scene.craft #C{background:linear-gradient(transparent 20%,#031517e3 64%,#031517 96%)}
+#scene.craft #C article{inset:auto 6cqw 4cqw;width:auto}
+#scene.craft #C .row{display:block;font-size:1.38cqw;white-space:nowrap}#scene.craft #C output{display:none}
+#scene .chosen{font-size:2.22cqw;color:var(--ink)}
+nav{position:fixed;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:4px;align-items:center;color:#122427;background:#f2f2ed;border-radius:50px;padding:4px 7px;font-size:13px;box-shadow:0 2px 16px #0004;white-space:nowrap}
+nav button{border-radius:16px;font-weight:600;background:#e0e4de;padding:6px 11px}nav button:hover{background:#c5d1cc}nav span{padding:0 6px;min-width:125px;text-align:center}nav #page{color:#f5eee0;background:#223a3c}
+@media(max-width:490px){nav{font-size:11px;gap:3px}nav button{padding:6px 8px}nav span{min-width:86px}}
+</style></head>
+<body><main><div id="scene"></div></main><nav aria-label="Prototype">
+<button id="prev" aria-label="Previous layout">←</button><span id="label"></span><button id="next" aria-label="Next layout">→</button><button id="page"></button><button id="clear">Reset</button></nav>
+<script>
+const $=x=>document.getElementById(x),u=new URL(location.href),q=u.searchParams
+const names=['Rook','Kestrel','Sail','Mantle'],perks=['Track further through gaps in the trees.','Break a sightline with a quick sidestep.','Blend into foliage while stalking.','Close the gap with a longer reach.']
+const img=i=>'url("../../docs/'+names[i].toLowerCase()+'.png")'
+let index=Math.max(0,'ABC'.indexOf(q.get('variant')||'A')),who=Math.max(0,names.indexOf(q.get('hunter'))),rival=who<2?2:0,station=false,duel=false,craft=q.get('view')==='craft',recipe=0,last=''
+let stash=[4,3,1],kit=['Shelter','Mend','Echo snare','Footstep lure','Prism lens'],cost=[[2,1,0],[0,2,0],[1,1,0],[1,0,0],[1,2,2]],desc=['Return here once if you fall.','Recover some health.','Slow a hunter or a bear that crosses the ring.','Leave false footsteps behind.','Fit rare glass to extend your focus.']
+function needs(i){return cost[i].map((v,i)=>v?v+' '+['wood','fibre','shard'+(v>1?'s':'')][i]:'').filter(Boolean).join('  ·  ')}
+const ready=i=>cost[i].every((n,j)=>stash[j]>=n)
+function choose(i){who=i;if((who<2)===(rival<2))rival=who<2?2:0;last='';show()}
+function row(k,v,a,attr=''){return '<button '+attr+' class="row" onclick="'+a+'"><span>'+k+'</span><output>'+v+'</output></button>'}
+function setup(skip=false){return '<div class="options">'+(skip?'':row('Rival',names[rival],'rival^=1;show()'))+row('Ground',station?'Tide Station':'Wild island','station=!station;show()')+row('Match',duel?'Local pair':'Solo practice','duel=!duel;show()')+'</div>'}
+const start='<button class="start" onclick="craft=true;show()">Begin hunt</button>'
+function VariantA(){return '<article><small>Hunters Wake &nbsp; / &nbsp; '+(who<2?'Cyborg':'Alien')+'</small><h1><button style="font-size:1em;color:white;margin:0" onclick="choose((who+1)%4)">'+names[who]+'</button><button aria-label="Next hunter" onclick="choose((who+1)%4)">›</button></h1><p>'+perks[who]+'</p>'+setup()+start+'</article>'}
+function VariantB(){return '<small>Hunters Wake &nbsp; / &nbsp; Choose your pairing</small><div class="pair">'+[who,rival].map((i,j)=>'<button style=\'--picture:'+img(i)+'\' onclick="'+(j?'rival^=1;show()':'choose(who^1)')+'"><div><span>'+(j?'RIVAL':'YOU')+'</span><br>'+names[i]+' &nbsp;›</div></button>').join('')+'</div><div class="options">'+row('Your side',who<2?'Cyborg':'Alien','[who,rival]=[rival,who];show()')+setup(true).slice(21,-6)+start+'</div>'}
+function VariantC(){return '<article><small>'+(who<2?'Cyborg':'Alien')+'</small><div id="picks">'+names.map((n,i)=>'<button aria-pressed="'+(who===i)+'" onclick="choose('+i+')">'+n+'</button>').join('')+'</div><p>'+perks[who]+'</p>'+setup()+start+'</article>'}
+function pack(){
+ let rows=kit.map((n,i)=>row(n,needs(i),'recipe='+i+';last=\'\';show()','aria-pressed="'+(i===recipe)+'"')).join('')
+ return '<article><small>Field kit &nbsp; / &nbsp; '+names[who]+'</small><p>'+stash[0]+' wood &nbsp; · &nbsp; '+stash[1]+' fibre &nbsp; · &nbsp; '+stash[2]+' shard</p><div class="options">'+rows+'</div><p class="chosen">'+needs(recipe)+'</p><p>'+ (last||desc[recipe])+'</p><button class="start" onclick="make()">'+(ready(recipe)?'Craft '+kit[recipe].toLowerCase():'Missing supplies')+'</button></article>'
+}
+function make(){if(!ready(recipe))return;stash=stash.map((n,i)=>n-cost[recipe][i]);last=kit[recipe]+' crafted.';show()}
+function show(){
+ const key='ABC'[index];kit[4]=who<2?'Prism lens':'Veil gland';desc[4]=who<2?'Extend your focus at camp.':'Extend your camouflage at camp.'
+ $('scene').dataset.side=who<2?'blue':'gold';$('scene').className=craft?'craft':''
+ $('scene').style.setProperty('--picture',img(who))
+ $('scene').innerHTML='<aside></aside><section id="'+key+'">'+(craft?pack():[VariantA,VariantB,VariantC][index]())+'</section>'
+ $('label').textContent=key+' · '+['Field guide','Pairing','Horizon'][index]
+ $('page').textContent=craft?'Hunters':'Crafting'
+ for(let [k,v]of Object.entries({variant:key,view:craft?'craft':'start',hunter:names[who]}))q.set(k,v)
+ history.replaceState(null,'',u)
+}
+function cycle(n){index=(index+3+n)%3;show()}
+$('prev').onclick=()=>cycle(-1);$('next').onclick=()=>cycle(1);$('page').onclick=()=>{craft=!craft;show()};$('clear').onclick=()=>{stash=[4,3,1];last='';recipe=0;show()}
+onkeydown=e=>{if(e.target.closest('input,textarea,[contenteditable]'))return
+ if(e.key==='ArrowLeft')cycle(-1);if(e.key==='ArrowRight')cycle(1);if(e.key.toLowerCase()==='c')$('page').click()}
+show()
+</script></body></html>
