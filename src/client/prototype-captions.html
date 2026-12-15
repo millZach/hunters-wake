@@ -1,7 +1,7 @@
 <!doctype html>
-<!-- Throwaway prototype. Optional audio captions on a real frame. Open ?variant=A through C. No interface at all on first launch. -->
+<!-- Throwaway prototype. Check four predator cues against three existing caption layouts on a real gameplay frame. Open ?variant=A through C. No interface at all on first launch. -->
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hunters Wake · Sound captions</title>
+<title>Hunters Wake · Predator cues</title>
 <style>
 *{box-sizing:border-box} body{margin:0;background:#12242a url('prototype-captions.png') center/cover fixed;color:#f8f8f1;font:16px/1.4 "Segoe UI",sans-serif;--cyan:#9ce8e6}
 #scene{height:100svh;font-variant-numeric:tabular-nums;text-shadow:0 2px 4px #000,0 1px 5px #000,0 1px 10px #0008}#scene>*{position:absolute}
@@ -20,9 +20,9 @@ nav{position:fixed;bottom:2.7vh;left:50%;transform:translateX(-50%);display:flex
 <nav aria-label="Prototype controls"><small>Prototype</small><button id="prev" aria-label="Previous">←</button><span id="variant"></span><button id="next" aria-label="Next">→</button><button id="audio"></button><button id="cue"></button><button id="h"></button><button id="guide"></button></nav>
 <script>
 const $=id=>document.getElementById(id),u=new URL(location),q=u.searchParams;
-const names=['Subtitle','Edges','Two sounds'],states=[['Splashing','Ahead','↑','front'],['Footsteps','Behind','↓','back'],['Metal steps','Left','←','left'],['Pulse','Right','→','right']];
+const names=['Subtitle','Edges','Two sounds'],states=[['Gloam growl','Ahead','↑','front'],['Shorebear huff','Behind','↓','back'],['Soft steps','Left','←','left'],['Gloam rasp','Right','→','right']];
 let i=Math.max(0,'ABC'.indexOf(q.get('variant')||'A')),hud=q.get('hud')==='on',enabled=q.get('audio')!=='off',state=Math.max(0,states.findIndex(v=>v[0]===q.get('cue'))),options=false;
-function VariantA([name,at]){return '<div class="caption" style="--line:'+(hud?'25':'17')+'%">'+name+'　·　'+at+'</div>'}
+function VariantA([name,at]){return '<div class="caption" style="--line:'+(hud?'25':'17')+'%">'+name+'　/　'+at+'</div>'}
 function VariantB([name,at,arrow,side]){return '<div class="edge '+side+'"><b>'+arrow+'</b>'+name+'</div>'}
 function VariantC([name,at]){const prev=states[(state+3)%4];return '<div class="ears"><span>'+prev[1]+'</span><b>'+prev[0]+'</b><span>'+at+'</span><b>'+name+'</b></div>'}
 function show(){
