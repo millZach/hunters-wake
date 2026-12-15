@@ -158,13 +158,17 @@ void taskPose(Pose skin,const BindPose& bind,int i,float side,bool alien,float a
         // Carry the hinge around with the rising wrist. A fixed pole
         // flips if the hand goes past it on the near side of a corner.
         const auto rest=normalize(vec3(side*3.24f,.58f,-1));
-        const auto back=vec3(side,.235f,0);
+        // The longer reach into a vault rotates the arm through a
+        // quarter turn. Let the elbow follow the wrist on approach.
+        const bool climb=mode==Palm::Approach||mode==Palm::Planted;
+        const auto back=vec3(side,climb?.11f:.235f,0);
         const auto tangent=normalize(back-dot(back,rest)*rest);
         const float cosine=dot(rest,along);
         const auto swing=cosine<-.99999f?angleAxis(3.14159265f,tangent):
             normalize(quat(1.f+cosine,cross(rest,along)));
-        const float guide=glm::smoothstep(0.f,mode==Palm::Planted?.245f:.551f,amount);
-        const auto hinge=angleAxis(side*1.70f*guide*amount,along)*swing*tangent;
+        const float duration=mode==Palm::Approach?.72f:mode==Palm::Planted?.245f:.551f;
+        const float guide=glm::smoothstep(0.f,duration,amount);
+        const auto hinge=angleAxis(side*(climb?1.57f:1.70f)*guide*amount,along)*swing*tangent;
         pole=mix(oldHinge-root,hinge,guide);
     }
     vec3 across=pole-dot(pole,along)*along;
@@ -234,7 +238,9 @@ VaultHold vaultHold(const World& world,const Hunter& p) {
                                     vec3(0,0,-std::copysign(1.f,dir.z));
         hold.outward={dot(right,normal),0,-dot(dir,normal)};
         const float span=alien?.289f:.169f;
-        const float anchor=alien?.731f:.558f;
+        // Plant just past the near edge when starting flush with a box.
+        // A fixed reach sends the far hand across the lid on a diagonal.
+        const float anchor=std::min(alien?.731f:.558f,dist+(alien?.08f:.14f));
         const float margin=alien?.128f:.066f;
         for(int i=0;i<2;++i) {
             auto at=a+dir*(anchor+span)+right*((i?1.f:-1.f)*(alien?.278f:.214f));
@@ -610,44 +616,45 @@ void pose(Pose skin,const BindPose& bind,const PoseFrame& v,bool own,const World
             // The longer hand needs more clearance, especially on a high lip.
             const float take=std::min(1.f,climbTime/.325f);
             const float lowLip=1.f-glm::smoothstep(1.04f,1.31f,p.vaultTo.y-p.vaultFrom.y);
-            const float release=glm::smoothstep(s?.583f-.052f*lowLip:.482f,s?.894f:.821f,climbTime);
+            const float release=glm::smoothstep(s?.551f-.032f*lowLip:.453f,s?.953f:.894f,climbTime);
             const float amount=take*(1.f-release);
             const vec3 from=point(skin[arm+2],pivot(arm+3))-backStep;
             auto goal=hold.hand[s]+vec3(0,p.vaultTo.y-root.y,advanced-shift);
             if(release>0) {
                 goal=mix(from,goal,amount);
-                goal+=vec3(side*(alien?.196f:.104f),alien?.348f:.244f,-.082f)*(4*release*amount);
+                goal+=vec3(side*(alien?.257f:.139f),alien?.339f:.256f,-.124f)*(4*release*amount);
             } else {
-                const float climb=std::min(1.f,climbTime/.247f);
-                const float up=std::lerp(climb,glm::smoothstep(0.f,1.f,climb),.52f);
-                const float out=glm::smoothstep(.041f,.325f,climbTime);
+                // Start the long upward stroke immediately, then roll
+                // the fingers over the lip once the palm clears it.
+                const float up=std::min(1.f,climbTime/(alien?.22f:.244f));
+                const float out=std::lerp(take,glm::smoothstep(.041f,.325f,climbTime),.25f);
                 goal=mix(from,goal,vec3(take,up,out));
                 const float arc=4.f*take*(1-take);
-                goal.y+=(alien?.201f:.170f)*arc;
-                goal.y+=.059f*glm::smoothstep(.096f,.19f,climbTime)*(1.f-glm::smoothstep(.21f,.314f,climbTime));
-                goal.x+=side*(alien?.093f:.072f)*arc;
+                goal.y+=(alien?.177f:.150f)*arc;
+                goal.y+=.056f*glm::smoothstep(.096f,.19f,climbTime)*(1.f-glm::smoothstep(.21f,.314f,climbTime));
+                goal.x+=side*(alien?.067f:.053f)*arc;
                 // Keep the advancing fingertips outside the landing face
                 // until the wrist crests the lip. Only the hand on the
                 // near side of a diagonal entry has to sweep out.
                 const float separation=dot(goal-lipPoint,hold.outward);
-                const float extent=alien?.372f:.249f;
-                const float pullIn=glm::smoothstep(.0f,.118f,climbTime);
+                const float extent=alien?.375f:.252f;
+                const float pullIn=glm::smoothstep(.0f,alien?.14f:.107f,climbTime);
                 const float height=glm::smoothstep(1.04f,1.63f,p.vaultTo.y-p.vaultFrom.y);
-                const float clear=1.f-glm::smoothstep(.106f+.018f*height,.317f+.008f*height,climbTime);
+                const float clear=1.f-glm::smoothstep(.129f+.017f*height,.317f+.008f*height,climbTime);
                 goal+=hold.outward*(pullIn*clear*std::max(0.f,extent-separation));
-                if(alien)goal.z+=.024f*(1.f-glm::smoothstep(.0f,.154f,climbTime));
+                if(alien)goal.z+=.054f*(1.f-glm::smoothstep(.0f,.154f,climbTime));
                 // Leave room for the elbow to fold. Glide along the edge
                 // so this correction cannot undo the palm clearance.
                 const auto shoulder=point(skin[arm],pivot(arm+1));
                 const vec3 across=side*vec3(hold.outward.z,0,-hold.outward.x);
-                const float space=(alien?.216f:.143f)*glm::smoothstep(.009f,alien?.098f:.152f,climbTime);
+                const float space=(alien?.21f:.139f)*glm::smoothstep(.009f,alien?.14f:.153f,climbTime);
                 const float away=1-glm::smoothstep(.135f,.325f,climbTime);
                 goal+=across*(away*std::max(0.f,space-dot(across,goal-shoulder)));
             }
-            const float liftFingers=glm::smoothstep(0.f,.115f,climbTime)*(1.f-glm::smoothstep(.12f,.307f,climbTime));
+            const float liftFingers=glm::smoothstep(.123f,.231f,climbTime)*(1.f-glm::smoothstep(.233f,.321f,climbTime));
             // Clear the corner with the wrist. Raising the fingertips
             // vertically here forced two rapid changes of direction.
-            const vec3 fingers{.014f*side,-.039f+.051f*liftFingers,-.183f};
+            const vec3 fingers{.014f*side,-.039f+.049f*liftFingers,-.183f};
             taskPose(skin,bind,arm+1,side,alien,amount,goal,fingers,release>0?Palm::Planted:Palm::Approach);
         } else if(operate>.001f) {
             // A second input can arrive mid-reach. Keep each confirmed

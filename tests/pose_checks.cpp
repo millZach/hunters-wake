@@ -432,7 +432,7 @@ void checkVault(const Scene& scene,const World& w,Role role) {
              <<", wrist radians "<<bend<<", planted "<<plantBend
              <<", step at wrist "<<wristStep<<", elbow "<<elbowStep<<", fingertip "<<tipStep<<", leg penetration "<<legCut<<'\n';
     if(legCut>.01f)throw std::runtime_error("Leg crossed the vault edge");
-    if(tipStep>(alien?.26f:.21f)||elbowStep>(alien?.23f:.16f)||wristStep>(alien?.25f:.19f))
+    if(tipStep>(alien?.235f:.18f)||elbowStep>(alien?.215f:.16f)||wristStep>(alien?.21f:.17f))
         throw std::runtime_error("Vault arm snapped");
     if(bend>2.25f||plantBend>1.49f)throw std::runtime_error("Wrist folded on the climb");
     if(penetration>.01f||gap>.012f||drift>.012f)throw std::runtime_error("Missed vault edge");
