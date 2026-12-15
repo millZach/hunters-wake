@@ -45,14 +45,83 @@ def seed_stats(records):
     return [round(max(0., center-half), 5), round(min(1., center+half), 5)]
 
 
+def island_pairs(start, pairs, details, policies, levels, stream, delay):
+    # Keep the same seeds across all four pairings and both starting camps.
+    # Use the phase event, as the pilots can leave preparation early.
+    rosters = list(itertools.product(("kestrel", "rook"), ("mantle", "sail")))
+    rows, by_roster, by_tactic = [], defaultdict(list), defaultdict(list)
+    with Session(island=True) as session:
+        meta = session.request("describe")
+        rate = meta["capabilities"]["ticks_per_second"]
+        group = dict(map_id=meta["map_id"], content_id=meta["content_id"],
+                     first_seed=start, seed_count=pairs, levels=levels, delay_ticks=delay,
+                     role_order=["cyborg", "alien"], hz=rate)
+        if stream:
+            stream(kind="start", rounds=pairs*len(rosters)*len(policies)*2, **group)
+        trials = itertools.product(range(start, start+pairs), rosters, policies, (False, True))
+        for seed, roster, policy, swapped in trials:
+            session.reset(seed, swapped=swapped, delay_ticks=delay, roster=roster,
+                          tactics=policy[::-1] if swapped else policy,
+                          levels=levels[::-1] if swapped else levels)
+            events = []
+            for _ in range(4):
+                data = session.request("step", ticks=18000, p0={"bot": True}, p1={"bot": True}, until="result")
+                events.extend(data["events"])
+                state = data["state"]
+                if state["phase"] == "result":
+                    break
+            else:
+                raise RuntimeError("Island hunt did not finish within its time limit")
+            release = next((e["tick"] for e in events if e.get("phase") == "hunt"), state["tick"])
+            winner = state["winner"]
+            hunters = state["players"][::-1] if swapped else state["players"]
+            plans = tuple(p["policy"] for p in data["pilots"])
+            uses = [p["field"] for p in hunters]
+            row = dict(seed=seed, roster=roster, swapped=swapped, winner=winner,
+                       role=state["players"][winner]["role"] if winner >= 0 else "draw",
+                       tactics=plans[::-1] if swapped else plans, reason=state["outcome"],
+                       ticks=state["tick"], digest=state["digest"], prepare_s=round(release/rate, 3),
+                       hunt_s=round((state["tick"]-release)/rate, 3),
+                       recalled=[p["recalled"] for p in hunters],
+                       **{k: [field[k] for field in uses] for k in ("crafted", "gathered", "upgraded", "bears_defeated")})
+            rows.append(row)
+            by_roster["/".join(roster)].append(row)
+            by_tactic["/".join(row["tactics"])].append(row)
+            if stream:
+                stream(kind="round", **row)
+
+    def stats(items):
+        return dict(**outcome(items), cyborg_seed_interval_95=seed_stats(items),
+                    upgrades=[sum(r["upgraded"][j] for r in items) for j in range(2)],
+                    reasons=Counter(r["reason"] for r in items),
+                    hunt_seconds=percentiles([r["hunt_s"] for r in items]))
+    result = dict(**group, **stats(rows), pairs=len(rows)//2,
+                  scope="Practice bots only. Intervals cluster both camps and all rosters by seed.")
+    for key, buckets in (("by_roster", by_roster), ("by_tactic", by_tactic)):
+        if stream:
+            for name, items in sorted(buckets.items()):
+                stream(kind="group", group=key, key=name, **stats(items))
+        else:
+            result[key] = {name: stats(items) for name, items in sorted(buckets.items())}
+    if details:
+        result["results"] = rows
+    return result
+
+
 def measure(start, pairs, details=False, matrix=False, cyborg="standard", alien="standard", stream=None, delay_ticks=0,
-            spares=("auto", "auto")):
+            spares=("auto", "auto"), island=False):
     if not 1 <= pairs <= 10000 or not 0 <= start <= 2**32 - pairs:
         raise ValueError("Use 1..10000 pairs with seeds that fit unsigned 32-bit integers")
     if matrix and pairs > 625:
         raise ValueError("At most 625 seeds across a 16-matchup matrix")
     if not 0 <= delay_ticks <= 24:
         raise ValueError("Use 0..24 ticks of pilot observation delay")
+    if island:
+        if spares != ("auto", "auto"):
+            raise ValueError("Spare cells are a Tide Station rule. Island hunters use field crafting.")
+        tactics = ("stalk", "rush", "flank", "ambush")
+        policies = list(itertools.product(tactics, repeat=2)) if matrix else [("auto", "auto")]
+        return island_pairs(start, pairs, details, policies, (cyborg, alien), stream, delay_ticks)
     actions, causes = Counter(), Counter()
     starts = set()
     groups = {name: defaultdict(list) for name in ("by_tactic", "by_lane", "by_route", "by_cyborg", "by_alien", "by_lure", "by_spare")}

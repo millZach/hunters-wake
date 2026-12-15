@@ -16,7 +16,15 @@ inline constexpr unsigned jointCount=21;
 using BindPose=std::array<Vec3,jointCount>;
 enum Asset : std::uint32_t {
     Station, CyborgBody, AlienBody, Supply, Cover, Barrier,
-    EchoPod, SteelVane, ShellVane, PowerCell, AnchorLock, SupplyWell, WellDoor, Prism, Spur, RookBody, SailBody, AssetCount
+    EchoPod, SteelVane, ShellVane, PowerCell, AnchorLock, SupplyWell, WellDoor, Prism, Spur, RookBody, SailBody,
+    Fir0B, Fir0N, Fir1B, Fir1N, Fir2B, Fir2N,
+    Cedar0B, Cedar0N, Cedar1B, Cedar1N, Cedar2B, Cedar2N,
+    Pine0B, Pine0N, Pine1B, Pine1N, Pine2B, Pine2N,
+    Snag0B, Snag1B, Snag2B,
+    Crag,
+    CragFar, BrackenA, BrackenB, BrushA, BrushB, Tuft, Scree,
+    Camp, Wood, Fibre, Glass, Ring,
+    BearBody, BearHead, BearFL, BearFR, BearBL, BearBR, Orison, Undertide, Rainbreak, AssetCount
 };
 static_assert(WellDoor==12); // Shutter travel in scene.hlsl
 inline constexpr std::array hunterBodies{CyborgBody,AlienBody,RookBody,SailBody};
@@ -29,6 +37,7 @@ struct Scene {
     std::vector<std::uint32_t> indices;
     std::array<Draw, AssetCount> draws{};
     std::array<BindPose,2> bind{};
+    std::uint32_t stationCore{}; // index count before the practice-only horizon
 };
 std::uint64_t writeContent(const std::filesystem::path& path, const World&, const Scene&);
 Scene readScene(const std::filesystem::path& path, std::uint64_t fingerprint);

@@ -1,4 +1,5 @@
 #include "../network/host.hpp"
+#include "undertow/island.hpp"
 #include <csignal>
 #include <iostream>
 #include <stdexcept>
@@ -13,11 +14,12 @@ bool stopping() { return stopRequested != 0; }
 int wmain(int argc, wchar_t** argv) try {
     undertow::NetworkOptions options;
     std::filesystem::path map,recording;
-    bool exitWhenEmpty = false;
+    bool island=false,exitWhenEmpty = false;
     std::wstring_view first=L"kestrel",second;
     for (int i=1; i<argc; ++i) {
         std::wstring_view arg(argv[i]);
         if (arg == L"--map" && i+1<argc) map = argv[++i];
+        else if (arg == L"--island")island=true;
         else if (arg == L"--record" && i+1<argc) recording=argv[++i];
         else if(arg==L"--role" && i+1<argc)first=argv[++i];
         else if(arg==L"--opponent" && i+1<argc)second=argv[++i];
@@ -45,7 +47,8 @@ int wmain(int argc, wchar_t** argv) try {
     }
     if (map.empty()) throw std::runtime_error("--map <path> is required");
     options.select(first,second);
-    const auto world = undertow::readWorld(map);
+    auto world = undertow::readWorld(map);
+    if(island)undertow::expandIsland(world);
     std::signal(SIGINT,stop);
     std::signal(SIGTERM,stop);
     return undertow::net::runServer(world,options,exitWhenEmpty,stopping,recording);

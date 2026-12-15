@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "undertow/field.hpp"
 #include "motion.hpp"
 #include "tracks.hpp"
 #include "gear.hpp"
@@ -46,7 +47,9 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     const auto& other=m.players[1-view.seat];
     const float x=std::sin(view.yaw),z=-std::cos(view.yaw),c=std::cos(view.pitch);
     const vec3 direction{x*c,std::sin(view.pitch),z*c},up{0,1,0};
-    auto proj=glm::perspectiveRH_ZO(glm::radians(view.fov),float(wh.width)/float(wh.height),.045f,392.f);
+    const bool aerial=m.wild&&view.eye.y>92.f;
+    const float nearZ=aerial?.64f:.045f,farZ=aerial?2050.f:m.wild?1090.f:392.f;
+    auto proj=glm::perspectiveRH_ZO(glm::radians(view.lensAngle()),float(wh.width)/float(wh.height),nearZ,farZ);
     proj[1][1]*=-1;
     proj[2][0]-=2*jitter.x/float(wh.width);
     proj[2][1]-=2*jitter.y/float(wh.height);
@@ -54,7 +57,8 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     f.invViewProj=glm::inverse(f.viewProj);
     const auto plane=std::max(.006f,m.water);
     f.mirrorProj=f.viewProj*glm::scale(moveTo({0,plane*2,0}),vec3(1,-1,1));
-    const vec3 light=glm::normalize(vec3(-.66f,.86f,.47f)),center(2,0,-2);
+    const vec3 light=glm::normalize(vec3(-.66f,.86f,.47f));
+    const vec3 center=m.wild?glm::round(view.eye/8.f)*8.f:vec3(2,0,-2);
     auto sun=glm::orthoRH_ZO(-32.f,32.f,-32.f,32.f,1.f,147.f);
     sun[1][1]*=-1;
     f.sunProj=sun*glm::lookAtRH(center+light*86.f,center,up);
@@ -70,14 +74,16 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
     if(view.focusDistance>0.f) {
         // Thin lens with a 24 mm sensor height. Each portrait chooses
         // its own aperture, giving a pixel radius per relative defocus.
-        const float focal=.012f/std::tan(.5f*glm::radians(view.fov));
+        const float focal=.012f/std::tan(.5f*glm::radians(view.lensAngle()));
         const float radius=wh.height*focal*focal/(.048f*view.fNumber*(view.focusDistance-focal));
         f.lens={view.focusDistance,radius,0,0};
     } else f.lens=vec4(0);
     f.lens.z=std::abs(proj[1][1])*wh.height*.5f;
-    f.field=vec4(float(m.roster.rook),float(m.roster.sail),0,0);
+    f.lens.w=nearZ;
+    f.field=vec4(float(m.roster.rook),float(m.roster.sail),concealment(other),float(m.wild));
+    f.hunterState={concealment(self),self.pack.hit/23.f,self.pack.wound/84.f,view.magnification};
     f.screen=vec4(float(wh.width),float(wh.height),m.water,plane);
-    f.sun=vec4(light,1.f);
+    f.sun=vec4(light,m.wild?.18f+1.31f*rainfall(m):1.f);
     // Positive while the veil is up, negative while the gills recover.
     // Relative time anchors both ends of the pulse to the simulation.
     auto veil=[](const Hunter& hunter){
@@ -101,7 +107,7 @@ FrameData uniforms(const View& view,VkExtent2D wh,glm::vec2 jitter) {
         f.grip.w=gear::transfer(*trace,1-view.seat);
         f.departure=vec4(v.x,v.z,trace->seconds,0);
     } else f.departure=vec4(0);
-    f.contact=vec4(xyz(other.feet),other.active && view.showRemote?1.f:0.f);
+    f.contact=vec4(xyz(other.feet),other.active && view.showRemote?1.f-f.field.z:0.f);
     f.coverA=vec4(xyz(self.shelter),self.deployed?1.f:0.f);
     f.coverB=vec4(xyz(other.shelter),other.deployed?1.f:0.f);
     return f;
@@ -224,6 +230,12 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     lastViewProj=frame.viewProj;
     lastEye=v.eye;historyRound=v.match.round;++frameNumber;
     animate(frame.bones,bind,v,footing);
+    frame.hearth=vec4(0);
+    if(footing.land) {
+        const int north=v.eye.z<0.f;
+        auto p=xyz(footing.land->camps[north]);
+        if(glm::distance(p,v.eye)<85.f)frame.hearth=vec4(p+vec3(north?1.36f:-1.36f,1.32f,north?.28f:-.28f),1);
+    }
     frame.kestrel=hunterExpression(v,footing,frame,kestrel);
     frame.mantle=hunterExpression(v,footing,frame,1-kestrel);
     frame.touch=vec4(0);
@@ -256,7 +268,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         }
     }
     std::memcpy(slot.constants.host,&frame,sizeof frame);
-    const auto& overlay=ui.draw(v,size.width,size.height,signal==4.f);
+    const auto& overlay=ui.draw(v,size.width,size.height,signal==4.f,&footing);
     if(overlay.size()>maxUiVertices) throw std::runtime_error("Overlay vertex budget exceeded");
     if(!overlay.empty()) std::memcpy(slot.overlay.host,overlay.data(),overlay.size()*sizeof(UiVertex));
     const VkCommandBuffer cmd=slot.cmd;
@@ -281,6 +293,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     };
     const auto upper=frame.viewProj*glm::scale(moveTo({0,2*frame.beacon.y,0}),vec3(1,-1,1));
     VkDeviceSize batchOffset=0;
+    std::uint32_t planted=0;
     auto geometry=[&](Pipeline pass,bool nearTile=false,bool deck=false,TideRows rows=TideRows{}){
         pipeline(pass);
         const float mirror=nearTile?2.f:deck?3.f:pass==Reflected?1.f:0.f;
@@ -313,7 +326,9 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         };
         auto draw=[&](Asset a,const mat4& model,float speed=0.f,float cycle=0.f) {
             const int rig=rigIndex(a);
-            const DrawData d{model,{mirror,rig<0?float(a):float(rig+1),speed,cycle}};
+            const float material=a==Orison?float(Prism):a==Undertide?float(Spur):
+                a>=BearBody&&a<=BearBR?.5f:a==Rainbreak?.75f:a>=Fir0B?0.f:float(a);
+            const DrawData d{model,{mirror,rig<0?material:float(rig+1),speed,cycle}};
             if(rig<0) {
                 push(d);
                 const Draw range=a==Cover && speed<.5f?visibility.steelCover:draws[a];
@@ -345,15 +360,16 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 // output resolution buys back detail at the same distance.
                 const vec3 at=vec3(model[3])+vec3(0,.94f,0);
                 const float nearSide=glm::distance(v.eye,at)-1.03f;
-                const float focal=.5f*float(size.height)/std::tan(glm::radians(v.fov)*.5f);
+                const float focal=.5f*float(size.height)/std::tan(glm::radians(v.lensAngle())*.5f);
                 const bool echo=speed>1.5f;
+                const bool blending=rig==1&&speed>=0.f&&frame.field.z>.001f;
                 auto range=draws[a];
                 if(nearSide>std::max(8.5f,1.27f*focal*Visibility::mediumCell))range=visibility.midDetail[role];
                 else if(nearSide>std::max(3.85f,1.27f*focal*Visibility::nearCell))range=visibility.nearDetail[role];
-                else if(!echo) {
+                else if(!echo&&!blending) {
                     hunterPass(BodyDepth);issue(range);
                 }
-                hunterPass(echo?Terrain:Actor);
+                hunterPass(echo||blending?Terrain:Actor);
                 issue(range);
             }
         };
@@ -361,7 +377,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
         std::array<mat4,2> carrier{};
         std::array<bool,2> equipped{};
         const auto& other=v.match.players[1-v.seat];
-        if(other.active&&v.showRemote) {
+        if(other.active&&v.showRemote&&(pass==Terrain||frame.field.z<.42f)) {
             auto model=glm::rotate(moveTo(xyz(bodyOrigin(other))),-bodyYaw(other),vec3(0,1,0));
 
             const auto asset=actor(other.role);
@@ -397,6 +413,42 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             const auto first=frame.bones.data()+(i==v.seat?jointCount:0);
             gear::carried(v,i,bind[int(v.match.players[i].role)],first,carrier[i],draw);
         }
+        if(footing.land) {
+            const auto& island=*footing.land;
+            for(int j=0;j<2;++j) {
+                auto at=xyz(island.camps[j]);
+                if(frustum.sees(at+vec3(0,1.25f,0),vec3(2.56f,1.76f,2.46f)))
+                    draw(Camp,glm::rotate(moveTo(at),j?3.14159265f:0.f,vec3(0,1,0)));
+            }
+            for(auto& b:v.match.field.bears) {
+                auto center=xyz(b.feet)+vec3(0,.74f,0);
+                if(b.claimed || glm::distance(center,v.eye)>192.f ||
+                   !frustum.sees(center,vec3(1.66f,1.44f,1.66f)))continue;
+                woodland::animal(island,b,v.seconds,draw);
+            }
+            for(int j=0;j<2;++j) {
+                for(const auto& b:v.match.field.walls[j])if(b.active&&
+                    frustum.sees(xyz(b.at)+vec3(0,.82f,0),vec3(1.47f,1.f,.73f)))
+                    draw(Rainbreak,moveTo(xyz(b.at)));
+                for(const auto& r:v.match.field.rings[j])if(r.active&&
+                    frustum.sees(xyz(r.at),vec3(1.12f))) {
+                    auto t=moveTo(xyz(r.at)+vec3(0,.053f,0));
+                    const auto n=xyz(r.at);
+                    const auto dx=island.elevation(n.x+.6f,n.z)-island.elevation(n.x-.6f,n.z);
+                    const auto dz=island.elevation(n.x,n.z+.6f)-island.elevation(n.x,n.z-.6f);
+                    t=glm::rotate(t,std::atan2(dx,1.2f),vec3(0,0,1));
+                    t=glm::rotate(t,-std::atan2(dz,1.2f),vec3(1,0,0));
+                    draw(Ring,t);
+                }
+            }
+            for(std::size_t j=0;j<island.caches.size();++j) {
+                if(v.match.field.collected(unsigned(j)))continue;
+                const auto& cache=island.caches[j];
+                auto at=xyz(cache.feet);
+                if(glm::distance(at,v.eye)>83.f || !frustum.sees(at+vec3(0,.5f,0),vec3(.95f)))continue;
+                draw(Asset(Wood+int(cache.type)),glm::rotate(moveTo(at),float(j)*2.39996f,vec3(0,1,0)));
+            }
+        }
         for(std::size_t i=0;i<v.match.pickupOwner.size();++i) {
             const auto p=xyz(pickups[i]);
             if(frustum.sees(p+vec3(0,.57f,0),vec3(.68f,.84f,.68f)))gear::supply(v,i,p,draw);
@@ -411,7 +463,7 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 if(frustum.sees(point,vec3(.37f)))gear::decoy(p,point,draw);
             }
         }
-        if(v.match.phase==Phase::Prepare || v.match.phase==Phase::Waiting) {
+        if(!footing.land && (v.match.phase==Phase::Prepare || v.match.phase==Phase::Waiting)) {
             // The last three warning chimes precede the gate folding into the deck.
             const float t=v.match.phase==Phase::Waiting?1.f:glm::smoothstep(0.f,.52f,v.match.remaining*dt);
             auto arm=[&](float x,float w,float h) {
@@ -438,6 +490,30 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 batch(visibleStation.leaves);
             }
         }
+        if(const auto& island=footing.land) {
+            // Each in-flight slot owns its plant transforms until its fence
+            // signals. Shadow, reflection and primary draws use disjoint runs.
+            const bool overview=v.eye.y>92.f;
+            stands.collect(*island,frustum,v.eye,pass==Reflected,pass==Sun,overview);
+            for(const bool leaves:{false,true}) {
+                if(leaves)pipeline(pass==Sun?Sun:pass==Reflected?MirrorFoliage:Foliage);
+                else pipeline(pass==Sun?SolidSun:pass==Reflected?MirrorScenery:Scenery);
+                push({mat4(1),{mirror,-1.f,0.f,0.f}});
+                for(int a=Fir0B;a<=Scree;++a) {
+                    if(woodland::Stands::foliage(Asset(a))!=leaves)continue;
+                    const auto& instances=stands.lists[a-Fir0B];
+                    const auto count=std::uint32_t(instances.size());
+                    if(!count)continue;
+                    if(planted+count>woodland::capacity)throw std::runtime_error("Tree instance budget exceeded");
+                    std::memcpy(static_cast<woodland::Planted*>(slot.forest.host)+planted,
+                                instances.data(),count*sizeof(woodland::Planted));
+                    const auto range=draws[a];
+                    vkCmdDrawIndexed(cmd,range.count,count,range.first,0,planted);
+                    submitted+=range.count/3*count;
+                    planted+=count;
+                }
+            }
+        }
         if(report) {
             auto& samples=report->triangles[pass==Sun?0:pass==Reflected?1:2];
             if(nearTile||deck)samples.back()+=float(submitted);
@@ -449,7 +525,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     // and reuse it across both in-flight frames and any window resizes.
     // The near tile follows the viewer and is always drawn from scratch.
     constexpr auto source=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,dest=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    if(!fixedSunReady) {
+    if(!fixedSunReady || (footing.land && cachedSun!=frame.sunProj)) {
+        cachedSun=frame.sunProj;
         const Frustum farTile(frame.sunProj);
         visibility.collectSun(windCasters,farTile,false);
         beginPass(cmd,fixedSun.extent,&fixedSun);

@@ -12,7 +12,7 @@ public:
     static constexpr int side=1024;
     Overlay();
     const std::vector<std::uint8_t>& pixels() const {return atlas;}
-    const std::vector<UiVertex>& draw(const View&,int width,int height,bool contested=false);
+    const std::vector<UiVertex>& draw(const View&,int width,int height,bool contested=false,const World* world=nullptr);
 private:
     struct Glyph {glm::vec2 a,b;float advance;};
     std::array<Glyph,128> glyphs{};

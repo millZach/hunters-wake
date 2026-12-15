@@ -21,6 +21,9 @@ def measure(opts):
                  "--port", str(opts.port)]
     args = [BIN / "HuntersWake.exe", "--join", "--port", str(opts.port),
             "--fps", str(opts.fps), "--frames", str(frames)]
+    if opts.island:
+        host_args.append("--island")
+        args.append("--island")
     if opts.render:
         args += ["--metrics", "--bot", "--silent", "--hidden",
                  "--width", str(opts.width), "--height", str(opts.height)]
@@ -105,7 +108,7 @@ def measure(opts):
             r["peer_left_after_overlap"] = closing
             r["departures_during_overlap"] = r["disconnects"] - int(closing)
     if replay:
-        with Session(executable=BIN / "undertow_agent.exe") as session, replay.open(encoding="utf-8") as f:
+        with Session(executable=BIN / "undertow_agent.exe", island=opts.island) as session, replay.open(encoding="utf-8") as f:
             checks, events = 0, []
             for number, line in enumerate(f, 1):
                 reply = session.send(line.strip())

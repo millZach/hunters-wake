@@ -4,6 +4,7 @@
 #include "renderer.hpp"
 #include "overlay.hpp"
 #include "visibility.hpp"
+#include "woodland.hpp"
 #ifndef UNDERTOW_NO_WINDOW
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -33,7 +34,7 @@ struct Image {
 struct alignas(16) FrameData {
     glm::mat4 viewProj,mirrorProj,sunProj,closeSun,invViewProj,previousViewProj;
     glm::vec4 temporal;
-    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,localPosition,interaction,beacon,echoA,echoB,kestrel,mantle,departure,lens,grip,control,touch,field;
+    glm::vec4 eyeTime,screen,sun,state,contact,coverA,coverB,flow,localFlow,localPosition,interaction,beacon,echoA,echoB,kestrel,mantle,departure,lens,grip,control,touch,field,hearth,hunterState;
     std::array<glm::vec4,4> soles;
     glm::vec4 footAxis;
     std::array<glm::vec4,2> wells;
@@ -43,7 +44,7 @@ struct alignas(16) DrawData {
     glm::mat4 model{1};
     glm::vec4 animation{};
 };
-static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==864+192*jointCount);
+static_assert(sizeof(DrawData)==80 && sizeof(FrameData)==896+192*jointCount);
 inline constexpr unsigned timestampCount=8;
 struct FrameSlot {
     VkCommandPool pool{};
@@ -53,7 +54,7 @@ struct FrameSlot {
     bool timestampReady{},measure{};
     VkSemaphore available{};
     VkDescriptorSet descriptor{};
-    Buffer constants,overlay,readback,batches;
+    Buffer constants,overlay,readback,batches,forest;
     Image depth,shadow,reflection,mirrorDepth,sceneColor,bed,bedDepth,history;
 };
 struct PresentImage : Image {
@@ -102,6 +103,8 @@ struct Renderer::Impl {
     Image noise,atlas,albedo,detail,horizon,shore,lampData,skyField;
     Image fixedSun;
     bool fixedSunReady{};
+    glm::mat4 cachedSun{};
+    woodland::Stands stands;
     std::vector<Draw> windCasters;
     bool anisotropic{},multiDraw{},clipWater{};
     Buffer vertices,indices;

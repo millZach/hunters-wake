@@ -1,0 +1,139 @@
+#pragma once
+#include "visibility.hpp"
+#include "undertow/island.hpp"
+#include <cstdint>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+
+namespace undertow::woodland {
+using glm::vec3;
+using glm::vec4;
+inline void survey(Scene& scene,const World& w) {
+    if(!w.land)return;
+    const auto& l=*w.land;
+    using I=Island;
+    // Leave the station, its ramp and upper beacon intact. Replace only
+    // the unreachable apron scenery with traversable, shared triangles.
+    auto& site=scene.draws[Station];
+    const auto old=std::uint32_t(scene.vertices.size());
+    scene.vertices.reserve(old+l.ground.size());
+    constexpr int gap=I::spacing;
+    for(int j=0;j<I::nz;++j)for(int i=0;i<I::nx;++i) {
+        const float x=i*gap+I::minX,z=j*gap+I::minZ;
+        const float h=l.ground[std::size_t(j*I::nx+i)];
+        const auto n=glm::normalize(vec3(l.elevation(x-gap,z)-l.elevation(x+gap,z),
+                                 2*gap,l.elevation(x,z-gap)-l.elevation(x,z+gap)));
+        const auto light=unsigned(std::round(255.f-127.f*l.canopy({x,h,z})));
+        scene.vertices.push_back({{x,h,z},{n.x,n.y,n.z},(light<<24)|0x5b5841u,64});
+    }
+    std::vector<std::uint32_t> next;
+    next.reserve(scene.stationCore+(I::nx-1)*(I::nz-1)*6+scene.indices.size()-site.count);
+    next.insert(next.end(),scene.indices.begin(),scene.indices.begin()+scene.stationCore);
+    for(int j=0;j<I::nz-1;++j)for(int i=0;i<I::nx-1;++i) {
+        auto a=old+std::uint32_t(j*I::nx+i);
+        next.insert(next.end(),{a,a+I::nx,a+1,a+1,a+I::nx,a+I::nx+1});
+    }
+    const auto count=std::uint32_t(next.size());
+    next.insert(next.end(),scene.indices.begin()+site.count,scene.indices.end());
+    for(std::size_t i=1;i<AssetCount;++i)scene.draws[i].first=scene.draws[i].first-site.count+count;
+    site.count=count;
+    scene.indices.swap(next);
+}
+template<class Draw>
+void animal(const Island& island,const Shorebear& bear,float clock,Draw&& draw) {
+    auto root=xyz(bear.feet);
+    const auto yaw=-bear.yaw;
+    const vec3 axis(std::sin(bear.yaw),0,-std::cos(bear.yaw));
+    const vec3 side(std::cos(bear.yaw),0,std::sin(bear.yaw));
+    const bool up=bear.health>0;
+    auto slope=[&](vec3 dir,float reach){
+        const vec3 back=root-dir*reach,front=root+dir*reach;
+        return std::atan2(island.elevation(front.x,front.z)-island.elevation(back.x,back.z),2*reach);
+    };
+    const float along=std::clamp(slope(axis,.629f),-.618f,.618f);
+    const float across=std::clamp(slope(side,.38f),-.45f,.45f);
+    const float wave=up?bear.stride:0.f;
+    const float lurch=bear.warn?std::sin(3.141593f*bear.warn/41.f):
+                      bear.rest>61?-.67f*std::sin((bear.rest-61)*.15708f):0;
+    const float hurt=std::sin(bear.recoil*.2244f);
+    const float breath=up?.0072f*std::sin(clock*2.64f+root.z):0;
+    const float stoop=up&&bear.bound?.177f:0;
+    const float fall=up?0.f:1.f-glm::smoothstep(.0f,14.f,float(bear.recoil));
+    auto base=glm::rotate(glm::translate(glm::mat4(1.f),root),yaw,vec3(0,1,0));
+    base=glm::rotate(base,along,vec3(1,0,0));
+    base=glm::rotate(base,across,vec3(0,0,1));
+    base=glm::translate(base,vec3(0,breath+.025f*std::cos(wave*2)-stoop-.452f*fall,0));
+    auto pivot=[](glm::mat4 m,vec3 at,float a,vec3 axis){
+        return glm::translate(glm::rotate(glm::translate(m,at),a,axis),-at);
+    };
+    base=pivot(base,{0,.815f,0},fall*1.391f+.053f*hurt+.017f*std::sin(wave),{0,0,1});
+    auto torso=pivot(base,{0,.84f,0},.066f*lurch-.048f*hurt,{1,0,0});
+    draw(BearBody,torso);
+    auto head=pivot(torso,{0,.883f,-.683f},.32f*lurch+.16f*hurt+.041f*std::sin(wave*2)-.07f,{1,0,0});
+    head=pivot(head,{0,.883f,-.683f},.07f*std::cos(wave)+.044f*std::sin(clock*1.28f),{0,1,0});
+    draw(BearHead,head);
+    for(unsigned j=0;j<4;++j) {
+        const float sign=(j%2)?1.f:-1.f;
+        const vec3 hinge=j<2?vec3(.205f*sign,.865f,-.464f):vec3(.194f*sign,.863f,.602f);
+        const float a=wave+(j>=2?2.57f:0)+(j%2?3.14159f:0.f);
+        const float shift=std::sin(a)*.337f;
+        const float lift=.113f*std::max(.0f,std::cos(a));
+        auto leg=glm::translate(base,{0,up?lift-.028f:0.f,0});
+        leg=pivot(leg,hinge,shift+(j<2?.173f*lurch:-.027f*lurch),{1,0,0});
+        draw(Asset(BearFL+j),leg);
+    }
+}
+struct Planted {vec4 root,turn;};
+static_assert(sizeof(Planted)==32);
+inline constexpr std::size_t capacity=65536;
+// One compact transform per visible instance, gathered into a few draws.
+// Nothing is duplicated in the landscape file or rebuilt as a tree moves
+// across the near, middle and distant detail ranges.
+struct Stands {
+    std::array<std::vector<Planted>,Tuft-Fir0B+2> lists;
+    static bool foliage(Asset a) {
+        return (a<=Pine2N && (int(a)-int(Fir0B))%2!=0) || (a>=BrackenA&&a<=BrushB);
+    }
+    void collect(const Island& island,const Frustum& fr,vec3 eye,bool reflected,bool shadow,bool overview) {
+        for(auto& l:lists)l.clear();
+        auto add=[&](Asset id,Planted p){lists[id-Fir0B].push_back(p);};
+        for(int j=0;j<Island::cz;++j)for(int i=0;i<Island::cx;++i) {
+            const auto& cell=island.grid[j*Island::cx+i];
+            if(cell.plants.empty())continue;
+            const vec3 center((i+.5f)*Island::chunk+Island::minX,(cell.high+cell.low)*.5f,
+                              (j+.5f)*Island::chunk+Island::minZ);
+            const vec3 delta=center-eye;
+            const float flat=delta.x*delta.x+delta.z*delta.z;
+            const float radius=overview?990.f:reflected?130.f:shadow?135.f:337.f;
+            if(flat>radius*radius || !fr.sees(center,{14.f,(cell.high-cell.low)*.5f,14.f}))continue;
+            for(auto id:cell.plants) {
+                const auto& p=island.plants[id];
+                const vec3 at(p.base.x,p.base.y,p.base.z);
+                const float r=glm::length(at-eye),s=p.scale;
+                const bool tree=p.kind<=Growth::Snag;
+                const bool rock=p.kind==Growth::Boulder;
+                const float scatter=float((id*177701u)>>24u)*(1.f/255.f);
+                const float dist=r*(reflected?1.81f:1.f)*(.94f+.12f*scatter);
+                if(!tree&&!rock&&dist>(p.kind==Growth::Brush?52.f:p.kind==Growth::Fern?43.f:27.f))continue;
+                if(rock && dist>163.f&&!overview)continue;
+                const vec3 extent=tree?vec3(5.88f,11.73f,5.88f)*s:vec3(2.2f*s);
+                if(!fr.sees(at+vec3(0,tree?9.4f*s:.36f*s,0),extent))continue;
+                const Planted instance{{at,s},{std::cos(p.yaw),std::sin(p.yaw),.815f+.372f*scatter,0}};
+                if(tree) {
+                    const unsigned level=dist<25.f?0:dist<74.f?1:2;
+                    if(p.kind==Growth::Snag)add(Asset(Snag0B+level),instance);
+                    else {
+                        const unsigned slot=Fir0B+int(p.kind)*6+level*2;
+                        add(Asset(slot),instance);
+                        add(Asset(slot+1),instance);
+                    }
+                } else if(rock)add(dist<23.f?Crag:CragFar,instance);
+                else if(p.kind==Growth::Fern)add(id&1?BrackenA:BrackenB,instance);
+                else if(p.kind==Growth::Brush)add(id&1?BrushA:BrushB,instance);
+                else add(Tuft,instance);
+                if(!shadow&&!reflected&&dist<17.f&&!tree)add(Scree,instance);
+            }
+        }
+    }
+};
+} // namespace undertow::woodland

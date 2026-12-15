@@ -1,6 +1,7 @@
 #pragma once
 
 #include "undertow/world.hpp"
+#include "undertow/field_state.hpp"
 
 namespace undertow {
 inline constexpr int tickRate = 60, snapshotRate = 30;
@@ -11,7 +12,10 @@ inline constexpr int floodTicks=23*tickRate, beaconTicks=75*tickRate;
 inline constexpr int beaconGoal=7*tickRate;
 inline constexpr float beaconRadius=2.08f;
 inline constexpr int lureTicks=8*tickRate, lureDelay=48, sealTicks=8*tickRate;
-enum class Outcome : std::uint8_t { Pending, Contact, Focus, Beacon, Recall, Draw };
+inline constexpr int islandPrep=5*60*tickRate,islandHunt=15*60*tickRate;
+inline int prepareTime(const World& w){return w.land?islandPrep:prepTicks;}
+inline int huntTime(const World& w){return w.land?islandHunt:huntTicks;}
+enum class Outcome : std::uint8_t { Pending, Contact, Focus, Beacon, Recall, Draw, Wildlife };
 // A mantle pulse trades contact for a short, conspicuous break in tracking.
 inline constexpr int veilDuration = 84, veilRecovery = 20, veilCycle = 480;
 inline constexpr int reachTicks=13, swipeTicks=21;
@@ -35,8 +39,12 @@ struct Roster {
 };
 enum class Phase : std::uint8_t { Waiting, Prepare, Hunt, Result };
 enum Action : std::uint16_t {
-    Sprint = 1, Crouch = 2, Interact = 4, Shelter = 8, Focus = 16, Jump = 32, Ready = 64, Strike = 128
+    Sprint = 1, Crouch = 2, Interact = 4, Shelter = 8, Focus = 16, Jump = 32, Ready = 64, Strike = 128,
+    Mend = 256, Bind = 512, Ward = 1024, Decoy = 2048, Evolve = 4096, Scope = 8192
 };
+inline constexpr std::uint16_t craftMask=Shelter|Mend|Bind|Ward|Decoy|Evolve;
+inline constexpr std::uint16_t onceMask=Interact|Jump|Ready|craftMask;
+inline constexpr std::uint16_t actionMask=onceMask|Sprint|Crouch|Focus|Strike|Scope;
 struct Input {
     std::uint32_t seq{};
     float forward{}, strafe{}, yaw{}, pitch{};
@@ -53,6 +61,7 @@ struct Hunter {
     std::uint8_t grace{}, jumpWindow{}, groundWindow{}, escape{}, vault{}, reachAge{}, swipe{};
     std::uint16_t burst{},lure{},seals{};
     Spare spare{};
+    Pack pack{};
     bool sideHeld{},strikeHeld{};
     Role role{};
     bool active{}, grounded{}, crouched{}, carrying{}, deployed{}, splashing{}, ready{}, recalled{}, aiming{};
@@ -84,6 +93,8 @@ struct Match {
     std::array<Sight,maxViewAge> trail{};
     std::uint8_t sightAge{};
     Roster roster{};
+    bool wild{};
+    Wilderness field{};
 };
 // Quiet the steps that would have made noise. Dry travel, standing still,
 // crouching and the louder pulse leave the rest of the charge intact.
@@ -154,6 +165,7 @@ private:
     bool saw{}, heard{}, crossing{},returned{},lostRival{},approachingLedge{},hasSearch{},lureHandled{};
     const char* intent{"waiting"};
     Input previous{};
+    Input range(const World&,const Match&,int);
     void steer(const World&,const Match&,int,Input&,Vec3,bool sprint=true);
 };
 } // namespace undertow

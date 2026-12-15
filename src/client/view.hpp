@@ -65,7 +65,10 @@ struct View : PoseFrame {
     static constexpr float liftStart=.205f,liftEnd=.614f,lidClosed=.857f,liftCycle=1.21f;
     std::array<float,supplyCount> returning{}; // seconds left on each case lift
     std::array<std::uint8_t,2> observed{};
-    float focusDistance{},fNumber{8.f};
+    float focusDistance{},fNumber{8.f},magnification{};
+    float lensAngle() const {
+        return fov*(1.f-magnification*(match.roster.rook?.735f:.659f));
+    }
     bool contactLatched{};
     bool body{},temporal{true},still{},cameraCut{};
     float volume{.92f}, sensitivity{1.f}, fov{71.f}, hudScale{1.f};
@@ -77,7 +80,8 @@ struct View : PoseFrame {
         int priority{};
         enum class Hint { None, Pulse, Tracking } hint{};
     } cue;
-    int option{}, rebind{};
+    int option{}, rebind{},recipe{};
+    bool kit{};
     std::string keys[10]{"W","S","A","D","Left Shift","Left Ctrl","Space","E","Q","H"};
     std::string status{};
     bool hud{}, help{}, debug{}, captured{}, connected{}, placeable{}, nearby{}, canFit{}, failed{};

@@ -1,4 +1,5 @@
 #include "undertow/session.hpp"
+#include "undertow/island.hpp"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <iostream>
@@ -22,23 +23,25 @@ int main(int argc,char** argv) try {
     namespace fs=std::filesystem;
     fs::path map=fs::absolute(argv[0]).parent_path()/"data"/"station.utw",file;
     std::string query;
-    bool freeze=false;
+    bool freeze=false,island=false;
     for(int i=1;i<argc;i++){
         std::string arg=argv[i];
         if(arg=="--map" && i+1<argc) map=argv[++i];
         else if(arg=="--file" && i+1<argc)file=argv[++i];
+        else if(arg=="--island")island=true;
         else if(arg=="--freeze")freeze=true;
         else if(arg=="--describe")query=R"({"op":"describe"})";
         else if(arg=="--level")query=R"({"op":"map"})";
         else if(arg=="--help" || arg=="-h"){
-            std::cout<<"undertow_agent [--map file.utw] [--file run.jsonl | --describe | --level] [--freeze]\n"
+            std::cout<<"undertow_agent [--island] [--map file.utw] [--file run.jsonl | --describe | --level] [--freeze]\n"
                        "With --freeze, emit replay inputs and checks instead of responses.\n"
                        "Default: one request per line on stdin, one reply per line on stdout.\n"
                        "Start with {\"op\":\"describe\"}. Use --file to stop on the first error.\n";
             return 0;
         } else return fail("Invalid arguments. Use --help.");
     }
-    const World world=readWorld(map);
+    World world=readWorld(map);
+    if(island)expandIsland(world);
     Session session(world);
     if(!query.empty()){
         if(!file.empty()||freeze)return fail("Use a single input mode");

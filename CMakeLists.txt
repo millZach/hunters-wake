@@ -26,7 +26,8 @@ set(MAP_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/data")
 add_custom_command(
   OUTPUT "${MAP_DIR}/station.utw" "${MAP_DIR}/station.utm" "${MAP_DIR}/station.json"
   COMMAND undertow_cook "${STATION}" "${MAP_DIR}/station.utw" "${HUNTERS}"
-  DEPENDS undertow_cook "${STATION}" "${HUNTERS}" "${PROJECT_SOURCE_DIR}/content/original-hunters.glb" VERBATIM)
+  DEPENDS undertow_cook "${STATION}" "${HUNTERS}" "${PROJECT_SOURCE_DIR}/content/original-hunters.glb"
+          "${PROJECT_SOURCE_DIR}/content/wilds.glb" VERBATIM)
 add_custom_target(undertow_map DEPENDS "${MAP_DIR}/station.utw" "${MAP_DIR}/station.utm" "${MAP_DIR}/station.json")
 if(UNDERTOW_COOK_ONLY)
   return()
@@ -102,7 +103,7 @@ compile_shader(overlay overlayVS vs)
 compile_shader(overlay overlayPS ps)
 add_custom_target(undertow_shaders DEPENDS ${COMPILED_SPV})
 enable_language(RC)
-add_executable(undertow_client src/client/arrival.cpp src/client/arrival.rc src/client/main.cpp src/client/inspection.cpp src/client/renderer.cpp
+add_executable(undertow_client src/client/hunt_setup.cpp src/client/arrival.cpp src/client/arrival.rc src/client/main.cpp src/client/inspection.cpp src/client/renderer.cpp
   src/client/device.cpp src/client/swapchain.cpp src/client/pipelines.cpp src/client/visibility.cpp
   src/client/overlay.cpp src/client/audio.cpp src/client/play.cpp src/client/telemetry.cpp src/client/motion.cpp src/client/gait.cpp src/client/controls.cpp)
 file(GLOB FOLEY CONFIGURE_DEPENDS "content/audio/*.wav" "content/audio/*.txt" "content/audio/ears.bin")

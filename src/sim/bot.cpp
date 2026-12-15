@@ -404,6 +404,7 @@ Input PracticePilot::samplePredicted(const World& w,const Match& received,int se
 }
 
 Input PracticePilot::sample(const World& w,const Match& m,int seat) {
+    if(w.land)return range(w,m,seat);
     if (seat<0 || seat>1) return {};
     const auto& p=m.players[seat];
     if (round!=m.round || last>m.tick || m.phase==Phase::Waiting || !p.active) {

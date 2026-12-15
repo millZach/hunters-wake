@@ -8,8 +8,10 @@ Water waterVS(uint vertex:SV_VertexID) {
     float2 cell=float2(index%160,index/160)+(corner[vertex%6]+1)*.5;
     float2 t=(cell-80.)/80.;
     float2 p=t*(27.+165.*t*t);
+    if(f.field.w>.5)p=f.eyeTime.xz+t*(39.+2250.*t*t*t*t);
     float exposed=smoothstep(10.,37.,max(abs(p.x-2),abs(p.y+2)));
     float energy=lerp(.029,.374,exposed)*(1.-.47*indoor(float3(p.x,f.screen.z,p.y)));
+    if(f.field.w>.5)energy*=lerp(.194,1.,smoothstep(169.,320.,length(p*float2(1.28,1.))));
     float crest=sin(dot(p,float2(.53,.83))+.95*f.eyeTime.w)*.62+
                 sin(dot(p,float2(-1.4,.41))-1.58*f.eyeTime.w)*.38;
     Water o;
@@ -166,11 +168,11 @@ float4 waterPS(Water i):SV_Target {
     // Use the *unwarped* water/bed separation for contacts. A screen-space
     // refraction crossing a leg or rail must not create a bright foam patch.
     float unwarpedZ=bedDepth.Load(int3(i.h.xy,0));
-    float gap=max(0.,.045/(1.-unwarpedZ*(1.-.045/392.))-rcp(i.h.w));
+    float gap=max(0.,linearDepth(unwarpedZ)-rcp(i.h.w));
     float2 warped=uv+offset*(.038+.036*rippled)*saturate(gap*8.);
     float d=bedDepth.SampleLevel(pointSampler,warped,0);
     if(d<i.h.z) {warped=uv;d=unwarpedZ;}
-    float floorDistance=.045/(1.-d*(1.-.045/392.));
+    float floorDistance=linearDepth(d);
     float thickness=max(0.,floorDistance-rcp(i.h.w));
     float3 tint=exp(-float3(2.02,.843,.697)*thickness);
     float3 below=toDisplay(bedColor.SampleLevel(clampSampler,warped,0).rgb);
@@ -260,6 +262,13 @@ float4 waterPS(Water i):SV_Target {
     if(f.contact.w>.5 && abs(p.y-f.contact.y)<1) {
         float r=length(p.xz-f.contact.xz);
         color*=1-.37*exp(-3.5*r)*(1.-.81*foam);
+    }
+    if(f.field.w>.5) {
+        // On long views, fade out high frequency foam and reflection detail.
+        float haze=smoothstep(75.,466.,dist);
+        float3 offshore=float3(.055,.217,.242)*(.831+.329*grain4(p.xz*.009).g);
+        offshore+=float3(.16,.19,.23)*fres;
+        color=lerp(color,offshore,haze*.86);
     }
     float3 shaded=toLinear(sceneTint(fogAt(p,color,dist),uv));
     // The captured opaque pass has already received fog and exposure.

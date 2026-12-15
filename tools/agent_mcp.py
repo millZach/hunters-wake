@@ -21,11 +21,12 @@ class Input(BaseModel):
     strafe: float | None = Field(None, ge=-1, le=1, description="Positive goes right")
     yaw: float | None = Field(None, ge=-360, le=360, description="Absolute degrees, positive right")
     pitch: float | None = Field(None, ge=-89, le=89, description="Absolute degrees, positive up")
-    buttons: list[Literal["interact", "shelter", "sprint", "jump", "crouch", "focus", "ready", "strike"]] | None = None
+    buttons: list[Literal["interact", "shelter", "sprint", "jump", "crouch", "focus", "ready", "strike",
+                           "scope", "mend", "ward", "bind", "decoy", "evolve"]] | None = None
     bot: bool | None = Field(None, description="Use the practice policy. Omit manual controls when true.")
 
 
-def serve(render, capture):
+def serve(render, capture, *, island=False):
     server = FastMCP("Undertow", log_level="WARNING", instructions=(
         "Control one isolated Hunters Wake match. Observe or inspect the map, then step at 60 Hz. "
         "State changes only when you call step or reset. Use expect to verify the outcome."))
@@ -33,7 +34,7 @@ def serve(render, capture):
     with tempfile.TemporaryDirectory(prefix="undertow-") as folder:
         replay = Path(folder) / "current.jsonl" if render else None
         exe = INSPECT_AGENT if render else None
-        with Session(record=replay, executable=exe) as sim:
+        with Session(record=replay, executable=exe, island=island) as sim:
             @server.tool()
             def describe() -> dict[str, Any]:
                 """Get protocol, actions, angle conventions, time limits and a working example."""
@@ -94,7 +95,7 @@ def serve(render, capture):
                     """Render this tick in Vulkan. Only first person supports optional senses or sound captions."""
                     with lock:
                         png = Path(folder) / "view.png"
-                        frame = capture(png, replay=replay, seat=seat, hud=hud, captions=captions,
+                        frame = capture(png, replay=replay, island=island, seat=seat, hud=hud, captions=captions,
                                         width=960, height=540, camera=camera)
                         if frame["tick"] != sim.observe()["tick"]:
                             raise RuntimeError("Capture tick mismatch")

@@ -9,6 +9,40 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from undertow import Session, EngineError, agent_path
 
 
+def island():
+    with Session(island=True) as match:
+        info = match.request("describe")["capabilities"]
+        assert info["prepare_ticks"] == 18000 and info["hunt_ticks"] == 54000
+        assert [r["action"] for r in info["recipes"]] == ["shelter", "ward", "bind", "mend", "decoy", "evolve"]
+        site = match.request("map")["map"]
+        assert site["bounds_m"] == [600, 800] and site["trees"] > 7000
+        assert len(site["caches"]) == 112 and len(site["dens"]) == 10
+        assert all(c["material"] == "glass" for c in site["caches"][-20:])
+        bot = {"bot": True}
+        state = match.reset(seed=78, swapped=True, roster=["rook", "sail"])
+        assert [p["hunter"] for p in state["players"]] == ["sail", "rook"]
+        assert not any(p["field"]["sees_rival"] for p in state["players"])
+        state = match.step(750, p0=bot, p1=bot)
+        for p in state["players"]:
+            assert p["shelter"] and p["field"]["gathered"] >= 6
+        assert len(state["island"]["barricades"]) == 2
+        state = match.step(2400, p0=bot, p1=bot)
+        assert state["phase"] == "hunt" and state["remaining"] > 53000
+        for _ in range(3):
+            state = match.step(18000, p0=bot, p1=bot, until="result")
+            if state["phase"] == "result":
+                break
+        assert state["phase"] == "result" and state["outcome"] != "pending"
+        ready = {"buttons": ["ready"]}
+        state = match.step(p0=ready, p1=ready)
+        assert state["phase"] == "prepare" and state["remaining"] == 18000
+        assert [p["hunter"] for p in state["players"]] == ["rook", "sail"]
+        assert all(p["health"] == 100 and not any(p["satchel"].values()) for p in state["players"])
+        assert not any(state["island"][k] for k in ("depleted", "barricades", "snares"))
+        assert all(b["health"] == 100 for b in state["island"]["shorebears"])
+    print("Wild Island / camps, paired crafting, autonomous hunt and a clean rematch passed")
+
+
 def roster():
     with Session() as sim:
         for cyborg in ("kestrel", "rook"):
@@ -177,6 +211,7 @@ def evidence():
 
 
 if __name__ == "__main__":
+    island()
     roster()
     check()
     frozen()

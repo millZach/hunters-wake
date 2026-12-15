@@ -15,7 +15,7 @@ inline void huntControls(Input& cmd,Role role,bool tapped,bool secondary) {
 // A render frame can cover no simulation step or several. Preserve taps
 // until the first step while continuous controls follow the latest sample.
 struct TickButtons {
-    static constexpr std::uint16_t single = Interact|Shelter|Ready|Jump;
+    static constexpr std::uint16_t single = onceMask;
     std::uint16_t pending{},held{};
 
     void sample(std::uint16_t buttons, bool pressed, bool mantle) {

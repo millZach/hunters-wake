@@ -1,5 +1,6 @@
 #include "motion.hpp"
 #include "gear.hpp"
+#include "undertow/field.hpp"
 #include "tracks.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -767,6 +768,14 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
             for(std::size_t j=0;j<m.pickupOwner.size();++j)
                 if(m.pickupOwner[j]==i&&v.match.pickupOwner[j]!=i)hand.source=xyz(w.pickups[j]);
         }
+        if(m.wild&&!fresh&&after.pack.harvests!=before.pack.harvests) {
+            hand.collect=1.f;
+            hand.source=xyz(after.feet)+glm::vec3(std::sin(after.yaw),.3f,-std::cos(after.yaw));
+            const int id=fieldPickup(w,v.match,i);
+            if(id>=0)hand.source=xyz(resource(w,v.match,unsigned(id)).feet);
+        }
+        if(m.wild&&!fresh&&after.pack.crafted!=before.pack.crafted&&after.pack.event==FieldEvent::Ward)
+            hand.place=1.f;
         if(!fresh && (events&2))hand.place=1.f;
         if(!fresh && (events&8))hand.drop=1.f;
         auto& trace=v.recall[i];
@@ -789,8 +798,11 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
     float contact=0;
     const bool won=m.outcome==Outcome::Contact;
     const float release=motion::sample(motion::finish,v.finishAge).a;
-    if((m.phase==Phase::Hunt||won) && !a.escape&&!c.escape) {
-        const auto d=xyz(c.feet)-xyz(a.feet);
+    const bool animal=m.wild&&a.pack.target>=0&&a.pack.target<int(herdSize);
+    const bool impact=m.wild&&a.pack.hit>17;
+    if((m.phase==Phase::Hunt||won||animal||impact)&&!a.escape&&(!c.escape||animal)) {
+        const auto to=animal?xyz(m.field.bears[a.pack.target].feet):xyz(c.feet);
+        const auto d=to-xyz(a.feet);
         const float side=d.x*std::cos(a.yaw)+d.z*std::sin(a.yaw);
         // The server and the local forecast use this same reach clock.
         // A sustained approach outside contact range keeps the elbow bent.
@@ -799,7 +811,7 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
         const float progress=std::lerp(age,glm::smoothstep(0.f,1.f,age),.264f);
         // Near the boundary the hand must stay short of the jacket. A
         // successful touch (or a recall) alone gets the last extension.
-        const float shortfall=distance-contactRange;
+        const float shortfall=distance-clawReach(m,a);
         const float load=.301f*glm::smoothstep(-.022f,.228f,shortfall)
                          +.238f*glm::smoothstep(.193f,reachStart-contactRange,shortfall);
         contact=progress*(1.f-load);
@@ -813,8 +825,9 @@ void updateGestures(View& v,const Match& m,float delta,const World& w) {
             const auto k=1-alien;
             const float low=v.gait[k].ready?v.gait[k].low:(v.seat==k?v.localLow:v.remoteLow);
             const auto torso=rotate(move(xyz(bodyOrigin(c))-vec3(0,.482f*low,0)),-bodyYaw(c),vec3(0,1,0));
-            v.contactTarget=bodyPoint(a,shoulderPoint(torso,xyz(bodyOrigin(a)),v.contactSide),a.yaw,0);
+            v.contactTarget=bodyPoint(a,animal?to+vec3(0,.91f,0):shoulderPoint(torso,xyz(bodyOrigin(a)),v.contactSide),a.yaw,0);
         }
+        if(impact)contact=.98f;
         if(won)contact=release;
     }
     if(won) v.contactReach=contact;

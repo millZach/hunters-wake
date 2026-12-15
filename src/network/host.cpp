@@ -1,4 +1,5 @@
 #include "host.hpp"
+#include "undertow/island.hpp"
 #include "undertow/session.hpp"
 #include <fstream>
 #include <share.h>
@@ -143,7 +144,7 @@ class Server {
     void admit(Client& client, Reader reader) {
         Hello hello;
         if (!decode(reader,hello)) return disconnect(client,"Incompatible local protocol");
-        if (hello.fingerprint != world.fingerprint) return disconnect(client,"Map fingerprint mismatch");
+        if (hello.fingerprint != networkId(world)) return disconnect(client,"Map fingerprint mismatch");
         if (match.players[0].active && match.players[1].active) return disconnect(client,"Match is full");
         client.seat = match.players[0].active ? 1 : 0;
         client.impaired = options.impaired || hello.impaired;

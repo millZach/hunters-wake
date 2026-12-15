@@ -11,7 +11,7 @@ namespace undertow {
 namespace {
 using Bytes = std::vector<std::byte>;
 namespace fs = std::filesystem;
-constexpr std::uint32_t worldId=0x32575455, sceneId=0x374d5455; // UTW2 / UTM7
+constexpr std::uint32_t worldId=0x32575455, sceneId=0x384d5455; // UTW2 / UTM8
 constexpr std::uint32_t maxVertices=7500000,maxIndices=26500000;
 static_assert(std::endian::native==std::endian::little && sizeof(Collider)==32);
 struct Header { std::uint32_t magic, size; std::uint64_t otherHash; };
@@ -113,6 +113,7 @@ void validate(const Scene& s) {
         require(d.first==end && d.count>0 && d.count%3==0,"Missing or invalid mesh section");
         end+=d.count;
     }
+    require(s.stationCore<=s.draws[Station].count && s.stationCore%3==0,"Invalid station extent");
     require(end==s.indices.size(),"Invalid geometry ranges");
     for (auto i:s.indices) require(i<s.vertices.size(),"Mesh index out of range");
     for (const auto& body:s.bind) for(auto joint:body)
@@ -130,7 +131,7 @@ std::uint64_t writeContent(const std::filesystem::path& p, const World& w, const
     validate(w);validate(s);
     Bytes b,m;
     append(b,w.divideZ);append(b,w.spawns);append(b,w.pickups);append(b,w.beacon);appendList(b,w.solids);
-    append(m,s.draws);append(m,s.bind);appendList(m,s.vertices);appendList(m,s.indices);
+    append(m,s.draws);append(m,s.bind);append(m,s.stationCore);appendList(m,s.vertices);appendList(m,s.indices);
     const auto wh=hash(b),mh=hash(m),id=combined(wh,mh);
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
     save(meshPath(p),sceneId,m,wh,id);
@@ -147,7 +148,7 @@ World readWorld(const std::filesystem::path& p) {
 Scene readScene(const std::filesystem::path& p,std::uint64_t fingerprint) {
     std::uint64_t id{};auto bytes=load(meshPath(p),sceneId,id);
     require(fingerprint==id,"World and visible geometry are from different builds");
-    Reader r{bytes}; Scene s;s.draws=r.take<decltype(s.draws)>();s.bind=r.take<decltype(s.bind)>();
+    Reader r{bytes}; Scene s;s.draws=r.take<decltype(s.draws)>();s.bind=r.take<decltype(s.bind)>();s.stationCore=r.take<std::uint32_t>();
     r.list(s.vertices,maxVertices);r.list(s.indices,maxIndices);
     require(r.data.empty(),"Unexpected bytes in scene");validate(s);return s;
 }

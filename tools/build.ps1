@@ -73,7 +73,7 @@ try {
     if (([int]$Hunters.IsPresent + [int]$Station.IsPresent + [int]$Reexport.IsPresent) -gt 1) {
         throw 'Choose one Blender export type. Use -Reexport, -Hunters or -Station.'
     }
-    if ($Reexport -or $Hunters -or $Station -or !(Test-Path -LiteralPath 'content/tide-station.glb') -or !(Test-Path -LiteralPath 'content/hunters.glb') -or !(Test-Path -LiteralPath 'content/original-hunters.glb')) {
+    if ($Reexport -or $Hunters -or $Station -or !(Test-Path -LiteralPath 'content/tide-station.glb') -or !(Test-Path -LiteralPath 'content/hunters.glb') -or !(Test-Path -LiteralPath 'content/original-hunters.glb') -or !(Test-Path -LiteralPath 'content/wilds.glb')) {
         $blender = $env:BLENDER_EXE
         if (!$blender) {
             $blender = Get-ChildItem -Path "$env:ProgramFiles\Blender Foundation\Blender *\blender.exe" -File |
@@ -88,6 +88,10 @@ try {
         if (!$Station -or !(Test-Path -LiteralPath 'content/original-hunters.glb')) {
             & $blender -b --factory-startup --python-exit-code 1 -P 'content/blender/originals.py'
             Confirm-ExitCode 'Exporting Rook and Sail'
+        }
+        if (!$Hunters -or !(Test-Path -LiteralPath 'content/wilds.glb')) {
+            & $blender -b --factory-startup --python-exit-code 1 -P 'content/blender/wilds.py'
+            Confirm-ExitCode 'Exporting the island library'
         }
     }
     $params = @('--no-warn-unused-cli','-S','.', '-B','out/build','-G','Visual Studio 17 2022','-A','x64','-T','v143',

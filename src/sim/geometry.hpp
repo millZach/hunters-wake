@@ -1,6 +1,7 @@
 #pragma once
 
 #include "undertow/match.hpp"
+#include "undertow/island.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -51,9 +52,18 @@ inline Collider cover(Vec3 p) {
 template<class F> void eachSolid(const World& w, const Match& m, F f) {
     for (const auto& b : w.solids) f(b);
     for (const auto& p : m.players) if (p.deployed) f(cover(p.shelter));
+    if(m.wild)for(const auto& row:m.field.walls)for(auto& wall:row)if(wall.active)f(cover(wall.at));
+}
+template<class F> void localSolid(const World& w,const Match& m,Vec3 at,float margin,F f) {
+    if(!w.land || (std::abs(at.x)<24.f+margin && std::abs(at.z)<30.f+margin))
+        for(const auto& b:w.solids)f(b);
+    if(w.land)w.land->obstacles(at,margin,f);
+    for(const auto& p:m.players)if(p.deployed)f(cover(p.shelter));
+    if(m.wild)for(const auto& row:m.field.walls)for(auto& wall:row)if(wall.active)f(cover(wall.at));
 }
 inline bool north(const World& w, int seat) { return w.spawns[seat].feet.z < w.divideZ; }
 inline bool homeSide(const World& w, int seat, float z, float margin) {
+    if(w.land)margin+=splitZone;
     return north(w, seat) ? z+margin <= w.divideZ : z-margin >= w.divideZ;
 }
 Collider bounds(const World&);

@@ -1,4 +1,5 @@
 #include "undertow/session.hpp"
+#include "undertow/field.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -61,7 +62,9 @@ Json startCommand(std::uint32_t tick,bool swapped,Roster roster) {
 }
 Json actions() {
     return {{"sprint",int(Sprint)},{"crouch",int(Crouch)},{"interact",int(Interact)},
-        {"shelter",int(Shelter)},{"focus",int(Focus)},{"jump",int(Jump)},{"ready",int(Ready)},{"strike",int(Strike)}};
+        {"shelter",int(Shelter)},{"focus",int(Focus)},{"jump",int(Jump)},{"ready",int(Ready)},{"strike",int(Strike)},
+        {"scope",int(Scope)},{"mend",int(Mend)},{"ward",int(Ward)},{"bind",int(Bind)},
+        {"decoy",int(Decoy)},{"evolve",int(Evolve)}};
 }
 struct Controls { Input input;bool automatic{}; };
 Controls controls(const Json& s,const Hunter& p) {
@@ -93,10 +96,49 @@ Input recorded(const Json& row) {
     for(int i=0;i<4;++i)
         if(!row[i].is_number() || !std::isfinite(row[i].get<float>()) || std::abs(row[i].get<float>())>1e6f)
             throw std::invalid_argument("Invalid recorded axis");
-    if(!row[4].is_number_integer() || row[4]<0 || row[4]>255)
+    if(!row[4].is_number_integer() || row[4]<0 || row[4]>actionMask)
         throw std::invalid_argument("Invalid recorded button mask");
     return {0,row[0].get<float>(),row[1].get<float>(),row[2].get<float>(),row[3].get<float>(),
             row[4].get<std::uint16_t>(),row.size()==6?row[5].get<std::uint32_t>():0u};
+}
+void fieldState(const World& w,const Match& m,Json& result) {
+    Json used=Json::array(),bears=Json::array(),walls=Json::array(),rings=Json::array();
+    for(unsigned i=0;i<cacheCount;++i)if(m.field.collected(i))used.push_back(i);
+    for(unsigned i=0;i<herdSize;++i) {
+        const auto& b=m.field.bears[i];
+        bears.push_back({{"id",i},{"feet",vec(b.feet)},{"yaw",b.yaw/radians},{"health",b.health},
+            {"guard",i>=6},{"stride",b.stride},{"target",int(b.target)},{"windup",b.warn},
+            {"recovery",b.rest},{"snared",b.bound},{"recoil",b.recoil},{"looted",b.claimed}});
+    }
+    for(int i=0;i<2;++i) {
+        const auto& p=m.players[i];
+        const auto& k=p.pack;
+        auto& out=result["players"][i];
+        auto& other=m.players[1-i];
+        const auto range=std::hypot(p.feet.x-other.feet.x,p.feet.z-other.feet.z);
+        const bool alien=p.role==Role::Alien;
+        const auto visible=m.phase==Phase::Hunt&&!veiled(other)&&!other.escape&&out["sees_other_eye"].get<bool>()&&
+            range<=(alien?72.f:sightRange(m,p))&&
+            range<=(alien?72.f:sightRange(m,p))*(1.f-.95f*concealment(other))+2.1f;
+        out["hunter"]=m.roster.id(p.role);
+        out["health"]=k.health;
+        out["satchel"]={{"wood",k.goods[0]},{"fibre",k.goods[1]},{"glass",k.goods[2]}};
+        out["field"]={{"shade",k.shade},{"cover",w.land->canopy(p.feet)},{"cooldown",k.cooldown},
+            {"wound",k.wound},{"hit",k.hit},{"snared",k.snared},{"scoped",k.scoped},
+            {"upgraded",k.evolved},{"event",eventName(k.event)},{"event_ticks",k.eventTime},
+            {"event_id",k.serial},{"gathered",k.harvests},{"crafted",k.crafted},{"bears_defeated",k.defeated},
+            {"target",int(k.target)},{"camp",atCamp(w,m,i)},{"sees_rival",visible},
+            {"range_m",alien?clawReach(m,p):sightRange(m,p)}};
+        for(const auto& recipe:recipes) {
+            Vec3 pt{};auto why=craftCheck(w,m,i,recipe,pt);
+            out["craft"][recipe.id]={{"available",why==FieldEvent::None},{"reason",eventName(why)}};
+            if(why==FieldEvent::None&&(recipe.action&(Ward|Bind|Shelter)))out["craft"][recipe.id]["at"]=vec(pt);
+        }
+        for(auto& a:m.field.walls[i])if(a.active)walls.push_back({{"at",vec(a.at)},{"owner",i}});
+        for(auto& a:m.field.rings[i])if(a.active)rings.push_back({{"at",vec(a.at)},{"owner",i}});
+    }
+    for(unsigned i=0;i<supplyCount;++i)result["pickups"][i]["id"]=cacheCount+i;
+    result["island"]={{"rain",rainfall(m)},{"depleted",used},{"shorebears",bears},{"barricades",walls},{"snares",rings}};
 }
 Json snapshot(const World& w, const Match& m) {
     Json players=Json::array(),pickups=Json::array();
@@ -136,6 +178,7 @@ Json snapshot(const World& w, const Match& m) {
     Json result={{"tick",m.tick},{"round",m.round},{"remaining",m.remaining},{"phase",phase(m.phase)},
         {"beacon_active",beaconActive(m)},{"control_ticks",m.control},{"outcome",outcomeName(m.outcome)},
         {"water",m.water},{"winner",int(m.winner)},{"score",m.score},{"players",players},{"pickups",pickups}};
+    if(w.land)fieldState(w,m,result);
     // Cosmetics must not invalidate a deterministic physics recording.
     std::uint64_t h=w.mapId;
     for(unsigned char c:result.dump()) {h^=c;h*=1099511628211ull;}
@@ -156,6 +199,12 @@ Json snapshot(const World& w, const Match& m) {
         player["tag_available"]=player.at("can_tag");
         auto pose=m.players[seat];
         const bool mantle=pose.role==Role::Alien;
+        if(w.land) {
+            player["can_reach"]=canStrikeRival(w,m,seat,false);
+            player["can_tag"]=canStrikeRival(w,m,seat,true);
+            player["tag_available"]=player["tag_available"].get<bool>()&&!p.pack.cooldown;
+            continue;
+        }
         player["can_tag"]=mantle&&advanceReach(w,m,pose,m.players[1-seat],true);
         player["can_reach"]=mantle&&pose.reachAge>0;
     }
@@ -168,15 +217,31 @@ Json level(const World& w) {
     Json boxes=Json::array();
     for(auto& b:w.solids) boxes.push_back({{"lo",vec(b.lo)},{"hi",vec(b.hi)},
          {"kind",b.shape==Shape::Solid?"box":b.shape==Shape::OpenRail?"open_rail":"ramp"},{"climb",b.climb}});
-    return {{"name","Tide Station"},{"divide_z",w.divideZ},{"beacon",vec(w.beacon)},{"colliders",boxes},
+    Json map={{"name",w.land?"Wild Island":"Tide Station"},{"divide_z",w.divideZ},{"beacon",vec(w.beacon)},{"colliders",boxes},
         {"spawns",Json::array({vec(w.spawns[0].feet),vec(w.spawns[1].feet)})},
         {"ramp_axes","+1 east, -1 west, +2 south, -2 north"}};
+    if(w.land) {
+        const auto& s=*w.land;
+        const auto trees=std::count_if(s.plants.begin(),s.plants.end(),[](auto p){return p.kind<=Growth::Snag;});
+        map["bounds_m"]={Island::width,Island::length};
+        map["dry_area_m2"]=s.dryArea;
+        map["open_area_m2"]=s.usableArea;
+        map["trees"]=trees;
+        map["camps"]={vec(s.camps[0]),vec(s.camps[1])};
+        map["reserve_m"]=splitZone;
+        map["dens"]=Json::array();
+        for(auto p:s.dens)map["dens"].push_back(vec(p));
+        map["caches"]=Json::array();
+        for(const auto& q:s.caches)map["caches"].push_back({{"id",map["caches"].size()},{"feet",vec(q.feet)},
+            {"material",q.type==Material::Wood?"wood":q.type==Material::Fibre?"fibre":"glass"},{"amount",q.amount}});
+    }
+    return map;
 }
-Json info(){
-    return {{"commands",{"describe","map","reset","observe","step","expect","frames"}},
-        {"ticks_per_second",tickRate},{"prepare_ticks",prepTicks},{"hunt_ticks",huntTicks},
-        {"flood_ticks",floodTicks},{"beacon_ticks",beaconTicks},{"beacon_radius_m",beaconRadius},
-        {"beacon_open_tick",huntTicks-beaconTicks},{"beacon_goal_ticks",beaconGoal},
+Json info(const World& world){
+    Json options={{"commands",{"describe","map","reset","observe","step","expect","frames"}},
+        {"ticks_per_second",tickRate},{"prepare_ticks",prepareTime(world)},{"hunt_ticks",huntTime(world)},
+        {"flood_ticks",world.land?360*tickRate:floodTicks},{"beacon_ticks",beaconTicks},{"beacon_radius_m",beaconRadius},
+        {"beacon_open_tick",huntTime(world)-beaconTicks},{"beacon_goal_ticks",beaconGoal},
         {"coordinates","metres [x,y,z], +Y up, zero yaw faces -Z, positive yaw turns right, pitch up is positive"},
         {"inputs",{{"yaw","absolute degrees, -360 to 360"},{"pitch","absolute degrees, -89 to 89"},
             {"forward","-1 to 1"},{"strafe","-1 to 1, positive right"},{"buttons",actions()},
@@ -212,6 +277,34 @@ Json info(){
             {"digest","same-simulation fingerprint of the playable map and observable state"}}},
         {"expect",{{"op","expect"},{"path","/players/0/carrying"},{"equals",true}}},
         {"example",{{"op","step"},{"ticks",60},{"p0",{{"forward",1}}},{"p1",{{"bot",true}}}}}};
+    if(world.land) {
+        auto& rules=options["role_rules"];
+        for(auto key:{"seals","seal_ticks","focus_range_m","focus_ticks","contact_range_m","reach_start_m","jitter_grace_ticks"})
+            rules.erase(key);
+        rules["sight"]="Use players[].field.range_m for current range or reach. Weather, zoom and a tideglass bond change it.";
+        rules["supplies"]="Every recipe spends the listed amounts once. Inspect craft[action].available and .reason before building.";
+        rules["contact"]="An uninterrupted strike takes 13 ticks. The cyborg has slower focus inside 10 metres. Cover or pulse breaks a track.";
+        rules["sidestep"]="Cyborg, sprint sideways without focus. Release before the next dodge.";
+        options["practice"].erase("spares");
+        options["practice"]["example"].erase("spares");
+        options["practice"]["preparation"]="Both bots collect supplies, build and move toward the central reserve.";
+        options["state"]["tag_available"]="Alien is free of cooldown, recovery, vault and escape restrictions in a hunt.";
+        options["state"]["can_tag"]="A strike at the current poses would land on the rival next tick. A hit can remove health, consume a shelter or end the hunt.";
+        options["state"]["field"]="Target -1 means none, 0 to 9 are shorebears, 10 is the rival. Times are ticks, health and shade use 0..100.";
+        options["step"]="1 to 18000 ticks. until=result stops on the first result. Craft, interact, jump and ready pulse once per step.";
+        rules["cyborg"]="Hold focus to charge. Scope extends range. Each hit has a cooldown. Rook projects farther. Kestrel sidesteps sooner.";
+        rules["alien"]="Strike at close range, focus pulses. Crouch in foliage for camouflage. Sail blends sooner and creeps faster. Mantle has more reach and resists damage.";
+        rules["shelter"]="One reserve life at a crafted shelter. Open the hunt early by readying after both hunters have built one.";
+        rules["lure"]="Decoy spends one fibre to draw nearby shorebears away.";
+        rules["beacon"]="The centre deck opens for control in the final 75 seconds. Hold for seven uncontested seconds.";
+        rules["wildlife"]="Active in both phases. Target -1 patrols, -2 pursues a lure. A windup precedes damage. Downed bears yield fibre.";
+        rules["harvest"]="Use interact once per pickup. Map cache IDs 0..111, station glass 112..116, shorebears 117..126. Hand actions pulse once per step.";
+        options["recipes"]=Json::array();
+        for(auto& r:recipes)options["recipes"].push_back({{"action",r.id},{"camp",r.atCamp},
+            {"wood",r.cost[0]},{"fibre",r.cost[1]},{"glass",r.cost[2]}});
+        options["expect"]={{"op","expect"},{"path","/players/0/health"},{"equals",100}};
+    } else for(auto name:{"scope","mend","ward","bind","decoy","evolve"})options["inputs"]["buttons"].erase(name);
+    return options;
 }
 } // namespace
 
@@ -239,7 +332,7 @@ void Session::reset(std::uint32_t variation){
     seed=variation;history.clear();cursor=available=0;
     for(auto& bot:pilots)bot.reset(seed);
     state=newMatch(world);state.players[0].active=state.players[1].active=true;
-    state.phase=Phase::Prepare;state.remaining=prepTicks;
+    state.phase=Phase::Prepare;state.remaining=prepareTime(world);
 }
 std::string Session::execute(std::string_view line,std::ostream* frozen) {
     if(line.size()>65536)throw std::invalid_argument("JSON command exceeds 64 KiB");
@@ -305,7 +398,7 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
                         u=pilots[i].samplePredicted(world,*seen,i,m.players[i]);
                         u.viewTick=seen->tick;
                     }
-                    if(t&&!inputs[i].automatic)u.buttons&=~(Interact|Shelter|Jump|Ready);
+                    if(t&&!inputs[i].automatic)u.buttons&=~onceMask;
                 }
                 u.seq=m.tick+1;
             }
@@ -324,7 +417,7 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
             // A successful tag clears both focus meters on recall. Report
             // its cause once, before the return, never as a broken track.
             int tagged=-1;
-            if(old.phase==Phase::Hunt) {
+            if(old.phase==Phase::Hunt && !world.land) {
                 for(int i=0;i<2;++i)
                     if(!old.players[i].recalled&&m.players[i].recalled)tagged=i;
                 if(m.outcome==Outcome::Focus||m.outcome==Outcome::Contact)tagged=1-m.winner;
@@ -342,6 +435,21 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","recall"},{"feet",vec(m.players[i].feet)}});
                 if(!old.players[i].vault && m.players[i].vault)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","vault"},{"landing",vec(m.players[i].vaultTo)}});
+                if(world.land) {
+                    const auto& p=m.players[i];const auto& k=p.pack;
+                    if(k.serial!=old.players[i].pack.serial&&k.event!=FieldEvent::None)
+                        events.push_back({{"tick",m.tick},{"seat",i},{"action","field"},{"message",eventName(k.event)},
+                            {"health",k.health},{"goods",k.goods}});
+                    if(!old.players[i].pack.hit&&k.hit) {
+                        const int target=old.players[i].pack.target;
+                        events.push_back({{"tick",m.tick},{"seat",i},{"action","hit"},
+                            {"target",target},{"rival",target==int(herdSize)}});
+                    }
+                    if(!old.players[i].deployed&&p.deployed)
+                        events.push_back({{"tick",m.tick},{"seat",i},{"action","shelter"},{"feet",vec(p.shelter)}});
+                    if(!veiled(old.players[i])&&veiled(p))events.push_back({{"tick",m.tick},{"seat",i},{"action","pulse"}});
+                    continue;
+                }
                 if(!old.players[i].swipe && m.players[i].swipe)
                     events.push_back({{"tick",m.tick},{"seat",i},{"action","swipe"}});
                 if(!old.players[i].reachAge && m.players[i].reachAge && m.phase==Phase::Hunt)
@@ -450,7 +558,7 @@ std::string Session::execute(std::string_view line,std::ostream* frozen) {
         if(frozen)*frozen<<startCommand(state.tick,swap,state.roster).dump()<<'\n';
     } else {
         checkFields(j,{"op","id"});
-        if(op=="describe")out["capabilities"]=info();
+        if(op=="describe")out["capabilities"]=info(world);
         else if(op=="map")out["map"]=level(world);
         else if(op!="observe")throw std::invalid_argument("Unknown op. Send {\"op\":\"describe\"}.");
     }

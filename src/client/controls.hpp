@@ -8,11 +8,11 @@ namespace undertow {
 struct PadInput {
     Input cmd{};
     float lookX{},lookY{};
-    bool guide{},senses{},accept{},tab{},secondary{};
+    bool guide{},senses{},accept{},tab{},secondary{},kit{};
     int row{},adjust{};
     bool active() const {
         return cmd.buttons || cmd.forward!=0 || cmd.strafe!=0 || lookX!=0 || lookY!=0 ||
-               guide || senses || accept || tab || secondary || row || adjust;
+               guide || senses || accept || tab || secondary || kit || row || adjust;
     }
 };
 class Controller {

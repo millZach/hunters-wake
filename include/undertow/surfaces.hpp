@@ -19,7 +19,10 @@ inline constexpr std::array names{
     "coast_rocks_01",
     "coast_rocks_05",
     "fern_02",
-    "shrub_03"
+    "shrub_03",
+    "forest_ground_04",
+    "forest_leaves_02",
+    "mud_forest"
 };
 inline constexpr std::uint32_t side=1024, layers=std::uint32_t(names.size());
 inline constexpr std::uint32_t panoramaW=2048, panoramaH=1024;

@@ -19,7 +19,9 @@ from undertow import BIN, ROOT, PROTOCOL, INSPECT_AGENT, INSPECTOR, Session, age
 LEVEL = BIN / "data/station.utw"
 GAME = BIN / "HuntersWake.exe"
 SERVER = BIN / "undertow_server.exe"
-VIEWS = ("low", "high", "quay", "pier", "strand", "pumps", "operations", "receiver", "quayside", "tunnel", "passage", "sluice", "bridge", "roost", "oculus", "cyborg", "alien", "prism", "spur", "prism-first", "spur-first", "kestrel", "mantle", "encounter", "overlook",
+VIEWS = ("south", "north", "camp", "camp-north", "river", "wood", "rise", "valley", "island",
+         "rainbreak", "fieldcraft", "shorebear", "bear-bank", "timber", "hidden", "kit", "kit-alien", "orison", "undertide",
+         "orison-first", "undertide-first", "low", "high", "quay", "pier", "strand", "pumps", "operations", "receiver", "quayside", "tunnel", "passage", "sluice", "bridge", "roost", "oculus", "cyborg", "alien", "prism", "spur", "prism-first", "spur-first", "kestrel", "mantle", "encounter", "overlook",
          "portrait", "carapace", "claws", "pack", "cell", "run", "run-alien",
          "crouch", "crouch-alien", "focus", "shelter", "stairs", "bay",
          "front", "front-alien", "jacket", "boots", "face", "blink", "chest-alien", "stride-alien",
@@ -131,7 +133,7 @@ def build(args):
 
 def sim(args):
     if not args.record:
-        command = [agent_path()]
+        command = [agent_path(), *(["--island"] if args.island else [])]
         if args.file:
             command += ["--file", args.file]
         if args.describe:
@@ -143,7 +145,7 @@ def sim(args):
         raise ValueError("--record takes step commands from stdin or --file.")
     stream = args.file.open(encoding="utf-8-sig") if args.file else sys.stdin
     try:
-        with Session(record=args.record) as session:
+        with Session(record=args.record, island=args.island) as session:
             count, failed = 0, False
             for line_number, line in enumerate(stream, 1):
                 if not line.strip():
@@ -170,7 +172,7 @@ def freeze(args):
         raise ValueError("--output must be a new .jsonl file")
     engine = agent_path()
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as replay:
-        result = subprocess.run([engine, "--freeze"], stdout=replay, encoding="utf-8",
+        result = subprocess.run([engine, "--freeze", *(["--island"] if args.island else [])], stdout=replay, encoding="utf-8",
                                 input=args.file.read_text(encoding="utf-8-sig"))
         replay.seek(0)
         if result.returncode:
@@ -180,7 +182,7 @@ def freeze(args):
             raise RuntimeError(f"{args.file.name} line {detail.get('line', '?')} / "
                                f"{detail.get('error', 'Cannot freeze this replay. Rebuild the agent.')}")
         ticks = checks = 0
-        with Session(executable=engine) as sim:
+        with Session(executable=engine, island=args.island) as sim:
             for line in replay:
                 reply = sim.send(line.rstrip("\r\n"))
                 if not reply["ok"]:
@@ -209,13 +211,14 @@ def inspector_ready():
     return INSPECTOR.is_file() and INSPECT_AGENT.is_file() and not missing_render_data(data)
 
 
-def inspector(desktop=False):
+def inspector(desktop=False, island=False):
+    level = ["--island"] if island else []
     if desktop:
         require_game()
-        return [GAME, "--hidden", "--silent"]
+        return [GAME, "--hidden", "--silent", *level]
     if not inspector_ready():
         raise FileNotFoundError("Build the Vulkan inspector with python tools/uw.py build --inspect")
-    return [INSPECTOR, "--offscreen", "--silent"]
+    return [INSPECTOR, "--offscreen", "--silent", *level]
 
 
 def backend(stdout):
@@ -229,8 +232,8 @@ def image_reports(stdout):
     return {entry["file"]: entry["metrics"] for entry in entries}
 
 
-def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first', desktop=False, captions=False):
-    render = inspector(desktop)
+def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, height=720, camera='first', desktop=False, captions=False, island=False):
+    render = inspector(desktop, island)
     if output.suffix != ".png":
         raise ValueError("Capture path must end with .png")
     if replay is not None and not replay.is_file():
@@ -270,12 +273,12 @@ def capture(output, *, view=None, replay=None, seat=0, hud=False, width=1280, he
 def snapshot(args):
     emit(ok=True, **capture(args.output, view=args.view, replay=args.replay, seat=args.seat,
                             hud=args.hud, captions=args.captions, width=args.width, height=args.height,
-                            camera=args.camera, desktop=args.desktop))
+                            camera=args.camera, desktop=args.desktop, island=args.island))
 
 
 def pace(args):
     """Replay a fixed segment. Do not overwrite a good capture on a bad request."""
-    render = inspector(args.desktop)
+    render = inspector(args.desktop, args.island)
     if not args.replay.is_file():
         raise FileNotFoundError(f"Replay not found at {args.replay}")
     if not 7 <= args.frames <= 36000 or not 15 <= args.fps <= 360 or args.from_tick < 1:
@@ -313,7 +316,7 @@ def pace(args):
 
 def gallery(args):
     """Render a consistent set of views without repeated Vulkan startup."""
-    render = inspector(args.desktop)
+    render = inspector(args.desktop, args.island)
     if args.replay:
         if args.views or not args.ticks or not args.replay.is_file():
             raise ValueError("Use --replay FILE --ticks N [M ...] without station views")
@@ -362,7 +365,7 @@ def gallery(args):
 
 
 def check(args):
-    scenario = args.file or ROOT / "scenarios/first-cell.jsonl"
+    scenario = args.file or ROOT / ("scenarios/island/camp.jsonl" if args.island else "scenarios/first-cell.jsonl")
     commands = scenario.read_text(encoding="utf-8-sig").splitlines()
     if not any(c.strip() for c in commands):
         raise ValueError("No readable commands")
@@ -378,7 +381,7 @@ def check(args):
             events.extend(reply.get("events", []))
             checks += reply["op"] == "expect"
         return reply["state"], events, checks
-    with Session() as session:
+    with Session(island=args.island) as session:
         state, events, checks = run(session)
         if (state, events, checks) != run(session):
             raise RuntimeError("Repeating this scenario after reset produced a different result")
@@ -387,18 +390,18 @@ def check(args):
                   tick=state["tick"], phase=state["phase"], digest=state["digest"], events=events)
     if args.render:
         inspector(args.desktop)
-        with Session(executable=INSPECT_AGENT) as native:
+        with Session(executable=INSPECT_AGENT, island=args.island) as native:
             if run(native)[0]["digest"] != state["digest"]:
                 raise RuntimeError("Renderer and agent states differ. Rebuild both from the same sources.")
         result["frame"] = capture(ROOT / "out/checks" / (scenario.stem + ".png"), replay=scenario,
-                                  desktop=args.desktop)
+                                  desktop=args.desktop, island=args.island)
         if result["frame"]["tick"] != state["tick"]:
             raise RuntimeError("Renderer did not replay to the requested tick")
     emit(ok=True, **result)
 
 
 def listen(args):
-    render = inspector()
+    render = inspector(island=args.island)
     if args.output.exists() or args.output.suffix.lower() != ".wav":
         raise ValueError("Choose a new .wav file for audio")
     if not args.replay.is_file():
@@ -425,7 +428,7 @@ def sweep(args):
     from balance import measure
     result = measure(args.seed, args.pairs, args.details, args.matrix, args.cyborg, args.alien,
                      stream=emit if args.jsonl else None, delay_ticks=args.delay_ticks,
-                     spares=(args.cyborg_spare, args.alien_spare))
+                     spares=(args.cyborg_spare, args.alien_spare), island=args.island)
     if args.jsonl:
         result["kind"] = "summary"
     emit(ok=True, **result)
@@ -460,6 +463,10 @@ def play(args):
             return status
     require_game()
     outputs = args.audio_device
+    if args.setup:
+        if outputs or args.bot or args.hidden or args.frames or args.record:
+            raise ValueError("Open --setup without automation, audio routing or recording.")
+        return subprocess.run([GAME, "--duel-setup" if args.duel else "--setup"]).returncode
     if outputs is not None:
         if len(outputs) != (2 if args.duel else 1) or len(set(outputs)) != len(outputs):
             raise ValueError("Use one output for practice or two distinct outputs for --duel (left, right).")
@@ -471,6 +478,8 @@ def play(args):
         return ["--audio-device", str(outputs[index])] if outputs else []
 
     common = ["--port", str(args.port)]
+    if args.island:
+        common.append("--island")
     if args.impaired:
         common.append("--impaired")
     options = ["--speakers"] if args.speakers else []
@@ -532,13 +541,15 @@ def mcp_server(args):
         params = [str(Path(__file__).resolve()), "mcp"]
         if args.render:
             params.append("--render")
+        if args.island:
+            params.append("--island")
         emit(mcpServers={"undertow": {"command": sys.executable, "args": params}})
         return
     try:
         if args.render:
             inspector()
         from agent_mcp import serve
-        serve(args.render, capture)
+        serve(args.render, capture, island=args.island)
     except ImportError as e:
         print(f"{e}. Install the optional adapter with python -m pip install mcp==1.30.0",
               file=sys.stderr)
@@ -554,6 +565,8 @@ def cli():
     sub = parser.add_subparsers(required=True, dest="command")
     def command(name, handler, help_text):
         p = sub.add_parser(name, help=help_text, description=help_text)
+        if name in {"sim", "freeze", "mcp", "check", "capture", "gallery", "pace", "listen", "play", "bench", "sweep"}:
+            p.add_argument("--island", action="store_true", help="Use the large survival island instead of Tide Station.")
         p.set_defaults(handler=handler)
         return p
     p = command("doctor", doctor, "Report tools, map, readiness and the next command as JSON.")
@@ -586,7 +599,7 @@ def cli():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--from-tick", type=int, default=0, help="Skip ticks through this tick before starting the mix.")
     p = command("sweep", sweep, "Measure paired bot rounds, exchanging roles per seed. CPU only.")
-    p.add_argument("--pairs", type=int, default=16)
+    p.add_argument("--pairs", type=int, default=16, help="Seeds per pairing. The island runs four rosters, two camps each.")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--delay-ticks", type=int, default=0,
                    help="Delay both pilots by 1..24 ticks, at 30 Hz. No simulated packet loss. Zero uses full rate.")
@@ -613,7 +626,7 @@ def cli():
     p.add_argument("--render", action="store_true", help="Include the windowless Vulkan screenshot tool.")
     p = command("check", check, "Run a scenario twice and verify exact repeatability after reset.")
     p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
-    p.add_argument("--file", type=Path, help="Defaults to scenarios/first-cell.jsonl.")
+    p.add_argument("--file", type=Path, help="Default is first-cell on Tide Station or camp on Wild Island.")
     p.add_argument("--render", action="store_true", help="Verify the inspector and capture the last tick.")
     p = command("pace", pace, "Measure a Vulkan replay segment, including GPU pass times where available.")
     p.add_argument("--desktop", action="store_true", help="Use the hidden Windows display path for rendering.")
@@ -656,6 +669,7 @@ def cli():
     p = command("play", play, "Start solo practice. Use --duel for a server and two local clients.")
     p.add_argument("--record", type=Path, help="Record server commands and state checks to a new .jsonl replay.")
     roster = ["kestrel", "rook", "mantle", "sail"]
+    p.add_argument("--setup", action="store_true", help="Choose the hunters and map in the game window.")
     p.add_argument("--role", choices=roster, default="kestrel")
     p.add_argument("--opponent", choices=roster)
     p.add_argument("--difficulty", choices=["relaxed", "standard", "veteran"], default="standard")

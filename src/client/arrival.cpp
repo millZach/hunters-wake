@@ -46,7 +46,7 @@ void background(HDC dc,int w,int h) {
     stbi_image_free(image);
 }
 
-void lettering(HDC dc,int w,int h,bool pad,const char* senses) {
+void lettering(HDC dc,int w,int h,bool pad,const char* senses,bool island) {
     constexpr COLORREF paper=RGB(245,244,237),slate=RGB(199,219,214),brass=RGB(225,169,111);
     const float scale=std::min(w/1000.f,h/535.f);
     auto u=[&](float n){return int(std::round(n*scale));};
@@ -81,7 +81,7 @@ void lettering(HDC dc,int w,int h,bool pad,const char* senses) {
     SetTextCharacterExtra(dc,u(3));
     text(L"HUNTERS WAKE",x+u(45),y-u(122),14,slate,FW_SEMIBOLD);
     SetTextCharacterExtra(dc,0);
-    text(L"Tide Station",x-u(3),y-u(67),73,paper,FW_LIGHT);
+    text(island?L"Wild Island":L"Tide Station",x-u(3),y-u(67),73,paper,FW_LIGHT);
     wchar_t binding[96]{};
     if(!MultiByteToWideChar(CP_UTF8,0,senses,-1,binding,96))lstrcpyW(binding,L"H");
     int edge=text(pad?L"Start":L"F1",x,y,15,paper,FW_SEMIBOLD,true);
@@ -99,7 +99,7 @@ void lettering(HDC dc,int w,int h,bool pad,const char* senses) {
 }
 }
 
-void showArrival(SDL_Window* window,bool pad,const char* senses) {
+void showArrival(SDL_Window* window,bool pad,const char* senses,bool island) {
     auto handle=static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
                                                      SDL_PROP_WINDOW_WIN32_HWND_POINTER,nullptr));
     RECT area{};
@@ -112,7 +112,7 @@ void showArrival(SDL_Window* window,bool pad,const char* senses) {
     if(dc&&image) {
         auto old=SelectObject(dc,image);
         background(dc,w,h);
-        lettering(dc,w,h,pad,senses);
+        lettering(dc,w,h,pad,senses,island);
         BitBlt(target,0,0,w,h,dc,0,0,SRCCOPY);
         SelectObject(dc,old);
     }

@@ -57,6 +57,7 @@ PadInput Controller::read(float seconds,bool menu) {
     auto pressed=[&](int n){return (buttons&~previous)&(1u<<n);};
     auto down=[&](int n){return buttons&(1u<<n);};
     input.guide=pressed(SDL_GAMEPAD_BUTTON_START);
+    input.kit=pressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     input.senses=pressed(SDL_GAMEPAD_BUTTON_BACK);
     triggerDown=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>triggerThreshold;
     secondaryDown=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)>triggerThreshold;

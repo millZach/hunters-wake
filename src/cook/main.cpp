@@ -144,6 +144,49 @@ void appendMesh(Scene& target,const cgltf_node& n,int body) {
     }
 }
 Asset group(std::string_view s) {
+    if(s.starts_with("FIR0B_"))return Fir0B;
+    if(s.starts_with("FIR0N_"))return Fir0N;
+    if(s.starts_with("FIR1B_"))return Fir1B;
+    if(s.starts_with("FIR1N_"))return Fir1N;
+    if(s.starts_with("FIR2B_"))return Fir2B;
+    if(s.starts_with("FIR2N_"))return Fir2N;
+    if(s.starts_with("CEDAR0B_"))return Cedar0B;
+    if(s.starts_with("CEDAR0N_"))return Cedar0N;
+    if(s.starts_with("CEDAR1B_"))return Cedar1B;
+    if(s.starts_with("CEDAR1N_"))return Cedar1N;
+    if(s.starts_with("CEDAR2B_"))return Cedar2B;
+    if(s.starts_with("CEDAR2N_"))return Cedar2N;
+    if(s.starts_with("PINE0B_"))return Pine0B;
+    if(s.starts_with("PINE0N_"))return Pine0N;
+    if(s.starts_with("PINE1B_"))return Pine1B;
+    if(s.starts_with("PINE1N_"))return Pine1N;
+    if(s.starts_with("PINE2B_"))return Pine2B;
+    if(s.starts_with("PINE2N_"))return Pine2N;
+    if(s.starts_with("SNAG0B_"))return Snag0B;
+    if(s.starts_with("SNAG1B_"))return Snag1B;
+    if(s.starts_with("SNAG2B_"))return Snag2B;
+    if(s.starts_with("SHIST_"))return Crag;
+    if(s.starts_with("SHISTF_"))return CragFar;
+    if(s.starts_with("BRACKEN0_"))return BrackenA;
+    if(s.starts_with("BRACKEN1_"))return BrackenB;
+    if(s.starts_with("BRUSH0_"))return BrushA;
+    if(s.starts_with("BRUSH1_"))return BrushB;
+    if(s.starts_with("TUFT_"))return Tuft;
+    if(s.starts_with("LITTER_"))return Scree;
+    if(s.starts_with("CAMP_"))return Camp;
+    if(s.starts_with("CACHE_wood_"))return Wood;
+    if(s.starts_with("CACHE_fibre_"))return Fibre;
+    if(s.starts_with("CACHE_glass_"))return Glass;
+    if(s.starts_with("CACHE_ring_"))return Ring;
+    if(s.starts_with("BEAR_body_"))return BearBody;
+    if(s.starts_with("BEAR_head_"))return BearHead;
+    if(s.starts_with("BEAR_FL_"))return BearFL;
+    if(s.starts_with("BEAR_FR_"))return BearFR;
+    if(s.starts_with("BEAR_BL_"))return BearBL;
+    if(s.starts_with("BEAR_BR_"))return BearBR;
+    if(s.starts_with("ORISON_"))return Orison;
+    if(s.starts_with("UNDERTIDE_"))return Undertide;
+    if(s.starts_with("BREAK_"))return Rainbreak;
     if (s.starts_with("CYB_")) return CyborgBody;
     if (s.starts_with("ALI_")) return AlienBody;
     if (s.starts_with("ROO_")) return RookBody;
@@ -181,6 +224,7 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
     auto data=readGlb(input);
     auto cast=readGlb(hunters);
     auto originals=readGlb(hunters.parent_path()/"original-hunters.glb");
+    auto wild=readGlb(hunters.parent_path()/"wilds.glb");
     World w; Scene scene;
     std::array<std::vector<const cgltf_node*>,AssetCount> groups;
     constexpr std::array<std::string_view,supplyCount+3> markers={
@@ -212,6 +256,13 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
         if(!hunterAsset(id))throw std::runtime_error("Non-hunter mesh in the character file");
         groups[id].push_back(&node);
     }
+    for(std::size_t i=0;i<wild->nodes_count;++i) {
+        const auto& node=wild->nodes[i];
+        if(!node.mesh)continue;
+        const auto kind=group(node.name?node.name:"");
+        if(kind<Fir0B)throw std::runtime_error("Unknown island group "+std::string(node.name?node.name:""));
+        groups[kind].push_back(&node);
+    }
     for (std::size_t i=0;i<seen.size();++i) if (!seen[i])
         throw std::runtime_error("Missing required marker "+std::string(markers[i]));
     if(std::count_if(w.solids.begin(),w.solids.end(),[](auto& x){return x.shape==Shape::Ramp;})!=2)
@@ -221,7 +272,17 @@ void cook(const fs::path& input,const fs::path& out,const fs::path& hunters) {
         d.first=static_cast<std::uint32_t>(scene.indices.size());
         const int rig=rigIndex(Asset(g));
         const auto previous=scene.bind;
-        for(auto* node:groups[g]) appendMesh(scene,*node,rig);
+        if(g==Station) {
+            // Only the small arena needs the painted horizon. Keep the
+            // station and roost available under both sets of match rules.
+            auto core=std::stable_partition(groups[g].begin(),groups[g].end(),[](const auto* node) {
+                std::string_view n=node->name?node->name:"";
+                return !n.starts_with("SHORE_")&&!n.starts_with("RIDGE_");
+            });
+            for(auto p=groups[g].begin();p!=core;++p)appendMesh(scene,**p,rig);
+            scene.stationCore=std::uint32_t(scene.indices.size());
+            for(auto p=core;p!=groups[g].end();++p)appendMesh(scene,**p,rig);
+        } else for(auto* node:groups[g])appendMesh(scene,*node,rig);
         if(g==RookBody || g==SailBody) {
             // Both cyborgs use one set of movement and grip transforms.
             // Replacing a character must never change the other one's bind pose.

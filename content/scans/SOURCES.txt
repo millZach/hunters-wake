@@ -36,4 +36,10 @@ textures, including alpha for the last two.
 https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/{asset}/{asset}_{diff|nor_gl|arm|alpha}_1k.jpg
 See ../blender/parts/SOURCES.txt for the corresponding geometry.
 
+The wild island uses the following 1K diffuse, arm and nor_gl JPEG maps.
+16 https://polyhaven.com/a/forest_ground_04
+17 https://polyhaven.com/a/forest_leaves_02
+18 https://polyhaven.com/a/mud_forest
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{asset}/{asset}_{diff|nor_gl|arm}_1k.jpg
+
 The CC0 dedication covers these source assets only.

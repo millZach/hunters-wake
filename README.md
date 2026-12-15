@@ -1,6 +1,42 @@
 # Hunters Wake
 
-A first-person survival duel at Tide Station, built on **Undertow**, a custom C++20 and Vulkan engine.
+A first-person survival duel on a wooded tidal island, built on **Undertow**, a custom C++20 and Vulkan engine.
+
+![The river running through Wild Island in the Vulkan client with senses hidden](docs/wild-river.png)
+
+Double-click **Play Solo.cmd** for practice against a bot or **Play Duel.cmd** for a local match with a dedicated server and two clients. In the opening screen, pick a hunter, a rival and a map. Use the mouse or arrow keys and press Enter to start. The first build needs the Windows tools listed [below](#play-on-windows).
+
+## Wild Island
+
+You start about **608 metres apart**. The map spans 600 by 800 metres, including water, with roughly 31 hectares of traversable terrain and shallows. Keep the river in sight to find the structures at the center. Rain changes visibility, how far wildlife notices movement and how clearly you hear the ground.
+
+**Prepare for up to five minutes.** Gather bound wood and tall fibre stalks near your camp with E. The central reserve stays closed, but six shorebears already roam the outer woods. Build a one-use recall shelter with Q. If both hunters have built one, they can both press Enter to open the hunt early.
+
+**Hunt for up to fifteen minutes.** Four more shorebears guard the reserve. Rare tideglass lies near the crossings and in the station. Recover fibre from a downed shorebear, lay a snare, or use an echo lure to draw a patrol away. A shelter will return you once when health runs out, including from wildlife. Without a shelter, losing your last health loses the round. In the final 75 seconds, seven uncontested seconds on the upper beacon also wins. A timeout compares control time, then recalls spent.
+
+| Hunter | Island strengths |
+| --- | --- |
+| Rook | Farthest reach and highest magnification with the Prism. |
+| Kestrel | Faster recovery between sideways dodges. |
+| Sail | Faster camouflage in foliage, faster crouched travel and a shorter pulse cooldown. |
+| Mantle | Longer contact reach and less damage taken per hit. |
+
+Both cyborgs sustain focus at range. Cover and a pulse break the track, and the Prism charges more slowly up close. Both aliens fight at close range and can crouch under branches and in brush to blend into the environment. Attacking breaks camouflage. A pulse gives a stronger, short escape with a recovery period before the next strike. All four have 100 health.
+
+### Field crafting
+
+Press **Tab** or the right shoulder button to check supplies, see costs and choose a recipe. Use Up and Down, then Enter or A to craft. The kit keeps the match running. If there is too little space, the recipe stays unavailable and you keep the materials. The optional H overlay points toward the center and your camp.
+
+| Recipe | Materials | Effect |
+| --- | --- | --- |
+| Recall shelter | 2 wood, 1 fibre | Return to this position once with full health. |
+| Barricade | 2 wood | Block sight and movement. Two active per hunter. |
+| Tide snare | 1 wood, 1 fibre | Briefly slow a rival or stop a shorebear. Two active per hunter, each spent on first contact. |
+| Field dressing | 2 fibre | Restore up to 48 health after the wound settles. |
+| Echo lure | 1 fibre | Leave eight seconds of false footsteps. |
+| Orison prism or Undertide spurs | 2 fibre, 2 glass | At your camp or recall shelter, improve the range and timing of focus or the reach and strength of contact. |
+
+## Tide Station practice
 
 ![Looking from the upper walk towards the shell settlement at high water, captured in the Vulkan client with the HUD off](docs/tide-station.png)
 
@@ -24,20 +60,22 @@ The upper beacon opens 45 seconds into the hunt. Be the first to spend **seven s
 
 A tag can still win on the last tick. At the two-minute limit, the longer hold wins. Equal control goes to whoever forced a recall, with a draw if both records match.
 
-The playable area includes the quay, the shell-lined passage beneath the station and the raised deck. You can explore the passage from either end once the divider opens. The settlement and its rain hall across the water are scenery. The larger island, wildlife and final character art are still in development.
+The playable area includes the quay, the shell-lined passage beneath the station and the raised deck. You can explore the passage from either end once the divider opens. On this compact map the settlement and rain hall across the water are scenery.
 
 ## Play on Windows
 
 Use x64 Windows with a Vulkan 1.3 driver, Python 3.10+ and Visual Studio 2022 with the C++ desktop workload, Windows SDK and CMake tools. Run these commands in the checkout. The first launch builds the game, installs pinned dependencies under `out` and cooks the included Blender export.
 
 ```powershell
-.\uw.cmd play
+.\uw.cmd play --setup
+.\uw.cmd play --island --role rook --opponent sail
+.\uw.cmd play --island --duel --role sail --opponent kestrel
 .\uw.cmd play --role mantle --difficulty veteran --seed 27
 .\uw.cmd play --role rook --opponent sail
 .\uw.cmd play --duel --role sail --opponent kestrel
 ```
 
-Practice starts as Kestrel against Mantle. Choose a cyborg (`kestrel` or `rook`) and an alien (`mantle` or `sail`). Either can start first. At Tide Station both cyborgs share one set of abilities, and both aliens share another. Each rematch swaps the players between the selected hunters. Change your role, choose `relaxed`, `standard` or `veteran` and use a seed to repeat the same opening.
+The CLI command `play` without options starts a quick station practice as Kestrel against Mantle. The interactive setup starts on Wild Island with Rook and Sail selected. Choose a cyborg (`kestrel` or `rook`) and an alien (`mantle` or `sail`). Either can start first. At Tide Station both cyborgs share one set of abilities, and both aliens share another. Each rematch swaps the players between the selected hunters. Change your role, choose `relaxed`, `standard` or `veteran` and use a seed to repeat the same opening.
 
 `--duel` starts one dedicated server and two side-by-side clients on the same PC. Click the left window for keyboard and mouse. The right player uses the first connected controller, even while the left window has focus. Closing either window ends the session. Add `--bot` to watch both seats play.
 
@@ -45,9 +83,9 @@ The default headphone mix uses measured ear responses. Footsteps and equipment s
 
 With one sound output, you hear the focused player. For two pairs of headphones, run `.\uw.cmd audio-devices`. Use the current output numbers in left then right order, for example `.\uw.cmd play --duel --audio-device 0 1`. Each player then hears their own mix even when their window is in the background. Practice takes one output number. The game leaves system audio settings alone.
 
-For a double-click launch, use **Play Solo.cmd** or **Play Duel.cmd**. After a build, `out/bin/HuntersWake.exe` also starts solo practice directly. The loading screen shows the guide and senses shortcuts, including your saved senses key. Both disappear before play.
+After a build, `out/bin/HuntersWake.exe` opens the same hunter and map selection screen. The loading screen shows the guide and senses shortcuts, including your saved senses key. Both disappear before play.
 
-The server listens only on loopback. For separate processes, run each command in its own terminal.
+The server listens only on loopback. For separate processes, run each command in its own terminal. For Wild Island, append `--island` to all three commands.
 
 ```powershell
 .\out\bin\undertow_server.exe --map out/bin/data/station.utw
@@ -64,11 +102,13 @@ Gameplay starts with **no HUD**. Press **H** for the cyborg's cyan focus marker 
 | Move and look | WASD and mouse | Left and right sticks |
 | Sprint | Left Shift | Left shoulder or press left stick |
 | Crouch, jump | Left Ctrl or C, Space | B, A |
-| Gather a cell or fit tide seals at your shelter | E | X |
-| Build shelter or set a footstep lure | Q | Y |
-| Kestrel · Hold focus | Left mouse | Right trigger |
-| Mantle · Strike | Left mouse | Right trigger |
-| Mantle · Pulse | Right mouse | Left trigger |
+| Gather supplies, or fit tide seals on Tide Station | E | X |
+| Build shelter or set a station lure | Q | Y |
+| Island field kit | Tab | Right shoulder |
+| Cyborg · Zoom on the island | Right mouse | Left trigger |
+| Cyborg · Hold focus | Left mouse | Right trigger |
+| Alien · Strike | Left mouse | Right trigger |
+| Alien · Pulse | Right mouse | Left trigger |
 | Start early or swap roles at the result | Enter | D-pad up |
 | Toggle senses | H | Back |
 | Guide, then options | F1, then Tab | Start, then Y |
@@ -79,7 +119,7 @@ Opening the guide pauses solo practice, including the tide and the opponent. F1 
 
 Use the arrows or D-pad to adjust sensitivity, field of view, volume, display scale, contrast and vertical inversion. Keyboard bindings are editable in Options. Settings are saved locally. F3 shows diagnostics, F11 toggles fullscreen and F12 saves a PNG under `out/bin/captures`. Esc closes the guide, releases the mouse or exits when released.
 
-Move forward and jump against low cargo to vault. Kestrel can sprint sideways to dodge. Release before trying again. A sidestep takes five seconds to recharge.
+Move forward and jump against low cargo to vault. Kestrel can sprint sideways to dodge. Release before trying again. On Tide Station, a sidestep takes five seconds to recharge.
 
 The server checks Kestrel’s focus against the pose the client saw, up to nine simulation ticks ago on a normal local connection and fourteen with simulated network impairment. Current cover, distance, recall and veil still apply.
 
@@ -143,7 +183,7 @@ The first command builds the desktop targets. After dependencies have been insta
 
 The game uses GameNetworkingSockets for local transport and Jolt for ray queries. The client compiles HLSL to SPIR-V at build time. Its render passes cover two shadow cascades, planar reflections, rain, refractive water, contact shading, temporal antialiasing and the optional overlay. The `pace` command measures a repeatable camera sequence and reports frame intervals and available GPU pass times. Use `sweep --matrix --pairs 4 --jsonl` to compare practice tactics and starting routes without a GPU.
 
-## Tide Station
+## In the engine
 
 | Low tide | The shell settlement |
 | --- | --- |
@@ -156,7 +196,7 @@ The game uses GameNetworkingSockets for local transport and Jolt for ray queries
 
 All screenshots above come from the game. The upper portraits use the posed `gate` and `hall` cameras with shallow focus. Rook and Sail use `gate-sharp` and `hall-sharp` with the full scene in focus. Play and recorded matches keep the normal sharp view.
 
-The [Blender sources](content/blender) generate [the level](content/tide-station.glb), [Kestrel and Mantle](content/hunters.glb), [Rook and Sail](content/original-hunters.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`. For faster character iteration, `./uw.cmd build --offline --hunters` exports the hunters, bakes the fine hair coverage into `content/scans/kestrel.groom` and saves `out/art/Hunters.blend` and `out/art/Rook and Sail.blend`. Use `./uw.cmd build --offline --station` to rebuild the island, station, equipment and static contact shadows. That saves the scenery as `out/art/Station.blend`. Inspect it at both tide levels with `./uw.cmd gallery low quay tunnel pier strand stairs bay --output out/shore`.
+The [Blender sources](content/blender) generate [the station](content/tide-station.glb), [the island assets](content/wilds.glb), [Kestrel and Mantle](content/hunters.glb), [Rook and Sail](content/original-hunters.glb) and an editable scene. To rebuild them, install Blender 5.2 or set `BLENDER_EXE` to its executable, then run `./uw.cmd build --offline --reexport`. The local working scene is written to `out/art/Tide Station.blend`. For faster character iteration, `./uw.cmd build --offline --hunters` exports the hunters, bakes the fine hair coverage into `content/scans/kestrel.groom` and saves `out/art/Hunters.blend` and `out/art/Rook and Sail.blend`. Use `./uw.cmd build --offline --station` to rebuild the island, station, equipment and static contact shadows. That saves the scenery in `out/art/Station.blend` and `out/art/Wild Island.blend`. Inspect it at both tide levels with `./uw.cmd gallery low quay tunnel pier strand stairs bay --output out/shore`.
 
 
 Source and license notes cover the [surface maps and sky](content/scans/SOURCES.txt), [character geometry, skin and coast meshes](content/blender/parts/SOURCES.txt) and [field recordings, footsteps and headphone measurements](content/audio/CREDITS.txt). Keep the credits and the [Apache 2.0 license](content/audio/APACHE-2.0.txt) with distributed builds.

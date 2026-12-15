@@ -17,6 +17,41 @@ A fresh checkout reports `ready: false` until the first build. `build --agent` f
 
 `check` replays [first-cell](scenarios/first-cell.jsonl) twice. Expect a pickup at tick 81, shelter at 82, the hunt at 1440 and water at 0.75 m at tick 2820. Other fixtures cover [the timer and role swap](scenarios/role-swap.jsonl), [an interrupted reach and a successful tag](scenarios/reach.jsonl) and [a complete practice duel](scenarios/first-hunt.jsonl). A failed expectation returns a nonzero status and identifies the command, tick, expected value and observation.
 
+## Wild Island
+
+Pass `--island` to `sim`, `mcp`, `play`, `check`, `freeze`, `sweep`, `bench`, `gallery`, `capture`, `listen` or `pace`. The CLI keeps the smaller Tide Station as the default for existing scripts. The interactive setup screen opens on Wild Island. Use the same map for recording and replay. A map mismatch fails before any input is applied.
+
+```sh
+python tools/uw.py sim --island --describe
+python tools/uw.py check --island --file scenarios/island/camp.jsonl
+python tools/uw.py sweep --island --pairs 2 --seed 251 --jsonl
+python tools/uw.py gallery --island camp river fieldcraft timber hidden --output out/woods
+```
+
+```python
+from tools.undertow import Session
+
+with Session(island=True) as match:
+    site = match.request("map")["map"]
+    state = match.reset(seed=78, roster=["rook", "sail"], swapped=True)
+    print(site["bounds_m"], site["camps"], site["dens"])
+    bot = {"bot": True}
+    state = match.step(750, p0=bot, p1=bot)
+    for hunter in state["players"]:
+        print(hunter["hunter"], hunter["health"], hunter["satchel"], hunter["craft"])
+    for _ in range(4):
+        state = match.step(18000, p0=bot, p1=bot, until="result")
+        if state["phase"] == "result":
+            break
+    print(state["winner"], state["outcome"], state["digest"])
+```
+
+- `sweep --island` runs both seats of every pairing for each seed. Compare `by_roster`, `seat_wins`, `upgrades` and `hunt_seconds`. `bench --island --duel --impaired` measures the real server with two local clients.
+- Roster order is always cyborg then alien. Swap seats independently. The five-minute preparation ends early only when both hunters ready up with shelters. The hunt lasts up to fifteen minutes. All timers use 60 Hz.
+- Run `describe` and read `capabilities.recipes`. Use a recipe's `action` in the input buttons array. Check `players[i].craft[action]` for costs already met, placement and any blocker. Buttons `interact`, `shelter`, `mend`, `ward`, `bind`, `decoy` and `evolve` pulse once per step. Hold `scope` to magnify. The alien uses `focus` for a pulse and `strike` for contact.
+- `map.caches` contains 112 sites. The five station cases start at 112. A downed shorebear yields fibre at ID 117 plus its patrol index. Shared changes appear in `state.island`. The omniscient debugging state includes both hunters, so use `field.sees_rival` and sound cues when implementing a fair observer.
+- Game code for this area lives in [terrain](src/sim/island.cpp), [supplies and recipes](src/sim/field.cpp), [wildlife and combat](src/sim/wildlife.cpp) and [practice navigation](src/sim/ranger.cpp). Island geometry is generated once from the same survey in simulation and rendering. Edit [the Blender scene](content/blender/wilds.py) and its modules to change the wild assets.
+
 ## Choose an interface
 
 **Python** works with the standard library. Run this from the repository root.

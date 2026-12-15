@@ -1,4 +1,5 @@
 #include "inspection.hpp"
+#include "woodland.hpp"
 #include "frame_wait.hpp"
 #include "audio.hpp"
 #include "motion.hpp"
@@ -15,6 +16,7 @@ namespace fs=std::filesystem;
 namespace undertow {
 Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
     :map(bin/"data"/"station.utw") {
+    setup=argc==1;
     std::wstring first=L"kestrel",second;
     for(int i=1;i<argc;++i) {
         const auto a=fs::path(argv[i]).wstring();
@@ -29,6 +31,9 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
             return x;
         };
         if(a==L"--map")map=fs::absolute(argument());
+        else if(a==L"--island")island=true;
+        else if(a==L"--setup")setup=true;
+        else if(a==L"--duel-setup")setup=localDuel=true;
         else if(a==L"--join")join=true;
         else if(a==L"--port")network.port=std::uint16_t(number(1,65535));
         else if(a==L"--impaired")network.impaired=true;
@@ -129,6 +134,14 @@ Options::Options(int argc,fs::path::value_type** argv,const fs::path& bin)
         if(!listen.empty()&&(frames||!capture.empty()||!gallery.empty()))
             throw std::runtime_error("Choose either a WAV or images for each run");
     }
+    if(setup) {
+        if(join||pilot||hidden||frames||!side.empty()||!replay.empty()||!shot.empty()||!listen.empty()||offscreen||probe)
+            throw std::runtime_error("Open --setup without a replay, connection or automated run");
+        island=true;
+        if(argc==1||(argc==2&&(std::wstring_view(argv[1])==L"--setup"||std::wstring_view(argv[1])==L"--duel-setup"))) {
+            first=L"rook";second=L"sail";
+        }
+    }
     if(pad==-2)pad=side==L"left"?-1:0;
     network.select(first,second);
     network.practice=!join;
@@ -138,10 +151,65 @@ namespace {
 View stationStudy(const World& w,std::wstring_view name,const std::array<BindPose,2>& rigs) {
     View v{};v.match=newMatch(w);v.connected=true;v.showRemote=false;v.seconds=7.125f;
     auto& m=v.match;
-    m.phase=Phase::Prepare;m.remaining=prepTicks;
+    m.phase=Phase::Prepare;m.remaining=prepareTime(w);
     for(auto& p:m.players)p.active=true;
     v.eye={-3,eyeStanding,16};v.pitch=.073f;
-    if(name==L"low"||name==L"high"){
+    if(w.land && (name==L"south" || name==L"north" || name==L"valley" || name==L"river" ||
+                  name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" ||
+                  name==L"shorebear" || name==L"bear-bank" || name==L"timber" || name==L"hidden" || name==L"kit" || name==L"kit-alien" ||
+                  name==L"rainbreak" || name==L"fieldcraft")) {
+        const bool north=name==L"north" || name==L"camp-north";
+        auto stance=[&](float x,float z,float dy,float turn,float angle,float lens) {
+            v.eye={x,w.land->elevation(x,z)+dy,z};v.yaw=turn;v.pitch=angle;v.fov=lens;
+        };
+        const auto& spawn=w.spawns[north];
+        v.seat=int(north);
+        stance(spawn.feet.x,spawn.feet.z,eyeStanding,spawn.yaw,-.173f,70.f);
+        if(name.starts_with(L"camp")) {
+            const float s=north?-1.f:1.f;
+            stance(spawn.feet.x-3.17f*s,spawn.feet.z-2.2f*s,1.36f,north?-.49f:2.65f,-.057f,48);
+        } else if(name==L"wood")stance(-53,252,1.62f,.97f,-.053f,66);
+        else if(name==L"river")stance(27,123,1.94f,-.33f,-.098f,63);
+        else if(name==L"rise")stance(-152,82,23.5f,1.34f,-.307f,56);
+        else if(name==L"valley")stance(70,207,54.6f,-.305f,-.25f,53);
+        else if(name==L"island")stance(-344,277,432,.837f,-.855f,55);
+        else if(name==L"shorebear" || name==L"bear-bank") {
+            auto& b=m.field.bears[0];
+            bool bank=name==L"bear-bank";
+            b.feet=bank?Vec3{21.33f,0,119.92f}:Vec3{-71,0,285};
+            b.feet.y=w.land->elevation(b.feet.x,b.feet.z);
+            b.yaw=bank?1.73f:2.18f;b.stride=2.06f;
+            stance(b.feet.x+3.14f,b.feet.z+4.07f,1.016f,-.683f,-.061f,28);
+            v.eye.y=b.feet.y+1.05f;
+            v.focusDistance=4.83f;v.fNumber=2.84f;
+        } else if(name==L"timber"||name==L"hidden") {
+            const auto p=w.spawns[0].feet;
+            auto& a=m.players[1];v.seat=0;
+            v.showRemote=true;m.roster.sail=true;
+            a.feet={p.x-4.7f,0,p.z-12.7f};
+            a.feet.y=w.land->elevation(a.feet.x,a.feet.z);a.crouched=true;
+            a.yaw=2.54f;a.pack.shade=name==L"hidden"?98:0;
+            v.remoteLow=1;
+            stance(p.x-2.85f,p.z-6.50f,1.42f,-.29f,-.109f,35);
+        }
+        if(name==L"rainbreak"||name==L"fieldcraft") {
+            const auto camp=w.spawns[0].feet;
+            m.field.walls[0][0]={{camp.x-2.6f,camp.y,camp.z-.29f},true};
+            m.field.rings[0][0]={{camp.x-.41f,camp.y,camp.z-1.84f},true};
+            m.players[0].deployed=name==L"fieldcraft";
+            m.players[0].shelter={camp.x+1.95f,camp.y,camp.z+.37f};
+            stance(camp.x+1.7f,camp.z-4.87f,1.32f,-2.40f,-.119f,42);
+            if(name==L"fieldcraft")stance(camp.x-4.07f,camp.z-7.7f,1.55f,2.66f,-.142f,51);
+        }
+        if(name==L"kit"||name==L"kit-alien") {
+            v.seat=name==L"kit"?0:1;v.kit=true;v.recipe=v.seat?5:0;
+            m.roster={true,true};auto& player=m.players[v.seat];
+            player.pack.goods={4,3,2};player.pack.health=69;
+            auto at=player.feet;
+            stance(at.x,at.z,eyeStanding,player.yaw,-.065f,64);
+        }
+        m.water=.42f;
+    } else if(name==L"low"||name==L"high"){
         v.eye={-4.20f,1.66f,19.68f};v.yaw=.055f;v.pitch=.056f;
     } else if(name==L"quay") {
         v.eye={7.20f,1.72f,18.66f};v.yaw=-.46f;v.pitch=.079f;v.fov=59.f;
@@ -177,10 +245,12 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         v.eye={-8.81f,1.731f,13.59f};v.yaw=.556f;v.pitch=.088f;v.fov=55.f;
     } else if(name==L"bridge") {
         v.eye={1.88f,5.20f,1.68f};v.yaw=-1.95f;v.pitch=-.145f;
-    } else if(name==L"prism" || name==L"spur" || name==L"prism-first" || name==L"spur-first") {
-        const bool alien=name.starts_with(L"spur");
+    } else if(name==L"prism" || name==L"spur" || name==L"prism-first" || name==L"spur-first" ||
+              name==L"orison" || name==L"undertide" || name==L"orison-first" || name==L"undertide-first") {
+        const bool alien=name.starts_with(L"spur")||name.starts_with(L"undertide");
         const bool first=name.ends_with(L"-first");
         const int i=alien?1:0;
+        m.players[i].pack.evolved=name.starts_with(L"orison")||name.starts_with(L"undertide");
         v.seat=first?i:1-i;v.body=first;v.showRemote=!first;
         m.water=.745f;m.phase=Phase::Hunt;m.huntElapsed=1400;m.remaining=huntTicks-1400;v.hunt=1;
         auto& p=m.players[i];p.feet={-2.93f,0,7.82f};p.yaw=0.f;
@@ -414,6 +484,7 @@ std::vector<View> replayViews(const World& w,const Options& opt,const std::array
         v.localLow=std::lerp(v.localLow,float(me.crouched),1-std::exp(-19.f*dt));
         v.remoteLow=std::lerp(v.remoteLow,float(other.crouched),1-std::exp(-17.f*dt));
         v.localAim=sensorLift(v.localAim,me.aiming,dt);
+        v.magnification=std::lerp(v.magnification,me.pack.scoped?1.f:0.f,1.f-std::exp(-21.f*dt));
         v.remoteAim=sensorLift(v.remoteAim,other.aiming,dt);
         v.match=m;
         if(v.captions) {
@@ -448,6 +519,11 @@ View playback(const std::vector<View>& timeline,int frame,int hz) {
         return Vec3{p.x,p.y,p.z};
     };
     auto angle=[&](float u,float w){return u+t*std::remainder(w-u,6.28318531f);};
+    v.magnification=std::lerp(a.magnification,b.magnification,t);
+    if(v.match.wild)for(unsigned j=0;j<herdSize;++j) {
+        auto& q=v.match.field.bears[j];const auto& next=b.match.field.bears[j];
+        q.feet=vec(q.feet,next.feet);q.yaw=angle(q.yaw,next.yaw);q.stride=angle(q.stride,next.stride);
+    }
     for(int i=0;i<2;++i) {
         auto& p=v.match.players[i];
         const auto& q=b.match.players[i];
@@ -547,6 +623,7 @@ int inspectOffscreen(const Options& opt,const World& world) {
     using Clock=std::chrono::steady_clock;
     View view{};
     auto scene=readScene(opt.map,world.fingerprint);
+    woodland::survey(scene,world);
     Inspection inspection(opt,world,scene.bind,view);
     Telemetry metrics;
     Renderer renderer(nullptr,opt.map.parent_path(),scene,world,false,opt.metrics?&metrics:nullptr,opt.width,opt.height);

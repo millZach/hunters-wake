@@ -10,6 +10,7 @@ class Play {
 public:
     Play(const World&,NetworkOptions,Telemetry* = nullptr);
     void turn(float dx,float dy);
+    void steer(float heading,float elevation);
     void update(float realSeconds, Input input, View&,bool pulsePressed=false);
     bool connected() const {return joined;}
     const Match& confirmed() const {return state;}

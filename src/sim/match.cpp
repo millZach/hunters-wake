@@ -1,10 +1,18 @@
 #include "geometry.hpp"
+#include "undertow/field.hpp"
 
 namespace undertow {
 using namespace sim;
 
 Match newMatch(const World& w) {
     Match m;
+    m.wild=bool(w.land);
+    if(w.land) {
+        m.water=.23f;
+        for(unsigned i=0;i<herdSize;++i) {
+            auto& b=m.field.bears[i];b.feet=w.land->dens[i];b.yaw=i*2.399963f;
+        }
+    }
     for (int i = 0; i < 2; ++i) {
         auto& p = m.players[i];
         p.role = i == 0 ? Role::Cyborg : Role::Alien;
@@ -17,13 +25,14 @@ Match newMatch(const World& w) {
 
 bool canPlace(const World& w, const Match& m, int seat, Vec3& position) {
     if (seat < 0 || seat > 1) return false;
+    if(w.land)return craftCheck(w,m,seat,recipes.front(),position)==FieldEvent::None;
     const auto& p = m.players[seat];
     position = {p.feet.x+2.05f*sim::math::sin(p.yaw),p.feet.y,p.feet.z-2.05f*sim::math::cos(p.yaw)};
     if (!p.active || !p.grounded || !p.carrying || p.deployed || p.recalled ||
         (m.phase != Phase::Prepare && m.phase != Phase::Hunt)) return false;
     if(std::abs(position.y-w.beacon.y)<.2f && flatDistance(position,w.beacon)<beaconRadius+1.2f)
         return false;
-    const Collider box = cover(position);
+    Collider box = cover(position);
     const auto base = bounds(w);
     if (box.lo.x < base.lo.x || box.hi.x > base.hi.x ||
         box.lo.z < base.lo.z || box.hi.z > base.hi.z ||
@@ -32,14 +41,23 @@ bool canPlace(const World& w, const Match& m, int seat, Vec3& position) {
         if (other.active && overlaps(box,other.feet) &&
             other.feet.y < box.hi.y && other.feet.y+height(other) > box.lo.y) return false;
 
-    bool supported = std::abs(position.y-base.hi.y) < eps;
+    bool supported=!w.land && std::abs(position.y-base.hi.y)<eps;
+    if(w.land && std::abs(w.land->elevation(position.x,position.z)-p.feet.y)<.72f) {
+        position.y=w.land->elevation(position.x,position.z);
+        if(position.y>.62f) {
+            supported=true;
+            for(float x:{-coverHalf.x,coverHalf.x})for(float z:{-coverHalf.z,coverHalf.z})
+                supported&=std::abs(w.land->elevation(position.x+x,position.z+z)-position.y)<.29f;
+        }
+        box=cover(position);
+    }
     for (const auto& b : w.solids) {
         if (b.shape == Shape::Solid && std::abs(position.y-b.hi.y) < eps &&
             b.lo.x <= box.lo.x && b.hi.x >= box.hi.x &&
             b.lo.z <= box.lo.z && b.hi.z >= box.hi.z) supported = true;
     }
     bool clear = true;
-    eachSolid(w,m,[&](const Collider& b) {
+    localSolid(w,m,position,coverHalf.x,[&](const Collider& b) {
         if (overlaps(b,position,coverHalf.x,coverHalf.z) && b.hi.y > box.lo.y+eps &&
             b.lo.y < box.hi.y-eps) clear = false;
     });
@@ -62,6 +80,7 @@ bool sim::focused(const World& w, const Match& m, const Hunter& c, const Hunter&
 }
 
 int nearbyPickup(const World& w, const Match& m, int seat) {
+    if(w.land)return std::max(-1,fieldPickup(w,m,seat));
     if (seat < 0 || seat > 1 || (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt)) return -1;
     const auto& p = m.players[seat];
     if (!p.active || p.carrying || p.spare!=Spare::Unspent || p.vault) return -1;
@@ -82,6 +101,7 @@ int nearbyPickup(const World& w, const Match& m, int seat) {
 }
 
 bool canFitSeals(const World& w,const Match& m,int seat) {
+    if(w.land)return false;
     if(seat<0 || seat>1 || (m.phase!=Phase::Prepare && m.phase!=Phase::Hunt))return false;
     const auto& p=m.players[seat];
     if(!p.active || !p.grounded || p.vault || !p.deployed || !hasLure(p) ||
@@ -97,6 +117,7 @@ bool canFitSeals(const World& w,const Match& m,int seat) {
 
 namespace {
 void interact(const World& w, Match& m, int seat, std::uint16_t buttons) {
+    if(w.land){salvage(w,m,seat,buttons);return;}
     auto& p = m.players[seat];
     if(p.lure && !--p.lure)p.lureOrigin={};
     if (buttons & Interact) {
@@ -150,6 +171,13 @@ void tag(Match& m,int winner) {
     // A shelter is a one-use anchor. Its own volume has already passed the
     // placement, support and overlap tests. Consume it before returning there.
     m.trail={};m.sightAge=0;
+    if(m.wild) {
+        auto& kit=victim.pack;
+        kit.health=100;kit.hit=kit.wound=kit.snared=kit.shade=kit.cooldown=0;
+        kit.target=-1;kit.scoped=false;
+        victim.ready=false;victim.pulse=0;victim.crouched=false;victim.aiming=false;
+        report(victim,FieldEvent::Returned);
+    }
     victim.deployed=false;
     victim.recalled=true;
     victim.feet=victim.shelter;
@@ -169,7 +197,7 @@ void reset(const World& w, Match& m, bool rematch) {
         next.round = m.round+1;
         next.score = m.score;
         next.phase = Phase::Prepare;
-        next.remaining = prepTicks;
+        next.remaining = prepareTime(w);
     }
     for (int i = 0; i < 2; ++i) {
         auto& p = next.players[i];
@@ -181,6 +209,12 @@ void reset(const World& w, Match& m, bool rematch) {
 }
 } // namespace
 
+void sim::finishWild(Match& m,int victim,bool animal) {
+    if(m.phase==Phase::Result)return;
+    auto& p=m.players[victim];
+    if(animal&&(!p.deployed||p.recalled))finish(m,1-victim,Outcome::Wildlife);
+    else tag(m,1-victim);
+}
 const char* outcomeName(Outcome reason) {
     switch(reason) {
         case Outcome::Contact:return "contact";
@@ -188,6 +222,7 @@ const char* outcomeName(Outcome reason) {
         case Outcome::Beacon:return "beacon";
         case Outcome::Recall:return "recall";
         case Outcome::Draw:return "timeout";
+        case Outcome::Wildlife:return "wildlife";
         default:return "pending";
     }
 }
@@ -256,7 +291,7 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
     }
     if (m.phase == Phase::Waiting) {
         m.phase = Phase::Prepare;
-        m.remaining = prepTicks;
+        m.remaining = prepareTime(w);
     }
     if (m.phase == Phase::Result) {
         for (int i = 0; i < 2; ++i)
@@ -271,6 +306,10 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
     const int first = static_cast<int>(m.tick & 1u);
     interact(w,m,first,inputs[first].buttons);
     interact(w,m,1-first,inputs[1-first].buttons);
+    if(w.land){
+        wildlife(w,m,inputs);
+        if(m.phase==Phase::Result)return;
+    }
     if (m.phase == Phase::Prepare) {
         const bool equipped=m.players[0].deployed && m.players[1].deployed;
         bool agreed=true;
@@ -282,11 +321,12 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
         if (--m.remaining == 0 || agreed) {
             for(auto& p:m.players)p.ready=false;
             m.phase = Phase::Hunt;
-            m.remaining = huntTicks;
+            m.remaining = huntTime(w);
         }
         return;
     }
-    m.huntElapsed=huntTicks-m.remaining+1;
+    m.huntElapsed=huntTime(w)-m.remaining+1;
+    if(!m.wild) {
     const int cyborg = m.players[0].role == Role::Cyborg ? 0 : 1;
     auto& c = m.players[cyborg];
     auto& a = m.players[1-cyborg];
@@ -313,6 +353,7 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
         tag(m,cyborg);
         if(m.phase==Phase::Result)return;
     }
+    }
     if(beaconActive(m)) {
         const bool left=onBeacon(w,m.players[0]),right=onBeacon(w,m.players[1]);
         if(left!=right) {
@@ -324,7 +365,8 @@ void step(const World& w, Match& m, const std::array<Input, 2>& inputs) {
         }
     }
     --m.remaining;
-    m.water = -.25f+std::min(1.f,float(m.huntElapsed)/floodTicks);
+    m.water = w.land?.23f+.52f*std::min(1.f,float(m.huntElapsed)/(360*tickRate)):
+                      -.25f+std::min(1.f,float(m.huntElapsed)/floodTicks);
     if (!m.remaining) {
         // Tags always win on the final tick. At the bell compare uncontested
         // presence, then prior tags. A true tie never awards a seat by order.

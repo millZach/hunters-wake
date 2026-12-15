@@ -3,6 +3,7 @@
 #include "motion.hpp"
 #include "telemetry.hpp"
 #include "undertow/session.hpp"
+#include "undertow/field.hpp"
 #ifndef UNDERTOW_NO_WINDOW
 #include <SDL3/SDL.h>
 #endif
@@ -22,7 +23,7 @@ namespace fs=std::filesystem;
 constexpr int rate=48000;
 constexpr float tau=6.28318531f;
 using Samples=std::vector<float>;
-enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,ClipCount=29};
+enum Clip {Boot,Grate=5,Water=10,Servo=15,Splash=20,Exhale=22,Resonate=25,Strain=26,Gill=27,Sweep=28,Bellow=29,Bough=30,ClipCount=31};
 // Air over a moving crest. The short, band-limited rush peaks as the
 // empty hand crosses the body. No contact transient on this sound.
 Samples swipeSound() {
@@ -43,6 +44,33 @@ Samples swipeSound() {
     return out;
 }
 
+Samples wildSound(bool growl) {
+    // A narrow pulsed airflow through two moving resonances. The other
+    // envelope is a handful of leaf clicks in a decaying bed of rain.
+    Samples out(std::size_t(rate*(growl?.849f:.309f)));
+    unsigned seed=0x5191ef77;
+    float low=0,mid=0,slow=0,phase=0,crackle=0;
+    for(unsigned i=0;i<out.size();++i) {
+        const float t=float(i)/rate,u=float(i)/out.size();
+        seed=seed*1664525u+1013904223u;
+        const float r=float(seed>>8)/8388608.f-1.f;
+        low+=.163f*(r-low);mid+=.038f*(low-mid);slow+=.006f*(mid-slow);
+        if(growl){
+            const float pitch=63.f+25.f*std::sin(u*3.54f)+6.f*std::sin(t*38.f)+slow*54;
+            phase+=pitch*tau/rate;
+            const float pulse=std::max(0.f,std::sin(phase+.41f*std::sin(phase*.48f)+mid));
+            const float throat=.54f*std::sin(phase*2)+.28f*std::sin(phase*3.02f)+.21f*std::sin(phase*5.01f);
+            float breath=std::clamp(3.f-3*u,0.f,1.f)*std::min(1.f,t*9.f);
+            out[i]=breath*((mid-slow)*1.19f+.149f*throat+(low-mid)*(.054f+.61f*pulse*pulse));
+        } else {
+            if((seed&511u)<3)crackle=.49f+.41f*r;
+            crackle*=.991f;
+            const float pressure=std::min(1.f,t*66.f)*std::exp(-3.7f*u);
+            out[i]=pressure*(low*.187f+(r-low)*(.069f+crackle*.47f)+mid*.433f);
+        }
+    }
+    return out;
+}
 Samples readClip(const fs::path& file,int channels) {
     // Only the shipped, canonical 16-bit PCM assets are accepted.
     std::ifstream f(file,std::ios::binary|std::ios::ate);
@@ -135,6 +163,7 @@ class Mixer {
         auto a=bodyOrigin(v.match.players[v.seat]);
         const auto d=xyz(b)-xyz(a);
         const float dist=std::max(.1f,glm::length(d));
+        if(dist>26.f&&v.match.wild)return {};
         const float right=(d.x*std::cos(v.yaw)+d.z*std::sin(v.yaw))/dist;
         const float front=(d.x*std::sin(v.yaw)-d.z*std::cos(v.yaw))/dist;
         a.y+=v.match.players[v.seat].crouched?eyeLow:eyeStanding;
@@ -227,6 +256,62 @@ class Mixer {
             }
         }
     }
+    void wildEvents(const View& v) {
+        const auto& m=v.match;const auto& self=m.players[v.seat];const auto& was=last.players[v.seat];
+        const auto& pack=self.pack;
+        for(unsigned i=0;i<herdSize;++i) {
+            const auto& b=m.field.bears[i];const auto& prior=last.field.bears[i];
+            if(!prior.health||std::abs(b.feet.x-self.feet.x)>27||std::abs(b.feet.z-self.feet.z)>27)continue;
+            const auto source=spatial(v,b.feet);
+            if(b.warn&&!prior.warn) {
+                play(Bellow,source,.82f,.914f+.041f*float(i%4));
+                play(Strain,source,.173f,.68f);
+                caption(v,"Shorebear growl",5,source,.8f);
+            } else if(b.health<prior.health) {
+                play(Bellow,source,.51f,b.health?1.28f:.672f);
+                if(!b.health)play(Boot+3,source,.56f,.57f);
+            } else if(b.target>=0&&prior.target!=b.target) {
+                play(Bellow,source,.63f,.818f);
+                caption(v,"Shorebear huff",3,source,.62f);
+            }
+            if((b.stride<3.141593f)!=(prior.stride<3.141593f)&&!b.bound&&b.health) {
+                play(Boot+int(i%5),source,.42f,.576f+.046f*float(i%3));
+                play(Bough,source,.40f,.71f);
+                caption(v,"Heavy steps",1,source,.34f);
+            }
+        }
+        if(pack.event!=FieldEvent::None&&pack.serial!=was.pack.serial) {
+            chime(v,eventName(pack.event),pack.snared?5:2);
+            if(pack.harvests>was.pack.harvests) {
+                play(Bough,local,.46f,1.06f);
+                play(Servo+4,local,.22f,1.31f);
+                tone(pack.event==FieldEvent::Glass?1142.f:573.f,.153f,.046f,177);
+            } else if(pack.crafted>was.pack.crafted) {
+                play(Grate+3,local,.294f,.71f);play(Servo+1,local,.363f,1.13f);
+                if(!was.pack.evolved&&pack.evolved){tone(513,.74f,.081f,82);tone(768,.94f,.056f,127);}
+            } else if(pack.event==FieldEvent::Shortage||pack.event==FieldEvent::Empty||
+                      pack.event==FieldEvent::Blocked||pack.event==FieldEvent::Full)tone(161,.106f,.046f,-18);
+        }
+        if(pack.wound>was.pack.wound) {
+            play(Boot+1,local,.665f,.61f);play(Exhale+1,local,.468f,.827f);
+            tone(85,.386f,.143f,-67);
+        }
+        if(pack.snared>was.pack.snared){play(Servo+3,local,.611f,.655f);tone(368,.62f,.076f,-255);}
+        for(int i=0;i<2;++i) {
+            auto& p=m.players[i];
+            if(p.pack.hit>last.players[i].pack.hit) {
+                const auto source=locate(v,i);
+                if(p.role==Role::Alien) {
+                    play(Boot+4,source,.52f,.589f);
+                    play(Sweep,source,.286f,1.19f);
+                } else {
+                    play(Resonate,source,.358f,p.pack.evolved?1.311f:1.093f);
+                    play(Servo+2,source,.322f,.769f);
+                }
+                if(v.seat==i)tone(p.role==Role::Alien?112.f:561.f,.173f,.061f,-142.f);
+            }
+        }
+    }
     void events(const View& v) {
         const auto& m=v.match;
         const auto& me=m.players[v.seat];
@@ -239,6 +324,7 @@ class Mixer {
             last=m;started=v.connected;
             return;
         }
+        if(m.wild&&m.tick>last.tick)wildEvents(v);
         if(m.tick>last.tick && m.phase!=Phase::Result) {
             lifts(v);
             // Only the owner hears breath between strides. Remaining still
@@ -309,7 +395,8 @@ class Mixer {
         }
         if((me.focus>0 && !last.players[v.seat].focus) ||
            (m.players[1-v.seat].focus>0 && !last.players[1-v.seat].focus))lockRhythm=0;
-        if(m.players[1-v.seat].focus>0 && last.players[1-v.seat].focus==0) {
+        if(m.players[1-v.seat].focus>0 && last.players[1-v.seat].focus==0 &&
+           (!m.wild||m.players[1-v.seat].pack.target==int(herdSize))) {
             caption(v,"Tracking warning",4,local,1.f,false,Hint::Tracking);
             tone(265,.22f,.046f,114);play(Servo+2,local,.17f,.69f);
         }
@@ -397,13 +484,16 @@ class Mixer {
             if(!p.grounded || (!landed && walked[i]<1.f))continue;
             walked[i]=landed?0.f:std::fmod(walked[i],1.f);
             const float weight=landed?1.33f:p.crouched?.151f:std::clamp(speed/6.18f,.479f,1.04f);
-            const int floor=surface(p.feet,m.water);
+            const int floor=m.wild&&std::abs(p.feet.z+2.f)>23.f&&p.feet.y>=m.water?Boot:surface(p.feet,m.water);
             auto atFeet=source;
             atFeet.origin=xyz(p.feet)+glm::vec3(0,.094f,0);
             // The seals soften wading. Landing, breathing, pulse and the
             // sound of nearby equipment keep their normal volume.
             const float level=quietWading(m,p)&&!landed?.134f*weight:weight;
-            step(v,atFeet,p.role,floor,level,foot[i]++,i,p.splashing||landed,i==v.seat);
+            if(m.wild&&floor==Boot&&p.feet.y>.16f) {
+                play(Bough,atFeet,.421f*level,.87f+.06f*(foot[i]%5));
+                step(v,atFeet,p.role,floor,level*.59f,foot[i]++,i,false,i==v.seat);
+            } else step(v,atFeet,p.role,floor,level,foot[i]++,i,p.splashing||landed,i==v.seat);
         }
         last=m;
     }
@@ -416,6 +506,7 @@ public:
         rain=readClip(root/"rain.wav",2);
         shore=readClip(root/"shore.wav",2);
         clips[Sweep]=swipeSound();
+        if(world.land){clips[Bellow]=wildSound(true);clips[Bough]=wildSound(false);}
         int id=0;
         for(auto prefix:{"boots","metal","water","servo","splash"}) {
             for(int j=0;j<5 && id<Exhale;j++)
@@ -434,7 +525,8 @@ public:
             for(auto& q:voices)if(q.clip>=0 && q.direction.active)
                 q.direction.aim(field,q.direction.origin-listener,v.yaw,v.pitch);
         }
-        const bool warning=other.focus>0;
+        const bool warning=other.focus>0&&(!v.match.wild||other.pack.target==int(herdSize));
+        const float showerGain=v.match.wild?.58f+.62f*rainfall(v.match):1.f;
         const float target=audible&&v.connected?1.88f*v.volume:0;
         const float covered=sheltered(me.feet)?1.f:0.f;
         const float depth=std::clamp((v.match.water-me.feet.y+.05f)*1.25f,0.f,1.f);
@@ -446,7 +538,7 @@ public:
             roof+=.00028f*(covered-roof);
             surf+=.00013f*(exposure-surf);
             wind+=.00029f*(windward-wind);
-            track+=.002f*(std::max(me.focus,other.focus)-track);
+            track+=.002f*(std::max(me.focus,warning?other.focus:0.f)-track);
             pulseMix+=.0017f*((veiled(me)?1.f:0.f)-pulseMix);
             const float hz=warning?92+13*track:237+24*track;
             pitch+=tau*hz/rate;if(pitch>tau)pitch-=tau;
@@ -503,7 +595,7 @@ public:
                 const float wave=shore[shoreIndex+c];
                 surfLow[c]+=.083f*(wave-surfLow[c]);
                 const float coast=std::lerp(surfLow[c],wave,.29f+.34f*depth);
-                field[c]=std::lerp(wet,rainLow[c]*.64f,roof)*shower*(1+(c?.081f:-.081f)*wind)
+                field[c]=std::lerp(wet,rainLow[c]*.64f,roof)*shower*showerGain*(1+(c?.081f:-.081f)*wind)
                     +coast*surf*(1-.51f*roof)*(1+(c?.14f:-.14f)*wind);
                 // Cross-feed the delayed reflections. Exterior tails decay faster.
                 auto at=[&](int n)->float {return delay[(head+delay.size()-n)%delay.size()][1-c];};

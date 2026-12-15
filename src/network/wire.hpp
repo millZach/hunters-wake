@@ -9,12 +9,12 @@
 
 namespace undertow::net {
 static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-constexpr std::uint32_t protocol = 0x0f575455; // UTW, revision 15
+constexpr std::uint32_t protocol = 0x10575455; // UTW, revision 16
 enum class Kind : std::uint8_t { Hello, Command, State };
 struct Hello { std::uint64_t fingerprint{}; bool impaired{}; };
-constexpr std::array<std::uint16_t,6> pulse{Jump,Interact,Shelter,Ready,Strike,Focus};
+constexpr std::array<std::uint16_t,11> pulse{Jump,Interact,Shelter,Ready,Strike,Focus,Mend,Bind,Ward,Decoy,Evolve};
 using Presses=std::array<std::uint32_t,pulse.size()>;
-constexpr std::uint16_t held = Sprint|Crouch|Focus|Strike;
+constexpr std::uint16_t held = Sprint|Crouch|Focus|Strike|Scope;
 struct Command {
     Input input;
     // Every newer sample also covers short presses missing from the stream.
@@ -49,7 +49,7 @@ inline bool newer(std::uint32_t a, std::uint32_t b) {
 
 // Fixed fields avoid transmitting compiler padding or C++ bool representations.
 struct Writer {
-    std::array<std::uint8_t,320> bytes{};
+    std::array<std::uint8_t,1100> bytes{};
     std::size_t used{};
     template<class T> void scalar(T value) {
         static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>);
@@ -118,6 +118,46 @@ inline bool decode(Reader r,CommandBatch& batch) {
     }
     return r.done();
 }
+// Use one field list for both directions. No native bool, compiler padding,
+// or implicit enum size is put on the wire.
+template<class Stream,class M> bool islandState(Stream& s,M& m) {
+    auto field=[&](auto& value) {
+        using T=std::remove_cvref_t<decltype(value)>;
+        if constexpr(std::is_same_v<Stream,Writer>) {
+            if constexpr(std::is_same_v<T,Vec3>)s.vec(value);
+            else if constexpr(std::is_same_v<T,bool>)s.template scalar<std::uint8_t>(value);
+            else s.scalar(value);
+        } else {
+            if constexpr(std::is_same_v<T,Vec3>)value=s.vec();
+            else if constexpr(std::is_same_v<T,bool>){
+                const auto n=s.template scalar<std::uint8_t>();
+                if(n>1)s.ok=false;
+                value=n!=0;
+            } else value=s.template scalar<T>();
+        }
+    };
+    for(auto& p:m.players) {
+        auto& k=p.pack;
+        for(auto& n:k.goods){field(n);if(n>bagLimit)return false;}
+        field(k.health);field(k.shade);field(k.cooldown);field(k.wound);field(k.hit);field(k.snared);
+        field(k.eventTime);field(k.serial);field(k.harvests);field(k.crafted);field(k.defeated);
+        field(k.event);field(k.evolved);field(k.scoped);field(k.target);
+        if(k.health>100||k.shade>100||k.event>FieldEvent::Defeated||int(k.target)<-1||
+           int(k.target)>int(herdSize)||k.defeated>herdSize)return false;
+    }
+    for(auto& n:m.field.taken)field(n);
+    for(auto* work:{&m.field.walls,&m.field.rings})for(auto& row:*work)for(auto& piece:row) {
+        field(piece.active);
+        if(piece.active)field(piece.at);
+        else if constexpr(std::is_same_v<Stream,Reader>)piece.at={};
+    }
+    for(auto& b:m.field.bears) {
+        field(b.feet);field(b.yaw);field(b.stride);field(b.health);field(b.warn);
+        field(b.rest);field(b.bound);field(b.recoil);field(b.target);field(b.claimed);
+        if(b.health>100||int(b.target)<-2||int(b.target)>1||(b.warn&&int(b.target)<0))return false;
+    }
+    return true;
+}
 inline Writer encode(const Match& m, int seat,MatchClock clock=MatchClock::Duel) {
     Writer w(Kind::State);
     w.scalar<std::uint8_t>(static_cast<std::uint8_t>(seat));
@@ -127,7 +167,7 @@ inline Writer encode(const Match& m, int seat,MatchClock clock=MatchClock::Duel)
     for (auto id : m.pickupOwner) w.scalar(id);
     for (auto score : m.score) w.scalar(score);
     w.scalar(m.outcome);
-    w.scalar<std::uint8_t>(int(m.roster.rook)|int(m.roster.sail)<<1);
+    w.scalar<std::uint8_t>(int(m.roster.rook)|int(m.roster.sail)<<1|int(m.wild)<<2);
     for(auto ticks:m.control)w.scalar(ticks);
     for (const auto& p : m.players) {
         w.vec(p.feet); w.vec(p.velocity); w.vec(p.shelter);
@@ -142,6 +182,7 @@ inline Writer encode(const Match& m, int seat,MatchClock clock=MatchClock::Duel)
         w.scalar<std::uint8_t>(int(p.active) | p.grounded<<1 | p.crouched<<2 | p.carrying<<3 |
                                p.deployed<<4 | p.splashing<<5 | p.ready<<6 | p.recalled<<7);
     }
+    if(m.wild&&!islandState(w,m))std::terminate();
     return w;
 }
 inline bool decode(Reader r, Snapshot& out) {
@@ -161,8 +202,8 @@ inline bool decode(Reader r, Snapshot& out) {
     for (auto& score : m.score) score = r.scalar<std::uint16_t>();
     m.outcome=r.scalar<Outcome>();
     const auto choice=r.scalar<std::uint8_t>();
-    if(m.outcome>Outcome::Draw || choice>3)return false;
-    m.roster={bool(choice&1),bool(choice&2)};
+    if(m.outcome>Outcome::Wildlife || choice>7)return false;
+    m.roster={bool(choice&1),bool(choice&2)};m.wild=bool(choice&4);
     for(auto& ticks:m.control)ticks=r.scalar<std::uint16_t>();
     if(m.control[0]+m.control[1]>beaconTicks || m.control[0]>beaconGoal || m.control[1]>beaconGoal)return false;
     for (auto& p : m.players) {
@@ -198,7 +239,14 @@ inline bool decode(Reader r, Snapshot& out) {
         p.splashing = flags & 32; p.ready = flags & 64; p.recalled = flags & 128;
         if (p.role > Role::Alien || p.focus < 0 || p.focus > 1) return false;
     }
+    if(m.wild) {
+        if(!islandState(r,m))return false;
+    } else {
+        for(auto& p:m.players)p.pack={};
+        m.field={};
+        if(m.outcome==Outcome::Wildlife)return false;
+    }
     return r.done() && out.seat < 2 && m.players[out.seat].active && m.phase <= Phase::Result &&
-           m.winner >= -1 && m.winner <= 1 && m.remaining <= huntTicks && m.huntElapsed <= huntTicks;
+           m.winner >= -1 && m.winner <= 1 && m.remaining <= (m.wild?islandHunt:huntTicks) && m.huntElapsed <= (m.wild?islandHunt:huntTicks);
 }
 } // namespace undertow::net

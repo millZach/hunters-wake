@@ -19,9 +19,8 @@ float3 sampleColor(float2 uv) {
 }
 float luma(float3 c) {return dot(c,float3(.249,.666,.085));}
 float depthAt(float2 uv) {
-    // Perspective projection in renderer.cpp, 0.045 to 392 metres.
     float d=sceneDepth.SampleLevel(pointSampler,uv,0);
-    return .045/(1.-d*(1.-.045/392.));
+    return linearDepth(d);
 }
 // Surface diffusion in metres, on human skin only. Longer paths in the
 // red channel soften the shadow side of a cheek. Preserve the unfiltered
@@ -104,7 +103,7 @@ float4 temporalPS(float4 pos:SV_Position):SV_Target {
     float2 uv=pos.xy*pixel;
     float d=sceneDepth.Load(int3(pos.xy,0));
     float4 raw=sceneColor.Load(int3(pos.xy,0));
-    float4 current=float4(raw.rgb,.045/(1.-d*(1.-.045/392.)));
+    float4 current=float4(raw.rgb,linearDepth(d));
     [branch]if(raw.a>1.72)current.rgb=skinScatter(raw,uv,current.a);
     // The water has its own meniscus, submerged contact and reflection.
     // Opaque bed depth is captured immediately before the water pass.
@@ -205,6 +204,17 @@ float4 resolvePS(float4 pos:SV_Position):SV_Target {
     }
     c+=glow*.038*sharpness*(1.-saturate(c));
     c=lerp(luma(c).xxx,c,.94);
+    if(f.field.w>.5) {
+        float2 screen=(pos.xy-f.screen.xy*.5)/f.screen.y;
+        float r=length(screen);
+        float border=smoothstep(.219,.716,r);
+        float wound=smoothstep(.0,.86,f.hunterState.z);
+        float impact=smoothstep(.59,.98,f.hunterState.y);
+        c*=1.-.29*border*wound;
+        c+=border*(wound*.16*float3(.67,.107,.039)+impact*.107*
+                 (f.state.y>.5?float3(1.,.56,.19):float3(.288,.827,1.)));
+        c*=1.-.21*border*f.hunterState.w;
+    }
     c+=.015*(grain4(pos.xy).g-.5);
     return float4(saturate(c),1.);
 }

@@ -1,0 +1,21 @@
+{"op":"reset","seed":317,"roster":["rook","sail"]}
+{"op":"expect","path":"/phase","equals":"prepare"}
+{"op":"expect","path":"/remaining","equals":18000}
+{"op":"step","ticks":18,"p0":{"forward":1,"yaw":0}}
+{"op":"expect","path":"/players/0/nearby","equals":[0]}
+{"op":"step","p0":{"buttons":["interact"]}}
+{"op":"expect","path":"/players/0/satchel/wood","equals":2}
+{"op":"step","ticks":19,"p0":{"forward":1,"yaw":26}}
+{"op":"expect","path":"/players/0/nearby","equals":[1]}
+{"op":"step","p0":{"buttons":["interact"]}}
+{"op":"expect","path":"/players/0/craft/shelter/available","equals":true}
+{"op":"step","p0":{"buttons":["shelter"],"yaw":103}}
+{"op":"expect","path":"/players/0/satchel/fibre","equals":1}
+{"op":"step","p0":{"buttons":["bind"],"yaw":-78}}
+{"op":"expect","path":"/players/0/field/event","equals":"More supplies needed"}
+{"op":"expect","path":"/players/0/satchel/fibre","equals":1}
+{"op":"step","p0":{"buttons":["decoy"]}}
+{"op":"expect","path":"/players/0/field/crafted","equals":2}
+{"op":"step","p0":{"buttons":["scope"]}}
+{"op":"expect","path":"/players/0/field/scoped","equals":true}
+{"op":"expect","path":"/players/1/hunter","equals":"sail"}

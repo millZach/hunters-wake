@@ -48,6 +48,7 @@ jobs:
         shell: bash
         run: |
           set -eu
+          python tools/uw.py check --island --file scenarios/island/camp.jsonl
           for scenario in scenarios/*.jsonl; do
             python tools/uw.py check --file "$scenario"
           done

@@ -1,1 +1,5 @@
 TIDE_STATION RCDATA "tide-station.png"
+FIELD_KESTREL RCDATA "kestrel.png"
+FIELD_ROOK RCDATA "rook.png"
+FIELD_MANTLE RCDATA "mantle.png"
+FIELD_SAIL RCDATA "sail.png"

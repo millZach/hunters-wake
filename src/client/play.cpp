@@ -1,4 +1,5 @@
 #include "play.hpp"
+#include "undertow/island.hpp"
 #include "motion.hpp"
 #include <algorithm>
 #include <cmath>
@@ -11,7 +12,7 @@ float approach(float speed,float delta) {return 1-std::exp(-speed*delta);}
 float wrapped(float a){return std::remainder(a,2*std::numbers::pi_v<float>);}
 Vec3 pose(glm::vec3 p){return {p.x,p.y,p.z};}
 }
-Play::Play(const World& w,NetworkOptions o,Telemetry* report):world(w),peer(w.fingerprint,o),stats(report),state(newMatch(w)){
+Play::Play(const World& w,NetworkOptions o,Telemetry* report):world(w),peer(networkId(w),o),stats(report),state(newMatch(w)){
     predicted=state.players[0];yaw=predicted.yaw;lastPosition=xyz(bodyOrigin(predicted));
 }
 void Play::turn(float dx,float dy) {
@@ -20,8 +21,13 @@ void Play::turn(float dx,float dy) {
         // the player interrupts the downward movement halfway through.
         pitch+=finishOffset;finishOffset=0;freeLook=true;
     }
-    yaw=wrapped(yaw+.00204f*dx);
-    pitch=std::clamp(pitch-.00204f*dy,-1.51f,1.51f);
+    const float zoom=predicted.pack.scoped?(state.roster.rook?.265f:.341f):1.f;
+    steer(yaw+.00204f*dx*zoom,pitch-.00204f*dy*zoom);
+}
+// An agent produces absolute view angles. Mouse zoom must never rescale these.
+void Play::steer(float heading,float elevation) {
+    yaw=wrapped(heading);
+    pitch=std::clamp(elevation,-1.51f,1.51f);
 }
 // Only the local motor is speculative. Forecast the other body's occupancy
 // for the short unacknowledged interval. The projected copy can never move
@@ -39,6 +45,7 @@ void Play::advance(const Input& input) {
     projected.players[seat]=predicted;
     predict(world,projected,seat,predicted,input);
     if(projected.phase!=Phase::Hunt||!rival.active)return;
+    if(projected.wild){forecastRival(world,projected,1-seat,rival,.82f);return;}
     const auto delta=xyz(rival.feet)-xyz(predicted.feet);
     if(glm::dot(delta,delta)>27.f){predicted.reachAge=0;return;}
     // Coast only on observed momentum. A landing, wall or the other
@@ -252,7 +259,24 @@ void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
         v.eye=feet+error+glm::vec3(0,eyeHeight-.012f*std::sin(v.landing*3.14159f),0);
     }
     if(stats && joined)stats->offset.push_back(v.correction);
+    if(state.wild&&v.match.wild&&v.match.round==state.round&&v.match.tick<=state.tick) {
+        const float f=approach(38.f,delta);
+        for(unsigned i=0;i<herdSize;++i) {
+            auto& from=v.match.field.bears[i];auto& to=state.field.bears[i];
+            if(from.health&&to.health&&glm::distance(xyz(from.feet),xyz(to.feet))<1.8f) {
+                from.feet=pose(glm::mix(xyz(from.feet),xyz(to.feet),f));
+                from.yaw=from.yaw+wrapped(to.yaw-from.yaw)*f;
+                from.stride=from.stride+wrapped(to.stride-from.stride)*f;
+                if(to.warn)from.warn=to.warn;
+            } else from=to;
+        }
+    } else v.match.field.bears=state.field.bears;
+    const auto bears=v.match.field.bears;
     v.match=state;v.seat=seat;
+    if(state.wild)for(unsigned i=0;i<herdSize;++i) {
+        auto& b=v.match.field.bears[i];
+        b.feet=bears[i].feet;b.yaw=bears[i].yaw;b.stride=bears[i].stride;
+    }
     v.match.players[seat]=predicted;
     auto other=interpolate();
     v.match.players[1-seat]=other;
@@ -264,6 +288,7 @@ void Play::update(float realSeconds,Input input,View& v,bool pulsePressed) {
     v.localLow=std::clamp((eyeStanding-eyeHeight)/(eyeStanding-eyeLow),0.f,1.f);
     v.remoteLow=std::lerp(v.remoteLow,float(other.crouched),approach(17.f,delta));
     v.localAim=sensorLift(v.localAim,predicted.aiming,delta);
+    v.magnification=std::lerp(v.magnification,predicted.pack.scoped?1.f:0.f,approach(21.f,delta));
     v.remoteAim=sensorLift(v.remoteAim,other.aiming,delta);
     blend=std::lerp(blend,(state.phase==Phase::Hunt||state.phase==Phase::Result)?1.f:0.f,approach(3.4f,delta));
     v.hunt=blend; v.seconds=time;

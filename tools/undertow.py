@@ -43,7 +43,8 @@ class EngineError(RuntimeError):
 class Session:
     """A new private match per context manager. No display, socket or credentials."""
 
-    def __init__(self, *, record=None, executable=None, level=None):
+    def __init__(self, *, record=None, executable=None, level=None, island=False):
+        self.island = island
         self.executable = Path(executable) if executable else agent_path()
         self.level = Path(level) if level else self.executable.parent / "data/station.utw"
         self.record = Path(record) if record else None
@@ -61,7 +62,7 @@ class Session:
             self.log = self.record.open("x", encoding="utf-8", newline="\n")
         try:
             self.process = subprocess.Popen(
-                [str(self.executable), "--map", str(self.level)],
+                [str(self.executable), "--map", str(self.level)] + (["--island"] if self.island else []),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                 bufsize=1, encoding="utf-8")
             self.request("reset" if self.log else "describe")

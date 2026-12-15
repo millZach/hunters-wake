@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <vector>
 
 namespace undertow {
@@ -18,6 +19,7 @@ struct Collider {
     std::int32_t climb{};
 };
 inline constexpr unsigned supplyCount=5;
+struct Island;
 struct World {
     std::uint64_t fingerprint{}; // Full content pair, including the visible scene.
     std::uint64_t mapId{};       // Playable geometry and markers, independent of cosmetics.
@@ -26,6 +28,7 @@ struct World {
     std::array<Vec3, supplyCount> pickups{};
     Vec3 beacon{1.8f,3.6f,-2.f};
     std::vector<Collider> solids;
+    std::shared_ptr<const Island> land;
 };
 // Throws std::runtime_error if the cooked content is invalid.
 World readWorld(const std::filesystem::path& path);

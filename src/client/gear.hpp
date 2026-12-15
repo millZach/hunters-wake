@@ -17,7 +17,7 @@ inline mat4 at(vec3 v) {return glm::translate(mat4(1),v);}
 inline float carryWeight(const PoseFrame& v,int i) {
     const auto& p=v.match.players[i];
     const auto& h=v.hands[i];
-    const float open=v.match.phase==Phase::Prepare?1-glm::smoothstep(.0f,.43f,v.match.remaining*dt):
+    const float open=v.match.phase==Phase::Prepare&&!v.match.wild?1-glm::smoothstep(.0f,.43f,v.match.remaining*dt):
                      v.match.phase==Phase::Waiting?0.f:1.f;
     if(p.vault)return 0.f;
     const auto work=[](float t) {
@@ -27,7 +27,8 @@ inline float carryWeight(const PoseFrame& v,int i) {
                                 glm::smoothstep(2.77f,3.58f,h.protectedFor)});
     const float down=(v.match.phase==Phase::Result && v.match.winner==1-i)?
                      glm::smoothstep(.066f,.297f,v.finishAge):0.f;
-    return open*(1-busy)*(1-down);
+    const float hide=i==v.seat?0.f:glm::smoothstep(.05f,.47f,p.pack.shade*.01f);
+    return open*(1-busy)*(1-down)*(1-hide);
 }
 
 inline float room(const PoseFrame& v,int i) {
@@ -73,7 +74,8 @@ void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,con
         auto part=model*at(origin)*glm::scale(frame,vec3(size*weight));
         const float signal=alien?std::max(attack,veiled(p)?.75f:.0f):v.focusLight;
         const float lift=i==v.seat?v.localAim:v.remoteAim;
-        draw(alien?Spur:Prism,part,alien?attack:lift,signal);
+        const auto item=p.pack.evolved?(alien?Undertide:Orison):(alien?Spur:Prism);
+        draw(item,part,alien?attack:lift,signal);
     }
 }
 

@@ -27,6 +27,8 @@ struct Frame {
     float4 control; // Beacon scores, then local and remote wrist charge.
     float4 touch; // confirmed contact point and seconds remaining
     float4 field; // Rook, Sail, camouflage, island
+    float4 hearth;
+    float4 hunterState; // local shade, impact, wound and optical magnification
     float4 soles[4]; // World position and half width of each boot or foot.
     float4 footAxis; // Lateral directions for remote and local feet.
     float4 wells[2]; // Flooded hatch positions and age of the outgoing ripple.
@@ -89,15 +91,38 @@ float bandNoise(float2 p) {
     p=mul(m,p);n+=noise(p)*.135;
     return n+.065*noise(mul(m,p));
 }
+float linearDepth(float d) {
+    float farZ=f.field.w>.5?(f.eyeTime.y>92.?2050.:1090.):392.;
+    return f.lens.w/(1.-d*(1.-f.lens.w/farZ));
+}
 float3 fogAt(float3 p,float3 color,float depth) {
     float density=.0041+.00555*exp(-max(p.y,0)*.18);
+    if(f.field.w>.5)density=lerp(.0069+.0027*exp(-max(p.y,0)*.06),.000785,smoothstep(65.,151.,f.eyeTime.y));
+    if(f.field.w>.5&&f.eyeTime.y<72.)density*=.788+.253*f.sun.w;
     float mist=1-exp(-density*max(depth-8,0));
     float bank=saturate(.5+(.6-bandNoise(float2(p.x+p.z*.77,p.y*2.3)*.064+f.eyeTime.w*.018))*2.7);
+    if(f.field.w>.5) {
+        // Break the horizontal component with both plan axes. A single
+        // slanted slice leaves long stripes across a flat sea.
+        float2 drift=float2(p.x+.43*p.z,p.z-.43*p.x)+float2(.29,.71)*p.y;
+        bank=saturate(.5+(.57-bandNoise(drift*.022+f.eyeTime.w*.008))*1.69);
+    }
     float ribbon=exp(-abs(p.y-12)*.16)*smoothstep(29,112,depth)*bank;
     float high=smoothstep(97,194,depth)*(1-smoothstep(0,17,abs(p.y-46-8*bank)));
     float spray=smoothstep(18,38,depth)*exp(-abs(p.y-1.18-.94*bank)*.56)*smoothstep(.21,.9,bank);
+    if(f.field.w>.5) {
+        float aerial=smoothstep(60.,154.,f.eyeTime.y);
+        ribbon*=1.-.85*aerial;
+        high*=1.-.88*aerial;
+        spray*=1.-.81*aerial;
+    }
     float coast=smoothstep(23,65,-p.x)*(1.-smoothstep(8,34,abs(p.z-6.6)));
-    mist*=1.-.46*coast;
+    mist*=1.-.46*coast*(1.-smoothstep(34.,71.,-p.x));
+    if(f.field.w>.5) {
+        mist*=1.-.27*smoothstep(24.,72.,f.eyeTime.y);
+        mist=lerp(mist,1.,smoothstep(693.,983.,depth)*(1.-smoothstep(91.,170.,f.eyeTime.y)));
+        bank=lerp(bank,.52,smoothstep(151.,460.,depth)*.54);
+    }
     float3 fog=lerp(float3(.36,.458,.51),float3(.668,.72,.752),.5+.47*bank);
     return lerp(color,fog,saturate(mist+.28*ribbon+.19*high*bank+.187*spray));
 }
@@ -145,9 +170,16 @@ float indoor(float3 p) {
 float4 lampEntry(uint index) {
     return lampData.Load(int3(index&511,index>>9,0));
 }
+float3 campLight(float3 p,float3 n,float3 base) {
+    if(f.hearth.w<.5)return 0;
+    float3 to=f.hearth.xyz-p;
+    float d=dot(to,to);
+    float face=saturate(dot(n,to*rsqrt(max(.001,d))));
+    return (base+.024)*float3(2.44,1.061,.255)*(.162+.84*face)*saturate(1.-d/24.)/(.267+d);
+}
 float3 lamps(float3 p,float3 n,float3 view,float3 reflectance,float rough) {
     int3 cell=int3(floor(p+float3(64,4,32)));
-    if(any(cell<0)||any(cell>=int3(96,32,64)))return 0;
+    if(any(cell<0)||any(cell>=int3(96,32,64)))return campLight(p,n,reflectance);
     uint2 run=uint2(lampEntry((cell.y*64+cell.z)*96+cell.x).xy);
     float3 result=0;
     [loop]for(uint k=0;k<run.y;k++) {

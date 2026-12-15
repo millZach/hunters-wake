@@ -269,17 +269,38 @@ Surface handsVS(InVertex v,out float neckline:SV_ClipDistance0) {
     neckline=min(1.29-v.p.y,max(1.-v.p.y,abs(v.p.x)-.21));
     return transformSurface(v,true);
 }
-Surface sceneryVS(InVertex v) {return transformSurface(v,false);}
+// Keep a single object-space tree mesh per species and detail range.
+struct Planted {float4 root;float4 turn;};
+[[vk::binding(20,0)]] StructuredBuffer<Planted> forest;
+float3 growAt(inout float3 p,inout float3 n,uint id) {
+    if(item.animation.y>=0.)return 1.;
+    Planted tree=forest[id];
+    float2x2 spin=float2x2(tree.turn.x,tree.turn.y,-tree.turn.y,tree.turn.x);
+    p.xz=mul(spin,p.xz);
+    p=p*tree.root.w+tree.root.xyz;
+    n.xz=mul(spin,n.xz);
+    return tree.turn.z;
+}
+Surface woodlandVS(InVertex v,uint id) {
+    float3 shade=growAt(v.p,v.n,id);
+    Surface s=transformSurface(v,false);
+    s.color*=shade;
+    return s;
+}
+Surface sceneryVS(InVertex v,uint id:SV_InstanceID) {return woodlandVS(v,id);}
 struct ShadowVertex {
     float4 h:SV_Position;
     float2 uv:TEXCOORD0;
     nointerpolation uint kind:TEXCOORD1;
 };
 // Rigid station casters never need bones, wind or an alpha mask.
-float4 solidSunVS([[vk::location(0)]] float3 position:POSITION):SV_Position {
+float4 solidSunVS([[vk::location(0)]] float3 position:POSITION,uint id:SV_InstanceID):SV_Position {
+    float3 unused=0;
+    growAt(position,unused,id);
     return mul(item.animation.x>1.5?f.closeSun:f.sunProj,mul(item.model,float4(position,1)));
 }
-ShadowVertex shadowVS(InVertex v) {
+ShadowVertex shadowVS(InVertex v,uint id:SV_InstanceID) {
+    growAt(v.p,v.n,id);
     float3 p=v.p,n=v.n;
     expression(p,n,v.kind,v.uv);
     skin(p,n,v.joints,v.weights);
@@ -535,6 +556,54 @@ float3 greenery(Surface i, bool mirror) {
     }
 }
 
+// Forest soil, washed aggregate and the darker saturated river margins.
+// Blend scanned normal and reflectance maps before lighting. Tree cover is
+// sampled from the same plant survey used by the stealth simulation.
+float3 forestFloor(Surface i,float3 n,float3 eye,float depth,bool mirror) {
+    float3 p=i.pos;
+    float2 s=p.xz;
+    float3 dp=ddx(p),dq=ddy(p);
+    float gate=smoothstep(.45,1.72,p.y);
+    float clump=bandNoise(s*.43)+.236*(noise(s*4.56)-.5);
+    float streak=bandNoise(s*float2(.079,.167));
+    float steep=1.-smoothstep(.705,.942,n.y);
+    float sand=saturate(max(steep,1.-gate)+smoothstep(.644,.87,clump)*.61);
+    float leaf=(1.-sand)*smoothstep(.28,.634,.74*clump+.26*streak);
+    float4 dye=0,grain=0;
+    float3 bump=0;
+    float2 a=.364*s+float2(.11,-.21)*streak;
+    float2 b=.206*float2(s.x-.713*s.y,s.y+.713*s.x);
+    float2 c=.483*float2(s.y+.346*s.x,s.x-.346*s.y);
+    projectedLayer(a,ddx(a),ddy(a),dp,dq,16.,sand,dye,grain,bump);
+    projectedLayer(b,ddx(b),ddy(b),dp,dq,17.,leaf,dye,grain,bump);
+    projectedLayer(c,ddx(c),ddy(c),dp,dq,18.,1.-leaf-sand,dye,grain,bump);
+    float3 diffuse=toDisplay(dye.rgb);
+    float luma=dot(diffuse,float3(.21,.68,.11));
+    diffuse=lerp(luma.xxx,diffuse,.53+.21*leaf)*lerp(float3(.664,.775,.794),float3(.85,.996,.821),gate);
+    float moss=smoothstep(.614,.82,clump)*smoothstep(.28,.91,streak)*gate;
+    diffuse*=lerp(float3(1,1,1),float3(.69,1.24,.664),moss);
+    float damp=1.-smoothstep(-.22,1.67,p.y-f.screen.z+.4*(clump-.5));
+    float shade=.62+.38*i.openness;
+    float wet=saturate(.31+.33*damp+.26*streak+.29*(grain.b-.57));
+    float3 N=normalize(n+bump*(.91-.38*wet));
+    float3 view=normalize(eye-p);
+    float direct=visibility(p,n)*saturate(dot(N,f.sun.xyz));
+    float ao=lerp(.45,1.,dye.a);
+    float3 albedo=toLinear(diffuse)*ao*shade*(.825+.36*streak-.342*wet);
+    float3 linearColor=albedo*(float3(.39,.549,.654)*(.463+.575*saturate(N.y))+
+                               float3(.942,.913,.794)*direct*.677);
+    linearColor+=campLight(p,N,albedo);
+    float3 outRay=reflect(-view,N);
+    float cloud=smoothstep(-.02,.61,outRay.y);
+    float rim=pow(saturate(1.-dot(N,view)),4.);
+    float gloss=(.029+.25*rim)*wet*(.22+.78*wet);
+    linearColor+=float3(.467,.601,.653)*cloud*gloss*shade*ao;
+    float contact=coverShade(p,f.coverA)*coverShade(p,f.coverB);
+    if(f.contact.w>0.)contact*=footShade(p,f.soles[0],f.footAxis.xy)*footShade(p,f.soles[1],f.footAxis.xy);
+    if(f.localPosition.w>0.)contact*=footShade(p,f.soles[2],f.footAxis.zw)*footShade(p,f.soles[3],f.footAxis.zw);
+    return fogAt(p,toDisplay(linearColor*contact),depth);
+}
+
 // Specialise at compile time. Scenery and floating equipment never need
 // skin, lashes, muscle response or the hunters' contact effects.
 float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
@@ -545,6 +614,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float depth=length(eye-p);
     float3 n=normalize(i.normal);
     n*=dot(n,view)<0?-1.:1.;
+    if(!hunter && i.kind==64)return forestFloor(i,n,eye,depth,mirror);
     if(!hunter && !mirror && i.kind==61) {
         // The collecting pool and the landing share an elevation. Reuse
         // the upper reflection tile, perturbing it with falling run-off.
@@ -609,7 +679,37 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float3 c=mat.color;
     float emissive=0,surfaceAO=1;
     float rough=mat.roughness;
-    if(!hunter && item.animation.y>=13.) {
+    if(!hunter&&item.animation.y==.5&&i.kind==17) {
+        // Follow the guard hair down the flank into the undercoat. Sample
+        // the strand field in the animal's rest frame so it never slides.
+        float3 q=i.rest;
+        float crown=smoothstep(.36,1.14,q.y);
+        float muzzle=1.-smoothstep(-1.28,-.84,q.z);
+        float spread=.27+.87*crown+.37*muzzle;
+        float4 clumps=grainAt(q*float3(24.,29.,18.));
+        float2 uv=float2(q.x*1.16+q.y*.35+q.z*(1.-.77*crown),q.z-.53*q.y);
+        float2 side=float2(q.y+q.z*(.39+.36*crown),q.z-q.y*.41);
+        float2 warp=float2(.67*clumps.g+.22*clumps.b,.63*clumps.a);
+        float4 tips=grain4(uv*float2(485,88)+1.87*warp);
+        float4 ends=grain4(side*float2(505,66)+1.97*warp);
+        float4 tuft=lerp(tips,ends,smoothstep(.29,.86,abs(i.restNormal.x)));
+        float guard=lerp(.49,tuft.x,1.-smoothstep(4.,13.,depth));
+        float variation=.59+.36*clumps.r+.19*tuft.b+.276*guard;
+        float3 fiber=lerp(float3(.154,.116,.099),float3(.394,.291,.202),saturate(.21+.44*crown+.12*muzzle));
+        c=lerp(i.color,fiber,.51)*variation;
+        float3 grain=.45*(clumps.brg-.5)+.46*spread*(tuft.grb-.5);
+        mat.normal=normalize(n+grain-n*dot(grain,n));
+        mat.occlusion=clamp(.84+.16*clumps.b-.126*(1.-crown),.42,1.);
+        mat.metal=0;rough=.60+.22*tuft.g-.13*soaked;
+    } else if(!hunter&&item.animation.y==.75&&i.kind==5) {
+        float3 wood=i.rest;
+        float2 st=abs(wood.x)>.96?wood.xz+wood.y*float2(.062,.26):wood.yz+wood.x*float2(.046,.193);
+        float4 wet=grain4(st*float2(223.,47.));
+        float4 fiber=grain4(st*float2(531.,79.)+wet.ga*1.52);
+        c=i.color*(.59+.71*fiber.r+.25*wet.b);
+        mat.normal=normalize(n+.187*(fiber.bgr-.5)+.126*(wet.rgb-.5));
+        rough=.57+.28*wet.g-.28*soaked;
+    } else if(!hunter && item.animation.y>=13.) {
         // Shell layers follow each piece through the entire wrist arc.
         // The seams are sculpted. Scuff the exposed edges and deepen
         // the pores between the ridges at the scale of a close hand.
@@ -2436,7 +2536,16 @@ float4 hunterColor(Surface i,bool canDissolve) {
         // Opaque HDR alpha carries the material mask until reconstruction.
         skin=2.-undercoat(i.rest);
     }
-    return float4(toLinear(sceneTint(illuminate(i,false,true,canDissolve),i.h.xy/f.screen.xy)),skin);
+    float3 color=illuminate(i,false,true,canDissolve);
+    if(item.animation.y==2.) {
+        float blend=item.animation.z<0.?f.hunterState.x:f.field.z;
+        if(blend>0.) {
+            float l=dot(color,float3(.212,.721,.067));
+            float shift=grain4(i.pos.xz*.973+i.pos.y*.61).g;
+            color=lerp(color,l*lerp(float3(.55,.94,.73),float3(.82,.93,.89),shift),.77*blend);
+        }
+    }
+    return float4(toLinear(sceneTint(color,i.h.xy/f.screen.xy)),skin);
 }
 // Test the visible hunter before shading the hundreds of thousands of
 // overlapping layers in the plaits, jacket and gills. Only the recall
@@ -2446,6 +2555,15 @@ float4 actorPS(Surface i):SV_Target {
     return hunterColor(i,false);
 }
 float4 scenePS(Surface i):SV_Target {
+    // Punch through garment, eyes and gills at exactly the same sample.
+    // A pre-pass on the fading body would leave an opaque depth silhouette.
+    if(f.field.z>.001 && item.animation.y==2. && item.animation.z>=0. && item.animation.z<=1.5) {
+        float2 xy=floor(i.h.xy);
+        float stipple=frac(52.982*.99999*frac(dot(xy,float2(.06711056,.00583715))));
+        float range=length(i.pos-f.eyeTime.xyz);
+        float cover=lerp(.57,.969,smoothstep(1.5,10.,range));
+        clip(stipple-cover*f.field.z);
+    }
     if(item.animation.z<0 && item.animation.z>-1.5 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
     return hunterColor(i,true);
 }
@@ -2456,8 +2574,8 @@ Surface clippedActorVS(InVertex v,out float height:SV_ClipDistance0) {
     height=mirrorHeight(i.pos.y);
     return i;
 }
-Surface clippedSceneryVS(InVertex v,out float height:SV_ClipDistance0) {
-    Surface i=transformSurface(v,false);
+Surface clippedSceneryVS(InVertex v,uint id:SV_InstanceID,out float height:SV_ClipDistance0) {
+    Surface i=woodlandVS(v,id);
     height=mirrorHeight(i.pos.y);
     return i;
 }

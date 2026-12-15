@@ -1,4 +1,6 @@
 #include "audio.hpp"
+#include "undertow/field.hpp"
+#include "woodland.hpp"
 #include "arrival.hpp"
 #include "controls.hpp"
 #include "motion.hpp"
@@ -27,13 +29,51 @@ fs::path executableDir() {
     if(!n || n>=s.size()) throw std::runtime_error("Cannot find Hunters Wake executable");
     s.resize(n);return fs::path(s).parent_path();
 }
+// Seat zero is admitted before the second client is launched. Window order
+// alone doesn't guarantee a seat when graphics devices initialize in parallel.
+struct RivalWindow {
+    PROCESS_INFORMATION process{};
+    void start(const Options& opt) {
+        if(process.hProcess)return;
+        const auto game=executableDir()/L"HuntersWake.exe";
+        std::wstring cmd=L"\""+game.wstring()+L"\" --join --side right --map \""+opt.map.wstring()+
+            L"\" --port "+std::to_wstring(opt.network.port);
+        if(opt.island)cmd+=L" --island";
+        if(opt.network.impaired)cmd+=L" --impaired";
+        if(opt.silent)cmd+=L" --silent";
+        if(opt.hud)cmd+=L" --hud";
+        if(opt.captions)cmd+=L" --captions";
+        if(opt.speakers)cmd+=L" --speakers";
+        STARTUPINFOW info{sizeof info};
+        if(!CreateProcessW(game.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&info,&process))
+            throw std::runtime_error("Cannot open the second hunter window");
+        CloseHandle(process.hThread);
+    }
+    bool closed() const {
+        return process.hProcess&&WaitForSingleObject(process.hProcess,0)==WAIT_OBJECT_0;
+    }
+    ~RivalWindow() {
+        if(!process.hProcess)return;
+        if(!closed()) {
+            EnumWindows([](HWND handle,LPARAM data)->BOOL {
+                DWORD pid{};GetWindowThreadProcessId(handle,&pid);
+                if(pid==DWORD(data))PostMessageW(handle,WM_CLOSE,0,0);
+                return TRUE;
+            },LPARAM(process.dwProcessId));
+            WaitForSingleObject(process.hProcess,2000);
+        }
+        CloseHandle(process.hProcess);
+    }
+};
 // A double click starts the same isolated server used in two-client play.
 struct PracticeServer {
     HANDLE process{};
     void start(const Options& opt){
         const auto server=executableDir()/L"undertow_server.exe";
-        std::wstring cmd=L"\""+server.wstring()+L"\" --practice --exit-when-empty --map \""+
+        std::wstring cmd=L"\""+server.wstring()+L"\" --exit-when-empty --map \""+
             opt.map.wstring()+L"\" --port "+std::to_wstring(opt.network.port)+(opt.network.impaired?L" --impaired":L"");
+        if(!opt.localDuel)cmd+=L" --practice";
+        if(opt.island)cmd+=L" --island";
         cmd+=L" --role ";cmd+=opt.network.hunter(opt.network.startAlien);
         cmd+=L" --opponent ";cmd+=opt.network.hunter(!opt.network.startAlien);
         if(opt.network.difficulty==Difficulty::Veteran)cmd+=L" --difficulty veteran";
@@ -57,11 +97,11 @@ struct Sdl {
     Sdl(){ if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS))throw std::runtime_error(SDL_GetError()); }
     ~Sdl() {if(window)SDL_DestroyWindow(window);SDL_Quit();}
 };
-void pilotInput(Play& game,PracticePilot& pilot,const World& w,const View& view,Input& input) {
+void pilotInput(Play& game,PracticePilot& pilot,const World& w,Input& input) {
     if(!game.connected())return;
     input=pilot.samplePredicted(w,game.confirmed(),game.player(),game.localMotion());
     input.viewTick=game.confirmed().tick;
-    game.turn(std::remainder(input.yaw-view.yaw,6.2831853f)/.00204f,(view.pitch-input.pitch)/.00204f);
+    game.steer(input.yaw,input.pitch);
 }
 // Same local client prediction, transport and control policy without SDL or a GPU.
 int probe(const Options& opt,const World& w) {
@@ -77,7 +117,7 @@ int probe(const Options& opt,const World& w) {
         last=now;
         if(frame>5)metrics.interval.push_back(delta*1000.f);
         Input input{};
-        pilotInput(game,pilot,w,view,input);
+        pilotInput(game,pilot,w,input);
         game.update(delta,input,view);
         if(view.failed)throw std::runtime_error(view.status);
         next+=period;
@@ -88,15 +128,19 @@ int probe(const Options& opt,const World& w) {
     metrics.print(false,opt.fps);
     return 0;
 }
-int run(const Options& opt) {
+int run(Options opt) {
     if(opt.help){
         std::cout<<"Hunters Wake  /  Undertow\n"
+            "  --setup | --duel-setup  Choose a hunter, rival and map before starting.\n"
+            "  --island  Survival on the full wooded island. Omit for quick station matches.\n"
             "  --practice (default) [--record match.jsonl] | --join [--port N] [--impaired]\n"
             "  --view low|high|quay|pier|strand|tunnel|passage|sluice|bridge|roost|oculus|cyborg|alien|prism|spur|prism-first|spur-first|kestrel|mantle|encounter|overlook|portrait|carapace|claws|pack|cell|run|run-alien|crouch|crouch-alien|focus|shelter|stairs|bay|beacon|pumps|operations|receiver|quayside|guide|guide-alien\n"
             "         switchgear|meters|meters-mid|meters-high|meters-east|salvage|roofline|weather|inlet|grove|apron\n"
             "         shelter-alien|decoy|decoy-alien|spent|latch|latch-alien|shelter-top|shelter-top-alien\n"
             "         temple|nape|crest|gills|blink-alien|profile|profile-alien|back|back-alien|sensor|sensor-front|sensor-left\n"
             "         front|front-alien|jacket|face|blink|boots|chest-alien|stride-alien|gate|gate-sharp|hall|hall-sharp\n"
+            "  Island views: south|north|camp|camp-north|river|wood|rise|valley|island|kit|kit-alien|timber|hidden\n"
+            "         shorebear|bear-bank|rainbreak|fieldcraft|orison|undertide|orison-first|undertide-first\n"
             "  --role kestrel|rook|mantle|sail --opponent NAME  One cyborg and one alien\n"
             "  --difficulty relaxed|standard|veteran --seed N  Practice settings\n"
             "  --gallery folder --view A --view B  Batch live Vulkan views in one session\n"
@@ -112,17 +156,35 @@ int run(const Options& opt) {
             "  --pad N  controller number 1 to 8, 0 disables. Duel assigns the first pad to the right window.\n"
             "  --capture file.png --frames N --hidden --bot --side left|right\n"
             "  --offscreen  Render a view or replay without a desktop window or audio device\n"
-            "H toggles senses. F1 shows controls. F3 toggles metrics. F11 toggles fullscreen.\n";
+            "H toggles senses. Tab opens the island field kit. F1 shows controls. F3 toggles metrics. F11 toggles fullscreen.\n";
         return 0;
     }
     if(opt.listDevices){printAudioDevices();return 0;}
     auto world=readWorld(opt.map);
+    if(!opt.setup&&opt.island)expandIsland(world);
     if(opt.offscreen||!opt.listen.empty())return inspectOffscreen(opt,world);
     if(opt.probe)return probe(opt,world);
     const bool inspect=!opt.shot.empty()||!opt.replay.empty();
     View view{};
     if(!opt.side.empty() && opt.pad>=0) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
     Sdl sdl;
+    if(opt.setup) {
+        Controller picker(opt.pad);
+        SDL_Rect desktop{};
+        float scale=1.f;
+        if(SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&desktop))
+            scale=std::min({1.f,desktop.w/1376.f,desktop.h/844.f});
+        sdl.window=SDL_CreateWindow("Hunters Wake   /   Choose your hunt",int(1280*scale),int(720*scale),
+                                    SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        if(!sdl.window)throw std::runtime_error(SDL_GetError());
+        if(!chooseHunt(sdl.window,picker,opt.network,opt.island,opt.localDuel))return 0;
+        SDL_DestroyWindow(sdl.window);sdl.window=nullptr;
+        if(opt.island)expandIsland(world);
+        if(opt.localDuel) {
+            opt.side=L"left";opt.pad=-1;
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
+        }
+    }
     fs::path prefs;
     if(!inspect && !opt.hidden) {
         if(char* dir=SDL_GetPrefPath("Undertow","HuntersWake")) {
@@ -148,10 +210,11 @@ int run(const Options& opt) {
         SDL_ShowWindow(win);
         if(!inspect && !opt.pilot) {
             controller.read(0.f,true);
-            showArrival(win,controller.connected(),view.keys[9].c_str());
+            showArrival(win,controller.connected(),view.keys[9].c_str(),opt.island);
         }
     }
     auto scene=readScene(opt.map,world.fingerprint);
+    woodland::survey(scene,world);
     const auto rigs=scene.bind;
     Inspection inspection(opt,world,rigs,view);
     if(opt.captions)view.captions=true;
@@ -160,6 +223,7 @@ int run(const Options& opt) {
     scene={};
     Sound audio(world,opt.map.parent_path(),!opt.silent&&!inspect&&(!opt.hidden||opt.audioDevice>=0),opt.audioDevice,opt.speakers);
     PracticeServer server;
+    RivalWindow rival;
     PracticePilot pilot;
     std::unique_ptr<Play> game;
     if(!inspect) {
@@ -194,6 +258,22 @@ int run(const Options& opt) {
         inspection.begin(view,frame);
         view.frameMs=smooth*1000;view.avgHz=1.f/std::max(smooth,.0001f);
         Input input{};
+        bool usedKit=view.kit;
+        auto kitAvailable=[&] {
+            return world.land&&game&&!view.help&&!opt.pilot&&
+                   (view.match.phase==Phase::Prepare||view.match.phase==Phase::Hunt);
+        };
+        if(!kitAvailable())view.kit=false;
+        auto choose=[&](int d){
+            const int count=int(recipes.size());view.recipe=(view.recipe+d+count)%count;
+        };
+        auto craft=[&] {
+            usedKit=true;
+            auto& r=recipes[view.recipe];Vec3 pos;
+            if(craftCheck(world,view.match,view.seat,r,pos)==FieldEvent::None) {
+                input.buttons|=r.action;view.kit=false;
+            }
+        };
         bool click=false,pulseClick=false,trigger=false,pulseTrigger=false;
         SDL_Event event;
         while(SDL_PollEvent(&event)) {
@@ -202,8 +282,16 @@ int run(const Options& opt) {
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:case SDL_EVENT_WINDOW_RESTORED:renderer.resize();break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: focused=false;click=pulseClick=acquiring=false;lock(false);break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused=true;if(first&&opt.side.empty())lock(true);first=false;break;
+            case SDL_EVENT_MOUSE_WHEEL:
+                if(view.kit&&event.wheel.y!=0)choose(event.wheel.y>0?-1:1);
+                break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 padPreferred=false;
+                if(view.kit) {
+                    if(event.button.button==SDL_BUTTON_LEFT)craft();
+                    if(event.button.button==SDL_BUTTON_RIGHT)view.kit=false;
+                    acquiring=true;break;
+                }
                 if(event.button.button==SDL_BUTTON_LEFT) {
                     if(!captureMouse){lock(true);acquiring=true;}
                     else if(!view.help)click=true;
@@ -218,13 +306,24 @@ int run(const Options& opt) {
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 if(captureMouse && (event.motion.xrel || event.motion.yrel))padPreferred=false;
-                if(game&&captureMouse&&!view.help)
+                if(game&&captureMouse&&!view.help&&!view.kit)
                     game->turn(event.motion.xrel*view.sensitivity,
                         event.motion.yrel*view.sensitivity*(view.invert?-1.f:1.f));
                 break;
             case SDL_EVENT_KEY_DOWN:
                 if(event.key.repeat)break;
                 padPreferred=false;
+                if(event.key.scancode==SDL_SCANCODE_TAB&&kitAvailable()){
+                    view.kit=!view.kit;usedKit=true;break;
+                }
+                if(view.kit){
+                    if(event.key.scancode==SDL_SCANCODE_ESCAPE){view.kit=false;break;}
+                    if(event.key.scancode==SDL_SCANCODE_F1)view.kit=false;
+                    else if(event.key.scancode==SDL_SCANCODE_RETURN){craft();break;}
+                    else if(event.key.scancode==SDL_SCANCODE_UP||event.key.scancode==SDL_SCANCODE_W){choose(-1);break;}
+                    else if(event.key.scancode==SDL_SCANCODE_DOWN||event.key.scancode==SDL_SCANCODE_S){choose(1);break;}
+                    else if(event.key.scancode!=SDL_SCANCODE_F12&&event.key.scancode!=SDL_SCANCODE_F11)break;
+                }
                 if(settings.press(view,event.key.scancode,input))break;
                 switch(event.key.scancode) {
                 case SDL_SCANCODE_ESCAPE:
@@ -249,15 +348,22 @@ int run(const Options& opt) {
         if(game){
             const auto keys=SDL_GetKeyboardState(nullptr);
             const auto mouse=captureMouse?SDL_GetMouseState(nullptr,nullptr):0;
-            if(focused&&!view.help) {
+            if(focused&&!view.help&&!view.kit&&!usedKit) {
                 settings.held(keys,input);
                 if(!acquiring && (mouse&SDL_BUTTON_LMASK))input.buttons|=Focus;
             }
-            const auto pad=controller.read(delta,view.help);
+            const auto pad=controller.read(delta,view.help||view.kit);
             const bool available=controller.connected() && (focused||!opt.side.empty());
             if(available && pad.active())padPreferred=true;
             view.pad=padPreferred && available;
-            if(available) {
+            if(available&&pad.kit&&kitAvailable()) {
+                view.kit=!view.kit;usedKit=true;
+            } else if(available&&view.kit) {
+                if(pad.row)choose(pad.row);
+                if(pad.guide)view.kit=false;
+                else if(pad.accept)craft();
+                usedKit=true;
+            } else if(available&&!usedKit) {
                 if(pad.guide)settings.toggle(view);
                 if(pad.senses&&!view.help)view.hud=!view.hud;
                 if(pad.tab&&view.help){view.options=!view.options;view.binding=false;}
@@ -273,17 +379,28 @@ int run(const Options& opt) {
             }
             const bool pulsePressed=!opt.pilot && ((pulseClick&&captureMouse)||(pulseTrigger&&available));
             if(view.help)input={};
-            else if(opt.pilot)pilotInput(*game,pilot,world,view,input);
+            else if(usedKit||view.kit) {
+                const auto choice=input.buttons&craftMask;
+                input={};input.buttons=std::uint16_t(choice);
+            }
+            else if(opt.pilot)pilotInput(*game,pilot,world,input);
             else huntControls(input,view.match.players[view.seat].role,(click&&captureMouse)||(trigger&&available),
                               (mouse&SDL_BUTTON_RMASK)||(available&&pad.secondary));
-            game->update(delta,input,view,pulsePressed);
+            if(world.land&&!opt.pilot&&!view.help&&!view.kit&&!usedKit&&view.match.players[view.seat].role==Role::Cyborg&&
+               ((mouse&SDL_BUTTON_RMASK)||(available&&pad.secondary)))input.buttons|=Scope;
+            game->update(delta,input,view,pulsePressed&&!usedKit&&!view.kit);
             if(!view.paused || !view.help)advanceStride(view,rigs,world,std::clamp(delta,.0f,.125f));
             const int title=int(view.match.players[view.seat].role)+2*int(view.pad);
             if(view.connected && (lastRole!=title || lastSenses!=view.keys[9])){
                 lastRole=title;lastSenses=view.keys[9];
                 const std::string caption=std::string("Hunters Wake  /  ")+view.match.roster.name(view.match.players[view.seat].role)+
-                    (view.pad?"   |   Start  Guide    Back  Senses":"   |   F1  Guide    "+view.keys[9]+"  Senses");
+                    (view.pad?"   |   Start  Guide    Back  Senses":"   |   F1  Guide    "+view.keys[9]+"  Senses")+
+                    (world.land?(view.pad?"    RB  Kit":"    Tab  Kit"):"");
                 SDL_SetWindowTitle(win,caption.c_str());
+            }
+            if(opt.localDuel&&view.connected) {
+                rival.start(opt);
+                if(rival.closed())break;
             }
             if(view.failed && opt.hidden)throw std::runtime_error(view.status);
             // Count bounded tests from the first playable snapshot. The two outputs
