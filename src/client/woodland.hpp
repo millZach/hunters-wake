@@ -72,18 +72,41 @@ void animal(const Island& island,const Shorebear& bear,float clock,Draw&& draw) 
     base=pivot(base,{0,.815f,0},fall*1.391f+.053f*hurt+.017f*std::sin(wave),{0,0,1});
     auto torso=pivot(base,{0,.84f,0},.066f*lurch-.048f*hurt,{1,0,0});
     draw(BearBody,torso);
-    auto head=pivot(torso,{0,.883f,-.683f},.32f*lurch+.16f*hurt+.041f*std::sin(wave*2)-.07f,{1,0,0});
+    auto head=pivot(torso,{0,.883f,-.683f},.196f*lurch+.16f*hurt+.041f*std::sin(wave*2)-.07f,{1,0,0});
     head=pivot(head,{0,.883f,-.683f},.07f*std::cos(wave)+.044f*std::sin(clock*1.28f),{0,1,0});
     draw(BearHead,head);
+    const float pant=up?.021f+.015f*std::sin(clock*4.78f+root.z*.64f):.083f;
+    const float gape=pant+.622f*glm::smoothstep(.026f,.98f,lurch)+.11f*hurt;
+    draw(BearJaw,pivot(head,{0,.777f,-1.072f},-gape,{1,0,0}));
+    // Follow the ground at each paw, not just the centre of the animal.
+    // Opposite knee and wrist rotations keep the pads flat in stance.
+    // The rigid upper joint advances by the amount lost to lower flexion.
+    const float walk=up&&!bear.bound&&!bear.warn&&bear.rest<=55?1.f:0.f;
     for(unsigned j=0;j<4;++j) {
+        const bool fore=j<2;
         const float sign=(j%2)?1.f:-1.f;
-        const vec3 hinge=j<2?vec3(.205f*sign,.865f,-.464f):vec3(.194f*sign,.863f,.602f);
-        const float a=wave+(j>=2?2.57f:0)+(j%2?3.14159f:0.f);
-        const float shift=std::sin(a)*.337f;
-        const float lift=.113f*std::max(.0f,std::cos(a));
-        auto leg=glm::translate(base,{0,up?lift-.028f:0.f,0});
-        leg=pivot(leg,hinge,shift+(j<2?.173f*lurch:-.027f*lurch),{1,0,0});
-        draw(Asset(BearFL+j),leg);
+        const vec3 hinge=fore?vec3(.205f*sign,.865f,-.464f):vec3(.194f*sign,.863f,.602f);
+        const vec3 elbow=fore?vec3(hinge.x,.531f,-.380f):vec3(hinge.x,.55f,.528f);
+        const vec3 wrist=fore?vec3(hinge.x,.16f,-.514f):vec3(hinge.x,.186f,.687f);
+        const vec3 pad=fore?vec3(hinge.x,0,-.573f):vec3(hinge.x,0,.618f);
+        const float a=wave+(fore?0.f:2.57f)+(j%2?3.141593f:0.f);
+        const float forward=std::sin(a);
+        const float swing=walk*std::max(0.f,std::cos(a));
+        const float flex=fore?.39f:-.47f;
+        const float knee=flex*swing+.08f*forward*walk;
+        const float arc=walk*(.351f*forward-.036f*forward*forward*forward)-.49f*knee+
+                        (fore?.083f*lurch:-.026f*lurch);
+        const float toe=-arc-knee-.42f*swing*(1.f-forward);
+        auto leg=pivot(base,hinge,arc,{1,0,0});
+        if(up) {
+            const auto ankle=pivot(pivot(leg,elbow,knee,{1,0,0}),wrist,toe,{1,0,0});
+            const vec3 foot=vec3(ankle*vec4(pad,1));
+            float floor=island.elevation(foot.x,foot.z);
+            const float lift=(fore?.135f:.108f)*swing;
+            // Limit correction at breakwaters and on the edges of ledges.
+            leg[3].y+=std::clamp(floor+lift-.008f-foot.y,-.185f,.199f);
+        }
+        draw(Asset(BearFL+j),leg,knee,toe);
     }
 }
 struct Planted {vec4 root,turn,grade{};};

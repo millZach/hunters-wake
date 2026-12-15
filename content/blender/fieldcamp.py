@@ -82,7 +82,7 @@ def _line(mat, a, b, radius, sag, steps=10, sides=6):
     g.strand(mat, path, radius, sides)
 
 
-def _branch(rng, a, b, r0, r1, bow, *, steps=11, sides=11, ground=False, marks=8):
+def _branch(rng, a, b, r0, r1, bow, *, steps=11, sides=11, ground=False, marks=8, bark=False):
     """Salt-bleached timber with meandering splinters and an exposed end cut."""
     axis = (b-a).normalized()
     u, v = _basis(axis)
@@ -103,7 +103,7 @@ def _branch(rng, a, b, r0, r1, bow, *, steps=11, sides=11, ground=False, marks=8
                 p.y = 0.
             row.append(p)
         rows.append(row)
-    _grid(_ASH, rows, True)
+    _grid((19,'604937') if bark else _ASH, rows, True)
     for end, sign in ((rows[0], -1), (rows[-1], 1)):
         c = sum(end, V())/sides
         inset = [c.lerp(p, .82)+axis*(sign*.001) for p in end]
@@ -112,7 +112,35 @@ def _branch(rng, a, b, r0, r1, bow, *, steps=11, sides=11, ground=False, marks=8
                 p.y = 0
         _grid(_GRAIN, [end, inset], True, flip=sign < 0)
         face = tuple(range(sides))
-        g.geom(_SPLIT, inset, [face if sign > 0 else face[::-1]])
+        g.geom((19,'bc8958') if bark else _SPLIT, inset, [face if sign > 0 else face[::-1]])
+        if bark:
+            # Broken growth rings in the cut, plus one radial split.
+            for t in (.21,.42,.58,.73,.917):
+                rings=[]
+                for d in (-.013,.013):
+                    rings.append([c.lerp(p,t+d+.025*sin(2*j+phase))+axis*(sign*.0016)
+                                  for j,p in enumerate(inset)])
+                _grid((19,'84522f'),rings,True,flip=sign>0)
+            j=rng.randrange(sides)
+            inside=c.lerp(inset[j],.21)
+            g.geom(_GRAIN,[p+axis*(sign*.0021) for p in
+                    (inside,inset[j],inset[j].lerp(inset[(j+1)%sides],.26))],
+                   [(0,1,2) if sign>0 else (2,1,0)])
+    if bark:
+        for j in range(sides):
+            width=rng.uniform(.18,.45)
+            first=rng.randrange(max(1,steps//2))
+            last=rng.randrange(max(first+1,steps-4),steps+1)
+            flute=[]
+            for i in range(first,last+1):
+                p,q=rows[i][j],rows[i][(j+1)%sides]
+                f=(i-first)/(last-first)
+                m=.39+.14*sin(i*.78+j)
+                h=max(.0005,.0047*sin(f*pi))
+                peel=(q-p).cross(axis).normalized()
+                flute.append([p.lerp(q,m-width)+peel*.0004,p.lerp(q,m)+peel*h,
+                              p.lerp(q,m+width)+peel*.0008])
+            _grid((19,rng.choice(('624f3e','5a4031','82694c','49392b'))),flute)
     for k in range(marks):
         j = (k*5+int(phase)) % sides
         start = rng.randrange(steps-1)
@@ -513,34 +541,56 @@ def _tin():
 
 
 def _wood(rng):
-    # Two compressed tiers of silvered sticks, and a thin crooked branch on top.
-    for i, (x0, x1, y, z, r) in enumerate((
-            (-.645, .621, .065, -.117, .058), (-.571, .661, .063, .003, .062),
-            (-.595, .552, .068, .117, .058), (-.538, .628, .157, -.066, .067),
-            (-.628, .572, .161, .067, .065), (-.513, .534, .222, .003, .045))):
-        a = V((x0, y+.006*sin(i), z+.021*cos(i)))
-        b = V((x1, y+.009*cos(i), z-.023*sin(i)))
-        _branch(rng, a, b, r, r*.84, V((0., -.003, .012*sin(i))), steps=7, sides=8, marks=4)
-        if i in (0, 4, 5):
-            p = a.lerp(b, .18 if i != 4 else .84)
-            _branch(rng, p, p+V((.094, .071, -.067 if i != 4 else .116)),
-                    r*.57, r*.26, _UP*.013, steps=3, sides=6, marks=1)
+    # Driftwood arcs outward a little when wet. Leave bark on the back
+    # and expose the broken heartwood under the two salvage bands.
+    sticks=((-0.668,.562,.052,-.116,.063),(-.621,.677,.053,.002,.066),
+            (-.546,.586,.056,.118,.056),(-.578,.648,.151,-.062,.064),
+            (-.643,.545,.141,.059,.059),(-.496,.513,.227,-.011,.047))
+    for i,(x0,x1,y,z,r) in enumerate(sticks):
+        a=V((x0,y+.005*sin(i),z+.011*cos(i)))
+        b=V((x1,y+.008*cos(i),z-.018*sin(i)))
+        _branch(rng,a,b,r,r*.91,V((0.,-.003,.009*sin(i))),steps=12,sides=16,marks=14,bark=True)
+        if i in (0,2,4,5):
+            p=a.lerp(b,(.14,.5,.83,.5,.17,.58)[i])
+            out=V((.098,.087,-.107 if i in (0,5) else .11))
+            _branch(rng,p,p+out,r*.61,r*.26,_UP*.014,steps=6,sides=10,marks=4,bark=True)
+        if i in (2,4,5):
+            for j in range(9):
+                p=a.lerp(b,rng.uniform(.36,.66))
+                p+=V((0,r*(.54 if i!=5 else .81),r*(.69 if i!=5 else .36)))
+                a0=rng.uniform(.36,1.33)
+                drift=V((.029*cos(j),.019*sin(a0),.018*cos(a0)))
+                g.strand((19,'59623d' if j%3 else '717148'),
+                         [p,p+drift,p+drift*1.34+_X*.025],[.008,.006,.001],5)
 
-    def wrap(x, a):
-        c, s = cos(a), sin(a)
-        return V((x+.012*s, .1432+.138*c*(1+.21*s*s), .183*s*(1+.26*c*c)))
+    # The outside of both bindings follows the convex hull of the
+    # six cross sections. It stays tight even against the smallest twig.
+    for side in (-1,1):
+        x=.303*side
+        hull=[]
+        for k in range(36):
+            c,s=cos(tau*k/36),sin(tau*k/36)
+            h=max((y-.127)*c+z*s+r*(.977-side*.051) for _,_,y,z,r in sticks)
+            hull.append((c,s,h+.004))
+        def wrap(u,a):
+            c,s=cos(a),sin(a)
+            r=min(h/(j*c+k*s) for j,k,h in hull if j*c+k*s>.15)
+            return V((u+.014*s,.127+c*r,s*r))
 
-    for side in (-1, 1):
-        x = .302*side
-        rows = [[wrap(x+dx, tau*k/18) for k in range(18)] for dx in (-.040, .040)]
-        _grid((11, 'd99131'), rows, True)
-        for dx in (-.034, .009, .033):
-            _piping(_CORD if dx < 0 else _TWINE,
-                    [wrap(x+dx, tau*k/18) for k in range(18)], .0052, 4)
-        c = V((x, .2812, 0))
-        g.strand(_WEB, [c+V((-.035, -.006, -.051)), c+V((.019, .013, -.026)),
-                       c+V((.034, .012, -.007)), c+V((.024, .011, .016)),
-                       c+V((-.036, .007, .034)), c+V((-.074, -.019, .085))], .009, 6)
+        rows=[[wrap(x+du,tau*k/36) for k in range(36)] for du in (-.031,.031)]
+        _grid((11,'c48324'),rows,True)
+        for du in (-.028,-.019,.023,.029):
+            path=[wrap(x+du,tau*k/36) for k in range(37)]
+            _piping(_CORD if du<0 else _TWINE,path,.0039,6)
+        center=wrap(x,0)
+        g.box(_IRON,center+_UP*.007,(.077,.014,.038),.08)
+        g.box(_BRASS,center+_UP*.016,(.054,.007,.023),.08)
+        g.strand(_TWINE,[center+V((-.033,-.009,-.042)),center+V((.016,.024,-.027)),
+                 center+V((.037,.012,0)),center+V((.022,.008,.023)),
+                 center+V((-.045,.011,.046)),center+V((-.084,-.038,.093))],.0075,6)
+        for j in range(4):
+            p=center+V((-.084,-.038,.093))
+            g.tube(_TWINE,p,p+V((-.018,-.027+.007*j,.009+j*.0018)),.002,5,.00052)
 
 
 def _blade(mat, root, a, reach, high, arch, w, drift, count):

@@ -180,6 +180,7 @@ Asset group(std::string_view s) {
     if(s.starts_with("CACHE_ring_"))return Ring;
     if(s.starts_with("BEAR_body_"))return BearBody;
     if(s.starts_with("BEAR_head_"))return BearHead;
+    if(s.starts_with("BEAR_jaw_"))return BearJaw;
     if(s.starts_with("BEAR_FL_"))return BearFL;
     if(s.starts_with("BEAR_FR_"))return BearFR;
     if(s.starts_with("BEAR_BL_"))return BearBL;
@@ -192,6 +193,7 @@ Asset group(std::string_view s) {
     if(s.starts_with("NACRE_"))return Nacre;
     if(s.starts_with("RAVEL_"))return Ravel;
     if(s.starts_with("HALLSTEPS_"))return HallSteps;
+    if(s.starts_with("BOWER_"))return Bower;
     if(s.starts_with("BREAK_"))return Rainbreak;
     if (s.starts_with("CYB_")) return CyborgBody;
     if (s.starts_with("ALI_")) return AlienBody;

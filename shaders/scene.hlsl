@@ -235,6 +235,23 @@ void expression(inout float3 p,inout float3 n,uint kind,float2 anchor) {
     p.y+=.00058*exp(-pow(x*157.,2)-pow((y-1.569)*232.,2));
     p.y+=corner*(-.00061-.00105*focus-.00113*threat+.00061*side+.00022*sin(clock*2.4));
 }
+// A single skinned limb follows the shoulder or hip model transform.
+// The elbow and carpus bend inside the mesh, preserving seam normals.
+// These angles are also used for the depth-only sun and reflection passes.
+void flexLimb(inout float3 p,inout float3 n) {
+    if(item.animation.y!=.5 || all(item.animation.zw==0.))return;
+    bool fore=p.z<0.;
+    float2 elbow=fore?float2(.531,-.380):float2(.55,.528);
+    float2 wrist=fore?float2(.160,-.514):float2(.186,.687);
+    float2 bend=item.animation.zw*(1.-smoothstep(float2(elbow.x-.094,wrist.x-.052),
+                                                 float2(elbow.x+.105,wrist.x+.057),p.yy));
+    float2 sn,cs;sincos(bend,sn,cs);
+    float2x2 wristTurn=float2x2(cs.y,-sn.y,sn.y,cs.y);
+    float2x2 elbowTurn=float2x2(cs.x,-sn.x,sn.x,cs.x);
+    p.yz=wrist+mul(wristTurn,p.yz-wrist);
+    p.yz=elbow+mul(elbowTurn,p.yz-elbow);
+    n.yz=mul(elbowTurn,mul(wristTurn,n.yz));
+}
 Surface transformSurface(InVertex v,bool hunter) {
     Surface o;
     float3 p=v.p,n=v.n;
@@ -246,7 +263,7 @@ Surface transformSurface(InVertex v,bool hunter) {
         // coordinates after expression, before the rig turns the head.
         if(v.kind==26)chart=p.xy;
         skin(p,n,v.joints,v.weights);
-    }
+    } else flexLimb(p,n);
     bend(p,v);
     if(hunter && item.animation.z>1.5) {
         float age=item.animation.w;
@@ -307,6 +324,7 @@ struct ShadowVertex {
 float4 solidSunVS([[vk::location(0)]] float3 position:POSITION,uint id:SV_InstanceID):SV_Position {
     float3 unused=0;
     growAt(position,unused,id);
+    flexLimb(position,unused);
     return mul(item.animation.x>1.5?f.closeSun:f.sunProj,mul(item.model,float4(position,1)));
 }
 ShadowVertex shadowVS(InVertex v,uint id:SV_InstanceID) {
@@ -314,6 +332,7 @@ ShadowVertex shadowVS(InVertex v,uint id:SV_InstanceID) {
     float3 p=v.p,n=v.n;
     expression(p,n,v.kind,v.uv);
     skin(p,n,v.joints,v.weights);
+    flexLimb(p,n);
     bend(p,v);
     ShadowVertex o;
     o.h=mul(item.animation.x>1.5?f.closeSun:f.sunProj,mul(item.model,float4(p,1)));
@@ -433,7 +452,7 @@ Finish scanned(Surface i,float3 n,float wetness,float depth,bool hunter) {
         stone.metal=0.;
         return stone;
     }
-    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63||item.animation.y>=13.))) {
+    if((hunter && k>=24 && k<=28)||(!hunter && ((k>=50 && k<=54)||k==63||item.animation.y==.5||item.animation.y==.625||item.animation.y>=13.))) {
         Finish tissue;
         tissue.normal=n;tissue.color=i.color;tissue.metal=0;
         tissue.occlusion=1.;tissue.roughness=.4;
@@ -726,27 +745,95 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     float emissive=0,surfaceAO=1;
     float rough=mat.roughness;
     if(!hunter&&item.animation.y==.5&&i.kind==17) {
-        // Follow the guard hair down the flank into the undercoat. Sample
-        // the strand field in the animal's rest frame so it never slides.
+        // Guard hair runs down the flank but fans out from the short,
+        // lighter muzzle. All three fields follow the rest-space sculpt.
         float3 q=i.rest;
         float crown=smoothstep(.36,1.14,q.y);
-        float muzzle=1.-smoothstep(-1.28,-.84,q.z);
-        float spread=.27+.87*crown+.37*muzzle;
-        float4 clumps=grainAt(q*float3(24.,29.,18.));
-        float2 uv=float2(q.x*1.16+q.y*.35+q.z*(1.-.77*crown),q.z-.53*q.y);
-        float2 side=float2(q.y+q.z*(.39+.36*crown),q.z-q.y*.41);
-        float2 warp=float2(.67*clumps.g+.22*clumps.b,.63*clumps.a);
-        float4 tips=grain4(uv*float2(485,88)+1.87*warp);
-        float4 ends=grain4(side*float2(505,66)+1.97*warp);
-        float4 tuft=lerp(tips,ends,smoothstep(.29,.86,abs(i.restNormal.x)));
-        float guard=lerp(.49,tuft.x,1.-smoothstep(4.,13.,depth));
-        float variation=.59+.36*clumps.r+.19*tuft.b+.276*guard;
-        float3 fiber=lerp(float3(.154,.116,.099),float3(.394,.291,.202),saturate(.21+.44*crown+.12*muzzle));
-        c=lerp(i.color,fiber,.51)*variation;
-        float3 grain=.45*(clumps.brg-.5)+.46*spread*(tuft.grb-.5);
+        float muzzle=1.-smoothstep(-1.19,-.94,q.z);
+        float brow=exp(-156.*dot(q.xy-float2(0.,.996),q.xy-float2(0.,.996)));
+        float4 clump=grainAt(q*float3(24.,29.,18.));
+        float4 wave=grainAt(q*float3(64.,41.,49.));
+        float2 warp=1.89*clump.rg+.61*wave.ba;
+        float2 st=float2(q.x+q.y*.42+q.z*(1.-.82*crown),q.z-.51*q.y);
+        float2 side=float2(q.z+q.y*(.33+.68*crown),q.y-q.z*.32);
+        float4 b=grain4(st*float2(620.,98.)+warp);
+        float4 h=grain4(side*float2(691.,83.)+warp);
+        float4 locks=lerp(b,h,smoothstep(.25,.78,abs(i.restNormal.x)));
+        float2 face=float2(abs(q.x),q.y-.848);
+        float radial=max(.011,length(face));
+        float polar=atan2(face.y,max(.0001,face.x));
+        float2 nap=float2(polar*(62.+43.*radial)+q.z*19.+10.*face.x,
+                          radial*127.+q.z*43.);
+        float4 down=grain4(nap+warp*2.32);
+        float4 strand=grain4(1.85*nap+warp*3.84+4.7*down.rg);
+        float4 tuft=lerp(locks,.54*down+.46*strand,muzzle);
+        float contrast=1.-smoothstep(4.,14.,depth);
+        float guard=lerp(.49,tuft.x,contrast);
+        float variation=.36+.46*clump.r+.33*wave.b+.56*guard;
+        float3 under=lerp(float3(.142,.113,.099),float3(.412,.301,.21),saturate(.135+.695*crown));
+        float bridge=exp(-226.*q.x*q.x)*smoothstep(.86,1.,q.y);
+        float socket=exp(-1310.*pow(abs(q.x)-.091,2.)-2380.*pow(q.y-.986,2.));
+        float chest=1.-smoothstep(-1.162,-.976,q.z);
+        float bib=.82+.18*smoothstep(.64,.86,q.y);
+        under=lerp(under,float3(.448,.33,.229)*bib,chest);
+        c=lerp(i.color,under,.47)*variation*(1.+.43*muzzle-.16*brow-.131*bridge*muzzle-.42*socket*muzzle);
+        float3 grain=.29*(clump.brg-.5)+.33*(wave.bgr-.5)+(.75+.25*muzzle)*contrast*(tuft.grb-.5);
         mat.normal=normalize(n+grain-n*dot(grain,n));
-        mat.occlusion=clamp(.84+.16*clumps.b-.126*(1.-crown),.42,1.);
-        mat.metal=0;rough=.60+.22*tuft.g-.13*soaked;
+        mat.occlusion=clamp(.88+.19*clump.b-.112*(1.-crown),.42,1.);
+        mat.metal=0;rough=.65+.23*tuft.g-.115*soaked;
+    } else if(!hunter&&item.animation.y==.5&&i.kind==22) {
+        float4 pores=grainAt(i.rest*636.);
+        c=i.color*(.84+.33*pores.g);
+        mat.normal=normalize(n+.112*(pores.bgr-.5));
+        mat.occlusion=.965;mat.metal=0;
+        rough=.42+.17*pores.b-.121*soaked;
+    } else if(!hunter&&item.animation.y==.625&&(i.kind==29||i.kind==30||i.kind==31)) {
+        // The mantle is grown in thin ridges. Mineral deposits dull the
+        // weather-facing surface but leave a blue-green return on each lip.
+        float3 q=i.rest;
+        float4 pore=grainAt(q*float3(157.,182.,237.));
+        float4 shell=grainAt(q*float3(8.6,7.1,4.7));
+        float tide=q.z*59.4+q.y*25.8+q.x*4.2+4.23*shell.a+1.36*pore.r;
+        float ridge=.5+.5*cos(tide);
+        float scuff=smoothstep(.61,.87,shell.g*.61+pore.g*.39);
+        float3 fleck=.247*(pore.rgb-.5)+.153*(shell.bgr-.5);
+        float3 orient=normalize(n+fleck-n*dot(n,fleck));
+        float viewCos=saturate(abs(dot(orient,view)));
+        float pearl=.48+.46*sin(5.3*viewCos+4.12*shell.y);
+        float damp=saturate(.065+.91*up+.3*scuff);
+        c=i.color*(.574+.297*pore.r+.281*shell.b+.178*ridge);
+        mat.normal=orient;
+        mat.occlusion=.86+.136*pore.g;
+        mat.metal=.21-.173*scuff;
+        rough=.629-.355*damp+.181*scuff;
+        if(i.kind==29) {
+            float3 hue=lerp(float3(.102,.033,.148),float3(.021,.172,.196),pearl);
+            c+=hue*ridge*(.17+.63*up+.29*(1.-viewCos));
+            c=lerp(c,float3(.537,.498,.408),scuff*.481);
+        } else if(i.kind==30) {
+            c+=float3(.048,.157,.126)*pearl*(1.-viewCos);
+            rough=.254+.227*scuff-.088*damp;
+        } else {
+            float ribs=pow(saturate(.51+.49*cos(14.7*q.x+5.87*q.y+shell.r*.94)),3.);
+            c*=.92+.277*shell.r+.134*ribs;
+            emissive=.077+.233*shell.a+.068*ridge+.09*ribs;
+            rough=.285;
+        }
+    } else if(!hunter&&item.animation.y==.875&&i.kind==19) {
+        // Broken end grain runs across a log. The wet fibres on the
+        // outside follow its axis and turn with each world instance.
+        float3 q=i.rest;
+        float2 st=float2(q.z*.77+q.y,q.x);
+        float4 bark=grain4(st*float2(203.,16.));
+        float4 grain=grain4(st*float2(422.,42.)+bark.bg*2.18);
+        float4 ring=grain4(q.yz*369.21+.51*grain.gr);
+        float4 layer=lerp(grain,ring,smoothstep(.52,.91,abs(i.restNormal.x)));
+        float dark=1.-smoothstep(.018,.138,q.y);
+        float crack=smoothstep(.64,.93,bark.y);
+        c=i.color*(.52+.56*layer.r+.475*bark.b+.129*layer.a)*(.98-.43*dark-.26*crack);
+        mat.normal=normalize(n+.295*(layer.brg-.5)+.205*(bark.gbr-.5));
+        mat.occlusion=.951-.247*dark;
+        rough=.591+.233*layer.b-.204*soaked;mat.metal=0;
     } else if(!hunter&&item.animation.y==.75&&i.kind==5) {
         float3 wood=i.rest;
         float2 st=abs(wood.x)>.96?wood.xz+wood.y*float2(.062,.26):wood.yz+wood.x*float2(.046,.193);
@@ -1624,7 +1711,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             mat.normal=unitOr(mat.normal+.182*grain,n);
             rough=.37+.34*grit+.16*scrub-.141*soaked;
         }
-    } else if(i.kind==17) {
+    } else if(i.kind==17 && item.animation.y!=.5) {
         float rib=bandNoise(plane*float2(9.5,37.5));
         float4 micro=grain4(plane*672.);
         c*=.57+.57*rib+.22*micro.x+.14*patch;
@@ -2345,7 +2432,15 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
     }
     float3 surf=toDisplay(linearLight*mat.occlusion*contact);
     float wet=saturate(up*.83+.035);
-    if(!hunter && i.kind==10)surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);
+    if(!hunter && i.kind==10) {
+        if(item.animation.y==.5) {
+            // Window glass reflects an entire cloud. A shaded cornea
+            // catches a thin upper rim beneath the bear's brow.
+            float sparkle=pow(saturate(dot(R,normalize(float3(-.29,.69,-.58)))),54.);
+            float3 irid=toDisplay(max(.001,linearLight*1.31))*float3(1.12,.94,.82);
+            surf=irid*.66+.052*i.color+toDisplay(skyColor)*(.022+.058*fr+.14*sparkle);
+        } else surf=lerp(surf,toDisplay(skyColor)*(.62+large*.14),.5+fr*.41);
+    }
     if(!hunter && i.kind==39)surf=roomGlass(p,n,view,R,i.color,large,depth);
     // Receiver metalwork and the strip lights sit slightly proud of the slab.
     bool receiver=!hunter&&abs(p.y-f.beacon.y)<.036&&length(p.xz-f.beacon.xz)<2.5;

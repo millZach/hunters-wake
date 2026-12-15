@@ -15,6 +15,7 @@ import tideglass
 import rainbreak
 import orrery
 import hall_steps
+import bower
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.save_version=0
@@ -29,6 +30,7 @@ tideglass.build()
 rainbreak.build()
 orrery.build()
 hall_steps.build()
+bower.build()
 flush()
 bpy.context.view_layer.update()
 # Keep all origins local in the export. Instances on the island are laid

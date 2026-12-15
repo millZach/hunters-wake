@@ -8,6 +8,7 @@ from math import cos, exp, pi, sin, sqrt, tau
 from random import Random
 
 import geometry as g
+from shore_jaw import split_jaw
 from mathutils import Vector as V
 from mathutils.bvhtree import BVHTree
 
@@ -153,11 +154,11 @@ def _groom(rows, rng, count, comb, reverse=False):
             tip = sample(x+du, y+dv)
             if not .63*scale < (tip-p).length < 1.45*scale:
                 continue
-            width = scale*rng.uniform(.028, .111)
-            lift = scale*rng.uniform(.055, .130)
+            width = scale*rng.uniform(.013, .058)
+            lift = scale*rng.uniform(.042, .101)
             bend = rng.uniform(-.56, .56)
             _lock(_COAT[color], p, mid, tip, normal, width, lift, bend)
-            if rng.random() < .23:
+            if rng.random() < .37:
                 d = normal.cross(tangent)*width*rng.choice((-.74, .74))
                 _lock(_COAT[max(0, color-1)], p+d, mid+d, tip+d*1.6,
                       normal, width*.42, lift*.96, -.72*bend)
@@ -217,7 +218,7 @@ def _trunk(rng):
         return flow, length, _shade(rng, level)
 
     rows = _skin(_COAT[3], keys, section, 52)
-    _groom(rows, rng, 3160, comb)
+    _groom(rows, rng, 4060, comb)
     # Short pendant stump nested in the breeches.
     tail = [(.708, 0., 1.006, .010, .011), (.734, 0., 1.014, .043, .037),
             (.786, 0., 1.001, .065, .057), (.844, 0., .973, .074, .062),
@@ -295,7 +296,7 @@ def _leg(rng, side, front):
         return flow, length, _shade(rng, level)
 
     rows = _skin(_COAT[2], _FORE if front else _HIND, section, 26, reverse=side>0)
-    _groom(rows, rng, 342 if front else 362, comb, reverse=side>0)
+    _groom(rows, rng, 462 if front else 489, comb, reverse=side>0)
     _paw(rng, side, front)
 
 
@@ -449,7 +450,7 @@ def _head(rng):
 
     rows = _skin(_COAT[4], keys, section, 64)
     skull = _surface(rows)
-    _groom(rows, rng, 1240, comb)
+    _groom(rows, rng, 2720, comb)
     _nose(skull)
     for side in (-1, 1):
         _eye(skull, side, rng)
@@ -486,7 +487,7 @@ def _eye(skull, side, rng):
     _rings((10, '0e0b09'), rows[:3], side<0, 'start')
     _rings((10, '654027'), rows[2:5], side<0, False)
     _rings((10, '181311'), rows[4:], side<0, False)
-    for x, y, r in ((-.002-.0028*side, .0036, .00127), (.0018, .0026, .00044)):
+    for x, y, r in ((-.002-.0028*side, .0036, .00160), (.0018, .0026, .00044)):
         g.ellipsoid((6, 'd5d9ce'), _rest(point(x, y, lens(x, y))), (r, r*.73, r*.82), 9, 5)
 
     # Turn the lids out at the wet line and back into the thicker brow.
@@ -631,14 +632,14 @@ def _ear(side, rng):
             for i in range(15)]
     g.strand(_COAT[3], [_rest(p) for p in fold],
              [.0012+.0057*sin(i*pi/14) for i in range(15)], 7)
-    for i in range(84):
+    for i in range(142):
         a = rng.uniform(-.85, pi+.77) % tau
         direction = (site(a, 1., 0.)-base).normalized()
         root = site(a, .77, .024)
         mid = site(a+.037, .947, .023)
         tip = site(a+.071, rng.uniform(1.045, 1.18), .012)
         _lock(_COAT[_shade(rng, 4.31)], root, mid, tip,
-              (forward+direction*.42).normalized(), rng.uniform(.002, .0048),
+              (forward+direction*.42).normalized(), rng.uniform(.00065, .0029),
               rng.uniform(.003, .006), rng.uniform(-.55, .55))
         if i % 4 == 0:
             _lock(_COAT[_shade(rng, 5.9)], site(a, .806, .026), site(a, .61, .016),
@@ -654,6 +655,7 @@ def build():
         _trunk(rng)
         g.set_group('BEAR_head')
         _head(rng)
+        split_jaw()
         for side, suffix in ((-1, 'L'), (1, 'R')):
             for front, pair in ((True, 'F'), (False, 'B')):
                 g.set_group('BEAR_'+pair+suffix)

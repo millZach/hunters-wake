@@ -190,7 +190,8 @@ float3 campLight(float3 p,float3 n,float3 base) {
     float3 to=f.hearth.xyz-p;
     float d=dot(to,to);
     float face=saturate(dot(n,to*rsqrt(max(.001,d))));
-    return (base+.024)*float3(2.44,1.061,.255)*(.162+.84*face)*saturate(1.-d/24.)/(.267+d);
+    float3 glow=f.hearth.w>1.5?float3(2.66,1.104,.274)*(.986+.055*sin(2.53*f.eyeTime.w)):float3(2.44,1.061,.255);
+    return (base+.024)*glow*(.162+.84*face)*saturate(1.-d/24.)/(.267+d);
 }
 float3 lamps(float3 p,float3 n,float3 view,float3 reflectance,float rough) {
     int3 cell=int3(floor(p+float3(64,4,32)));

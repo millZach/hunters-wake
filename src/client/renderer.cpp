@@ -234,7 +234,10 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
     if(footing.land) {
         const int north=v.eye.z<0.f;
         auto p=xyz(footing.land->camps[north]);
-        if(glm::distance(p,v.eye)<85.f)frame.hearth=vec4(p+vec3(north?1.36f:-1.36f,1.32f,north?.28f:-.28f),1);
+        if(glm::distance(p,v.eye)<85.f) {
+            const bool shell=v.match.players[north].role==Role::Alien;
+            frame.hearth=vec4(p+vec3(north?1.36f:-1.36f,1.32f,north?.28f:-.28f),shell?2.f:1.f);
+        }
     }
     frame.kestrel=hunterExpression(v,footing,frame,kestrel);
     frame.mantle=hunterExpression(v,footing,frame,1-kestrel);
@@ -328,7 +331,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
             const int rig=rigIndex(a);
             const float material=(a==Orison || (a>=Orrery&&a<=Corolla))?float(Prism):
                 (a==Undertide||a==Nacre||a==Ravel)?float(Spur):
-                a>=BearBody&&a<=BearBR?.5f:a==Rainbreak?.75f:a>=Fir0B?0.f:float(a);
+                a>=BearBody&&a<=BearBR?.5f:a==Rainbreak?.75f:a==Wood?.875f:a==Bower?.625f:
+                a>=Fir0B?0.f:float(a);
             const DrawData d{model,{mirror,rig<0?material:float(rig+1),speed,cycle}};
             if(rig<0) {
                 push(d);
@@ -420,8 +424,8 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 draw(HallSteps,mat4(1));
             for(int j=0;j<2;++j) {
                 auto at=xyz(island.camps[j]);
-                if(frustum.sees(at+vec3(0,1.25f,0),vec3(2.56f,1.76f,2.46f)))
-                    draw(Camp,glm::rotate(moveTo(at),j?3.14159265f:0.f,vec3(0,1,0)));
+                if(frustum.sees(at+vec3(0,1.56f,0),vec3(2.61f,1.91f,2.46f)))
+                    draw(v.match.players[j].role==Role::Alien?Bower:Camp,glm::rotate(moveTo(at),j?3.14159265f:0.f,vec3(0,1,0)));
             }
             for(auto& b:v.match.field.bears) {
                 auto center=xyz(b.feet)+vec3(0,.74f,0);
@@ -449,7 +453,14 @@ void Renderer::Impl::record(FrameSlot& slot,PresentImage& target,const View& v,b
                 const auto& cache=island.caches[j];
                 auto at=xyz(cache.feet);
                 if(glm::distance(at,v.eye)>83.f || !frustum.sees(at+vec3(0,.5f,0),vec3(.95f)))continue;
-                draw(Asset(Wood+int(cache.type)),glm::rotate(moveTo(at),float(j)*2.39996f,vec3(0,1,0)));
+                auto pose=moveTo(at);
+                if(cache.type==Material::Wood) {
+                    const float dx=island.elevation(at.x+.54f,at.z)-island.elevation(at.x-.54f,at.z);
+                    const float dz=island.elevation(at.x,at.z+.54f)-island.elevation(at.x,at.z-.54f);
+                    pose=glm::rotate(pose,std::atan2(dx,1.08f),vec3(0,0,1));
+                    pose=glm::rotate(pose,-std::atan2(dz,1.08f),vec3(1,0,0));
+                }
+                draw(Asset(Wood+int(cache.type)),glm::rotate(pose,float(j)*2.39996f,vec3(0,1,0)));
             }
         }
         for(std::size_t i=0;i<v.match.pickupOwner.size();++i) {

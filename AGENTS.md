@@ -26,7 +26,8 @@ python tools/uw.py sim --island --describe
 python tools/uw.py check --island --file scenarios/island/camp.jsonl
 python tools/uw.py sweep --island --pairs 2 --seed 251 --jsonl
 python tools/uw.py sweep --island --pairs 2 --seed 251 --full-prep --cyborg-bond shroud --alien-bond evolve
-python tools/uw.py gallery --island camp river fieldcraft timber hidden bond bond-alien bond-locked --output out/woods
+python tools/uw.py gallery --island camp camp-north bower river fieldcraft wood-bundle timber hidden --output out/woods
+python tools/uw.py gallery --island shorebear bear-head bear-step bear-warning bond bond-alien bond-locked --output out/details
 ```
 
 ```python

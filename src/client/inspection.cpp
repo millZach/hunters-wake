@@ -156,14 +156,15 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
     for(auto& p:m.players)p.active=true;
     v.eye={-3,eyeStanding,16};v.pitch=.073f;
     if(w.land && (name==L"south" || name==L"north" || name==L"valley" || name==L"river" ||
-                  name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" ||
-                  name==L"shorebear" || name==L"bear-bank" || name==L"timber" || name==L"hidden" || name==L"kit" || name==L"kit-alien" ||
+                  name==L"wood" || name==L"rise" || name==L"island" || name==L"camp" || name==L"camp-north" || name==L"bower" ||
+                  name==L"shorebear" || name==L"bear-bank" || name==L"bear-warning" || name==L"bear-head" ||
+                  name==L"bear-step" || name==L"wood-bundle" || name==L"timber" || name==L"hidden" || name==L"kit" || name==L"kit-alien" ||
                   name==L"bond" || name==L"bond-alien" || name==L"bond-locked" ||
                   name==L"narrows" || name==L"moss" || name==L"fork" || name==L"ravine" ||
                   name==L"divide" || name==L"cascade" || name==L"creek" || name==L"upland" || name==L"ridge" ||
                   name==L"causeway" || name==L"aisle" || name==L"pool" || name==L"overlook" ||
                   name==L"rainbreak" || name==L"fieldcraft")) {
-        const bool north=name==L"north" || name==L"camp-north";
+        const bool north=name==L"north" || name==L"camp-north" || name==L"bower";
         auto stance=[&](float x,float z,float dy,float turn,float angle,float lens) {
             v.eye={x,w.land->elevation(x,z)+dy,z};v.yaw=turn;v.pitch=angle;v.fov=lens;
         };
@@ -172,7 +173,10 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         stance(spawn.feet.x,spawn.feet.z,eyeStanding,spawn.yaw,-.173f,70.f);
         if(name.starts_with(L"camp")) {
             const float s=north?-1.f:1.f;
-            stance(spawn.feet.x-3.17f*s,spawn.feet.z-2.2f*s,1.36f,north?-.49f:2.65f,-.057f,48);
+            stance(spawn.feet.x-3.17f*s,spawn.feet.z-2.2f*s,1.36f,north?-.49f:2.65f,
+                   north?.019f:-.057f,north?51.f:48.f);
+        } else if(name==L"bower") {
+            stance(spawn.feet.x-4.6f,spawn.feet.z+1.8f,4.19f,.716f,-.35f,40.f);
         } else if(name==L"wood")stance(-54.6f,252,1.62f,.613f,-.031f,63);
         else if(name==L"river")stance(27,123,1.94f,-.33f,-.098f,63);
         else if(name==L"divide")stance(20,72,37.4f,-1.571f,.222f,54);
@@ -191,7 +195,13 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
         else if(name==L"rise")stance(-152,82,23.5f,1.34f,-.307f,56);
         else if(name==L"valley")stance(70,207,54.6f,-.305f,-.25f,53);
         else if(name==L"island")stance(-344,277,432,.837f,-.855f,55);
-        else if(name==L"shorebear" || name==L"bear-bank") {
+        else if(name==L"wood-bundle") {
+            const auto at=w.land->caches[0].feet;
+            v.eye={at.x+1.308f,at.y+.588f,at.z+1.34f};
+            v.yaw=-.773f;v.pitch=-.213f;v.fov=23.f;
+            v.fNumber=4.4f;v.focusDistance=1.914f;
+        } else if(name==L"shorebear" || name==L"bear-bank" || name==L"bear-warning" ||
+                  name==L"bear-step" || name==L"bear-head") {
             auto& b=m.field.bears[0];
             bool bank=name==L"bear-bank";
             b.feet=bank?Vec3{21.33f,0,119.92f}:Vec3{-71,0,285};
@@ -200,6 +210,16 @@ View stationStudy(const World& w,std::wstring_view name,const std::array<BindPos
             stance(b.feet.x+3.14f,b.feet.z+4.07f,1.016f,-.683f,-.061f,28);
             v.eye.y=b.feet.y+1.05f;
             v.focusDistance=4.83f;v.fNumber=2.84f;
+            if(name==L"bear-step") {
+                b.stride=.68f;b.yaw=.965f;v.fov=24.f;
+            }
+            if(name==L"bear-head"||name==L"bear-warning") {
+                const bool warning=name==L"bear-warning";
+                b.warn=warning?19:0;
+                v.eye={b.feet.x+3.36f,b.feet.y+(warning?1.2f:.954f),b.feet.z+2.66f};
+                v.yaw=-.866f;v.pitch=warning?-.044f:-.03f;v.fov=warning?18.f:12.f;
+                v.fNumber=4.5f;v.focusDistance=3.138f;
+            }
         } else if(name==L"timber"||name==L"hidden") {
             const auto p=w.spawns[0].feet;
             auto& a=m.players[1];v.seat=0;
