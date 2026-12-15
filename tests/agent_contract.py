@@ -29,7 +29,9 @@ def navigation():
             assert not s.send(json.dumps({"op": "survey", **bad}))["ok"]
         assert s.observe() == state
         targets = [site["caches"][n]["feet"][::2] for n in (88, 17)]
-        for _ in range(40):
+        # The south trail now reaches wood 47 m from camp. Allow eight
+        # seconds for the approach, turns and interaction at 60 Hz.
+        for _ in range(60):
             commands = []
             for seat, goal in enumerate(targets):
                 p = state["players"][seat]
