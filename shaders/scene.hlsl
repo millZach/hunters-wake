@@ -186,7 +186,10 @@ void expression(inout float3 p,inout float3 n,uint kind,float2 anchor) {
     if(kind==25)falloff=1.-smoothstep(.0021,.0056,abs(y-margin));
     float openness=(-.00038+.00063*threat-.00055*focus+.00028*side+.00017*sin(1.33*clock))*arch;
     openness-=(.00015+.00019*focus)*sin(3.14159265*across*2.)*arch;
-    float squint=-.00017+.00031*focus+.00052*threat;
+    // A more guarded resting gaze for Rook. The cornea follows both
+    // rims, leaving the hinge and full blink identical for both hunters.
+    openness-=.00081*f.field.x*arch;
+    float squint=-.00017+.00031*focus+.00052*threat+.00033*f.field.x;
     float watch=lerp(squint*arch,openness,v)+.0024*f.kestrel.y*arch;
     p.y+=lerp(watch,seam-margin,blink)*falloff*aperture;
     p.z+=(kind==26?.0021:-.00112)*arch*blink*falloff*aperture;
@@ -207,7 +210,7 @@ void expression(inout float3 p,inout float3 n,uint kind,float2 anchor) {
     float inside=1.-smoothstep(.018,.048,x);
     float sweep=1.-smoothstep(.047,.066,x);
     float asymmetry=side*(.00024+.00067*sin(1.11*clock));
-    float gather=.00092+focus*.00165+threat*.00218+recoil*.00213;
+    float gather=.00092+focus*.00165+threat*.00218+recoil*.00213+.0006*f.field.x;
     p.y+=ridge*sweep*(asymmetry+.00033*sin(1.84*clock)-.00067*blink+
                       .00281*threat*(1.-inside)-gather*inside);
     p.x-=side*gather*ridge*sweep*smoothstep(.002,.02,x);
@@ -1598,6 +1601,7 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
         c*=lerp(float3(.986,1.,1.013),float3(1.116,.942,.901),heat);
         float bx=saturate((abs(i.rest.x)-.0116)/.0448);
         float browY=1.64307+.00737*sin(bx*2.8)-.00387*pow(bx,4.)+.00116*sign(i.rest.x)*bx;
+        browY-=f.field.x*(.0019*sin(bx*3.14159265)+.00061*sign(i.rest.x)*bx);
         float fold=1.6274+.0029*cos(126.*(abs(i.rest.x)-.013));
         float rim=exp(-pow(eyeDelta.x*57.,2.)-pow((i.rest.y-fold)*918.,2.));
         float pit=exp(-pow(eyeDelta.x*49.,2.)-pow((i.rest.y-1.6258)*172.,2.));
@@ -2421,13 +2425,20 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             float salt=smoothstep(.723,.947,seedR.g)*.38;
             float cover=saturate(whiskers*margin*(.46+.55*seedR.x+.34*freckles.b));
             linearLight=lerp(linearLight,linearLight*float3(.174,.223,.265)+(.001+.013*salt)*occluded,cover);
-            float track=ry-1.646-.0031*sin(79.*sx-1.8);
-            float heavy=exp(-pow(track*219.,2.))*smoothstep(.008,.018,sx)*(1.-smoothstep(.041,.058,sx));
+            float track=ry-1.644-.0036*sin(79.*sx-1.22);
+            float heavy=exp(-pow(track*247.,2.))*smoothstep(.008,.018,sx)*(1.-smoothstep(.036,.057,sx));
             float wrinkle=ry-1.671-.0026*sin(sx*121.)+.00074*small.r;
             float weather=exp(-pow(940.*wrinkle,2.))+.7*exp(-pow(837.*(wrinkle-.006),2.));
             float squint=exp(-pow((sx-.053)*96.,2.))*(.5+.5*sin((ry-.21*sx)*1584.))*exp(-pow((ry-1.63)*92.,2.));
-            linearLight*=1.-face*(heavy*.51+.21*squint+.162*weather+.25*orbital);
-            linearLight*=float3(.93,1.022,1.011);
+            // The lower eyelid and the weathered jaw receive light from
+            // below the brow. Keep that fill in the skin, out of the hair.
+            float under=smoothstep(1.515,1.543,ry)*(1.-smoothstep(1.613,1.671,ry));
+            float shade=(1.-smoothstep(-.11,-.04,i.rest.z))*(1.-.86*cover);
+            float stubbleLight=.106*under+.091*orbital+.044*cheek;
+            float3 bounceLight=base*float3(.756,.831,.864)*(.317+.683*occluded);
+            linearLight+=bounceLight*stubbleLight*shade;
+            linearLight*=1.-face*(heavy*.426+.236*squint+.226*weather+.101*orbital);
+            linearLight*=float3(1.022,1.093,1.071);
         }
     }
     if(hunter && f.field.y>.5 && item.animation.y==2) {
@@ -2598,6 +2609,12 @@ float3 illuminate(Surface i, bool mirror, bool hunter, bool dissolves=false) {
             else {
                 linearLight=wetHair(i,N,view,skyColor,occluded,cap);
                 if(cap)linearLight*=1.32;
+            }
+            if(f.field.x>.5 && i.rest.y<1.618) {
+                // At gameplay distances the chin whiskers project to
+                // fractions of a pixel. Let some warm skin light through.
+                float fill=smoothstep(.34,1.56,depth)*(1.-smoothstep(-.136,-.084,i.rest.z));
+                linearLight+=float3(.038,.021,.012)*fill*(.53+.47*occluded);
             }
         }
     }

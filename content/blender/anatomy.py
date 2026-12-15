@@ -204,7 +204,7 @@ def neck_rings(head):
     return points,faces
 
 
-def face(groom=None):
+def face(groom=None,*,scout=False):
     # Derived CC0 facial topology. Mouth and eye rims retain full resolution.
     head=parts['face']
     points,faces=neck_rings(head)
@@ -241,30 +241,37 @@ def face(groom=None):
         return q+V((0,0,-lift))
     for side in (-1,1):
         eyes(side,skin_point,strand,skin,ob.data)
-        # Brows follow the orbital ridge. Keep a thin copper accent at the temple.
+        # Rook has a lower, fuller brow. Kestrel has her own temple trace.
         rand=Random(791+side)
         def brow(t,offset=0,lift=.00031):
             x=.0116+.0448*t
             y=1.64307+.00737*sin(t*2.8)-.00387*t**4+.00116*side*t+offset
+            if scout:
+                y-=.0019*sin(t*pi)+.00061*side*t
             return skin_point(side*x,y,lift)
-        for i in range(379):
+        for i in range(526 if scout else 379):
             t=rand.uniform(.0,1.)
             q=t**1.5
             slope=.006+.073*t+rand.uniform(.003,.035)
             root=rand.gauss(-.00111,.00165)*(1.-.55*q)
             span=rand.uniform(.00254,.00463)*(1.-.94*q)-.00138*q
             radius=rand.uniform(.000045,.000103)*(1.-.43*q)
+            if scout:
+                root*=1.16
+                radius*=1.21
+                span+=.0014*(1.-q)
             strand((25,rand.choice(('443024','35241a','251914','3c2c20'))),
                    [brow(t,root,.000079),brow(t+slope*.43,root+span*.66,.00054),
                     brow(t+slope,root+span,.00027)],
                    [radius,radius*.81,.000015],3)
-        # Fine inlaid copper trace between the outer brow and a small implant.
-        trace=[skin_point(side*(.052+.013*t/18),1.628-.0028*sin(t*pi/18)+.005*t/18,.00039)
-               for t in range(19)]
-        strand((6,'714834'),trace,[.000088+.00017*t/18 for t in range(19)],6)
-        pt=trace[-1]
-        ellipsoid((6,'5e4532'),pt,(.00151,.00204,.00195),14,9)
-        ellipsoid((6,'b78b5c'),pt+V((side*.00068,0,-.00187)),(.00045,.00089,.00031),10,6)
+        if not scout:
+            # Fine inlaid copper trace between the outer brow and a small implant.
+            trace=[skin_point(side*(.052+.013*t/18),1.628-.0028*sin(t*pi/18)+.005*t/18,.00039)
+                   for t in range(19)]
+            strand((6,'714834'),trace,[.000088+.00017*t/18 for t in range(19)],6)
+            pt=trace[-1]
+            ellipsoid((6,'5e4532'),pt,(.00151,.00204,.00195),14,9)
+            ellipsoid((6,'b78b5c'),pt+V((side*.00068,0,-.00187)),(.00045,.00089,.00031),10,6)
         auricle(side,skin,strand)
     # Loose drops catch the light on the cheek and at the hairline.
     # Keep the brow and eyelid deformation zones free of rigid lenses.
