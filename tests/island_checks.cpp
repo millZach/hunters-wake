@@ -6,6 +6,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 using namespace undertow;
 namespace {
@@ -254,6 +255,41 @@ void practiceTrail(const World& w) {
     const auto e=right.sample(w,m,0);
     q.feet.x=x-2.2f;
     check(e.yaw>left.sample(w,m,0).yaw,"missed a later footfall");
+}
+void practiceRecovery(const World& w) {
+    // Give both pilots the same encounter. After they move, a hidden
+    // rival must never steer the next step of the chosen route.
+    auto m=alive(w);
+    m.phase=Phase::Hunt;m.remaining=islandHunt;m.tick=90;
+    auto& c=m.players[0];auto& a=m.players[1];
+    a.feet=ground(w,c.feet.x,c.feet.z-2.18f);
+    c.yaw=0;a.yaw=3.14159265f;
+    c.grounded=a.grounded=true;
+    c.velocity={0,0,2.2f};
+    PracticePilot pursuer,defender;
+    for(int i=0;i<27;++i,++m.tick) {
+        pursuer.sample(w,m,1);
+        defender.sample(w,m,0);
+    }
+    c.pack.hit=a.pack.hit=20;
+    c.pack.cooldown=a.pack.cooldown=27;
+    const auto circle=pursuer.sample(w,m,1);
+    check(std::abs(circle.strafe)>.75f&&!(circle.buttons&Strike),"failed to change approach");
+    const auto cut=defender.sample(w,m,0);
+    check(std::abs(cut.strafe)>.4f&&!(cut.buttons&Focus),"repeated straight retreat");
+    ++m.tick;
+    auto other=defender;
+    a.pulse=veilCycle;
+    a.feet.x-=1.5f;
+    const auto left=defender.sample(w,m,0);
+    a.feet.x+=3.f;
+    const auto right=other.sample(w,m,0);
+    check(left.yaw==right.yaw&&left.pitch==right.pitch&&left.forward==right.forward&&
+          left.strafe==right.strafe&&left.buttons==right.buttons,"detour followed a hidden hunter");
+    ++m.tick;
+    c.pack.snared=48;
+    defender.sample(w,m,0);
+    check(std::string_view(defender.activity())!="break away","snare did not end detour");
 }
 void practiceReadiness(const World& w) {
     auto staging=alive(w);
@@ -507,7 +543,7 @@ int main(int argc,char** argv) {
         auto w=readWorld(argc==2?argv[1]:"out/bin/data/station.utw");
         auto id=w.fingerprint;
         expandIsland(w);check(id!=networkId(w),"island rejects station client");
-        overhead(w);prepare(w);snareForecast(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceReadiness(w);practiceInventory(w);practiceDodge(w);practiceTrail(w);
+        overhead(w);prepare(w);snareForecast(w);workshop(w);bindings(w);threats(w);cover(w);duel(w);rainHall(w);highlands(w);practiceReadiness(w);practiceInventory(w);practiceDodge(w);practiceTrail(w);practiceRecovery(w);
         std::cout<<"Island opening, split, contested supply, build, craft, Rain Hall, snares, wildlife, recall, concealment, duels and wire checks passed\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

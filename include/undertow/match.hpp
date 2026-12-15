@@ -182,6 +182,10 @@ private:
     std::size_t next{};
     unsigned leg{}, routeId{}, seenTicks{}, recognition{}, failures{},turnTicks{1};
     float faceLedge{},dodgeSide{};
+    // One short recovery run. Only the visible approach sets its endpoint.
+    Vec3 cutTo{};
+    std::uint32_t cutUntil{},nextCut{};
+    unsigned retreatTicks{};
     bool saw{}, heard{}, crossing{},returned{},lostRival{},approachingLedge{},hasSearch{},lureHandled{};
     const char* intent{"waiting"};
     Input previous{};

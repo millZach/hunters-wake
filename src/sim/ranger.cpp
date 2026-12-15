@@ -290,14 +290,64 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         return done("sidestep");
     }
     dodgeSide=0;
+    // Watch an actual retreat. A noisy position behind a tree is
+    // enough for a search but cannot reveal velocity or direction.
+    const bool closeView=sees&&other<7.5f;
+    if(alien&&closeView&&recognition>reaction) {
+        const float away=(rival.feet.x-feet.x)*rival.velocity.x+(rival.feet.z-feet.z)*rival.velocity.z;
+        if(away>other*.81f)retreatTicks=std::min(60u,retreatTicks+lapse);
+        else retreatTicks-=std::min(retreatTicks,lapse);
+    } else retreatTicks=0;
+
+    // Use recovery to break the straight pursuit. Steer towards the
+    // selected patch of ground, even if the tree hides the rival again.
+    const bool freeToLeave=m.phase==Phase::Hunt&&!p.escape&&!p.vault&&!k.snared&&
+        !(m.remaining<=beaconTicks+25*tickRate&&onBeacon(w,p));
+    const bool clearToMove=freeToLeave&&p.grounded;
+    if(!clearToMove || (m.tick<cutUntil&&flatDistance(feet,cutTo)<.52f))cutUntil=0;
+    const bool hurt=k.wound&&k.health<=58;
+    const bool recover=closeView&&k.cooldown>=12&&k.hit&&
+        (alien?hurt&&(k.goods[1]>=2||tracked):other<4.8f);
+    // If the pulse is recharging, try to put real cover between us
+    // and the observed hunter without abandoning the approach.
+    const bool cross=alien&&sees&&other>11.f&&p.pulse&&!recovering(p)&&alarm&&k.health<=58;
+    if(clearToMove&&sees&&recognition>reaction&&m.tick>=nextCut&&(recover||cross)) {
+        // Check both sides. A wounded hunter only breaks off if the
+        // destination actually hides it from the visible threat.
+        const float axis=cross?bearing(feet,memory):bearing(memory,feet);
+        const float first=((key^m.tick)&16u)?1.f:-1.f;
+        float best=-1.e5f;
+        const float stride=alien?4.9f:3.45f;
+        for(float sign:{first,-first})for(float angle:{.68f,1.04f,1.41f}) {
+            const float yaw=axis+sign*angle;
+            Vec3 at{feet.x+stride*math::sin(yaw),feet.y,feet.z-stride*math::cos(yaw)};
+            if(!freeStep(w,m,seat,at)||std::abs(at.y-feet.y)>1.26f||!straight(w,m,seat,feet,at))continue;
+            const bool hidden=!lineOfSight(w,m,sight,above(at,1.27f));
+            if(alien&&!hidden)continue;
+            const float score=(hidden?3.f:0.f)+s.canopy(at)+.4f*math::sin(angle)-.32f*std::abs(at.y-feet.y);
+            if(score>best){best=score;cutTo=at;}
+        }
+        nextCut=m.tick+(cross?75:alien?149:101);
+        if(best>-1.e5f) {
+            cutUntil=m.tick+(cross?45:alien?61:k.cooldown);
+            nextPlan=0;
+        }
+    }
+    if(m.tick<cutUntil) {
+        const float run=bearing(feet,cutTo);
+        face(alien||!sees?above(cutTo,1.2f):sight,true);
+        cmd.forward=math::cos(run-cmd.yaw);
+        cmd.strafe=math::sin(run-cmd.yaw);
+        cmd.buttons|=Sprint;
+        return done(alien?"withdraw":"break away");
+    }
     // If there is no visible source, the warning can still be answered.
     // Hold a pulse at arm's length where its recovery would prevent a hit.
     if(alarm&&!p.pulse&&!k.snared&&(!sees||other>5.4f))cmd.buttons|=Focus;
     // A footfall below a platform is a poor reason to hold a corner.
     // Step clear after a stalled pursuit, then acquire the next sighting
     // from a fresh angle. Never abandon active control of the beacon.
-    if(m.phase==Phase::Hunt && !p.escape && !p.vault && !k.snared &&
-       !(m.remaining<=beaconTicks+25*tickRate&&onBeacon(w,p))) {
+    if(freeToLeave) {
         if(!perceived||flatDistance(lastSample,feet)>1.85f||k.hit||k.wound>48) {
             perceived=m.tick;lastSample=feet;
         }
@@ -326,13 +376,17 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             return done("reposition");
         }
     }
-    // Collect a passing cache even when responding to wildlife. Avoid
-    // giving away a concealed approach to pick up a spare item.
-    if(m.tick>=nextDecision&&(!alien||!k.shade||m.phase==Phase::Prepare)) {
+    // Keep cover for a recent sighting or a warning. A quiet approach to
+    // a glass bed may still collect the glass the hunter came to find.
+    const bool hidden=alien&&k.shade&&m.phase==Phase::Hunt;
+    const bool needGlass=plan.bond!=BondPlan::None&&!k.bonded()&&k.goods[2]<2;
+    const bool undisturbed=(!stimulus||m.tick-stimulus>3*tickRate)&&!tracked&&!k.wound;
+    if(m.tick>=nextDecision&&(!hidden||(needGlass&&undisturbed))) {
         // A delayed inventory may still show the last cache as available.
         // Wait for that pickup to settle, but allow a different one now.
         const int site=fieldPickup(w,m,seat);
-        if(site>=0&&(site!=lastPickup||m.tick>=nextDecision+15)) {
+        if(site>=0&&(site!=lastPickup||m.tick>=nextDecision+15)&&
+           (!hidden||resource(w,m,unsigned(site)).type==Material::Glass)) {
             cmd.buttons|=Interact;
             lastPickup=site;
             nextDecision=m.tick+7;
@@ -367,6 +421,20 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
             if(gap>3.6f)walk(target);
             else {
                 face(target,true);
+                // During recovery a backing rival can lead us along the
+                // same line over and over. Approach one shoulder instead.
+                if(duel&&alert&&retreatTicks>=10&&k.cooldown>3&&gap<3.35f&&!k.snared&&p.grounded) {
+                    const float first=((key^(m.tick+k.cooldown))&64u)?1.f:-1.f;
+                    const float turn=std::clamp(1.45f-.61f*(gap-clawReach(m,p)),.52f,1.68f);
+                    for(float sign:{first,-first}) {
+                        const float yaw=cmd.yaw+sign*turn;
+                        const Vec3 to{feet.x+2.f*math::sin(yaw),feet.y,feet.z-2.f*math::cos(yaw)};
+                        if(!straight(w,m,seat,feet,to))continue;
+                        cmd.forward=math::cos(turn);cmd.strafe=sign*math::sin(turn);
+                        cmd.buttons|=Sprint;
+                        return done("circle");
+                    }
+                }
                 if(gap>clawReach(m,p)-.36f)cmd.forward=1;
                 if(duel&&gap>clawReach(m,p)+.46f)cmd.buttons|=Sprint;
                 if(duel&&rival.feet.y-feet.y>.71f&&gap>1.f&&p.grounded) {
@@ -496,7 +564,21 @@ Input PracticePilot::range(const World& w,const Match& m,int seat) {
         // Keep a flank on the near side of the crossing for both camps.
         // The same absolute waypoint would send only the south hunter
         // diagonally across the entire valley during preparation.
-        const Vec3 staging{-side*(route+float(int((key>>8)%21)-10)),0,w.divideZ+side*(splitZone+8.f)};
+        if(!hasStart) {
+            // Choose a clear spot under the canopy near the intended route.
+            const float x=-side*(route+float(int((key>>8)%21)-10));
+            const float z=w.divideZ+side*(splitZone+8.f);
+            startSite={x,0,z};
+            float best=-100.f;
+            for(int i=-2;i<=2;++i)for(int j=-1;j<=2;++j) {
+                Vec3 spot{x+5.f*i,0,z+4.f*side*j};
+                if(!freeStep(w,m,seat,spot))continue;
+                const float score=s.canopy(spot)-.093f*std::abs(i)-.08f*std::abs(j);
+                if(score>best){best=score;startSite=spot;}
+            }
+            hasStart=true;
+        }
+        const auto staging=startSite;
         const auto elapsed=islandPrep-m.remaining;
         const bool extra=elapsed>52*tickRate&&m.remaining>46*tickRate&&!rival.ready;
         const bool homeward=extra&&!returned&&elapsed>=119*tickRate&&elapsed<184*tickRate;
