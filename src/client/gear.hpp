@@ -14,13 +14,20 @@ inline mat4 at(vec3 v) {return glm::translate(mat4(1),v);}
 
 // Both perspectives use the same point on the animated glove. Briefly
 // withdraw the shell during gear work, escape and a two-handed climb.
-inline float carryWeight(const PoseFrame& v,int i) {
+inline float carryWeight(const PoseFrame& v,int i,bool fingers=false) {
     const auto& p=v.match.players[i];
     const auto& h=v.hands[i];
     const float open=v.match.phase==Phase::Prepare&&!v.match.wild?1-glm::smoothstep(.0f,.43f,v.match.remaining*dt):
                      v.match.phase==Phase::Waiting?0.f:1.f;
-    if(p.vault)return 0.f;
-    const auto work=[](float t) {
+    if(p.vault) {
+        if(!fingers)return 0.f;
+        return open*(1.f-glm::smoothstep(.0f,.20f,1.f-float(p.vault)/vaultTicks));
+    }
+    const auto work=[&](float t) {
+        // At the hip the fingers open after stowing, then close before
+        // the arm lifts. A reaching hand has no prop in its palm.
+        if(fingers)return glm::smoothstep(.21f,.436f,t)*(1-glm::smoothstep(.60f,.813f,t));
+        if(p.role==Role::Alien)return glm::smoothstep(.023f,.224f,t)*(1-glm::smoothstep(.802f,1.f,t));
         return glm::smoothstep(.096f,.364f,t)*(1-glm::smoothstep(.787f,1.f,t));
     };
     const float busy=std::max({work(h.collect),work(h.place),work(h.drop),
@@ -28,7 +35,15 @@ inline float carryWeight(const PoseFrame& v,int i) {
     const float down=(v.match.phase==Phase::Result && v.match.winner==1-i)?
                      glm::smoothstep(.066f,.297f,v.finishAge):0.f;
     const float hide=i==v.seat?0.f:glm::smoothstep(.05f,.47f,p.pack.shade*.01f);
-    return open*(1-busy)*(1-down)*(1-hide);
+    const float show=open*(1-down)*(1-hide);
+    if(fingers)return (1.f-busy)*glm::smoothstep(0.f,.46f,show);
+    return (1.f-busy)*show;
+}
+
+// Negative values traverse the authored fold and grasp. Begin opening as
+// the shells are stowed, with the palms flat before support is needed.
+inline float grasp(const PoseFrame& v,int i) {
+    return -carryWeight(v,i,true);
 }
 
 inline float room(const PoseFrame& v,int i) {
@@ -121,11 +136,20 @@ void fieldPrism(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,
     }
 }
 
+// Mirror the diagonal across the knuckle row in grasp.py. The socket
+// centre is expressed relative to each wrist in the open bind pose.
+inline vec3 gloveBack(float side) { return glm::normalize(vec3(.838f*side,0,-.546f)); }
+inline vec3 gloveSocket(float side) { return -.100f*up-.062f*gloveBack(side); }
+
 template <class DrawItem>
 void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,const mat4& model,DrawItem&& draw) {
     const auto& p=v.match.players[i];
     const bool alien=p.role==Role::Alien;
-    const float weight=carryWeight(v,i);
+    const float liftWeight=carryWeight(v,i);
+    // An animated arm can be half raised. A rigid grip has to stay full
+    // size any time it is in the fist, including mid-pickup and recall.
+    if(alien && (liftWeight<.25f || grasp(v,i)>-.9999f))return;
+    const float weight=alien?1.f:liftWeight;
     if(weight<.01f)return;
     if(v.match.wild&&!alien) {
         fieldPrism(v,i,bind,bones,model,weight,draw);
@@ -136,16 +160,27 @@ void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,con
         const int joint=h?12:8;
         const auto b=bind[joint];
         const vec3 wrist=vec3(bones[joint]*glm::vec4(b.x,b.y,b.z,1));
-        const vec3 finger=alien?vec3(.344f*side,.370f,-.13f):vec3(-.199f,.732f,-.096f);
-        const vec3 axis=glm::normalize(vec3(bones[joint]*glm::vec4(finger,1))-wrist);
         const float attack=alien && v.contactSide==side?glm::smoothstep(.0f,.82f,v.contactReach):0.f;
-        const auto forward=glm::normalize(glm::mix(heading(v,i,side,room(v,i)),axis,alien?.32f+.68f*attack:.079f));
-        const auto guide=std::abs(forward.y)>.998f?vec3(0,0,1):up;
-        const auto right=glm::normalize(glm::cross(forward,guide));
-        const auto normal=glm::cross(right,forward);
-        const auto origin=wrist+right*side*(alien?.051f:.013f)+normal*(alien?.041f:.059f);
-        const float bank=side*(alien?-.628f-.288f*attack:-.169f);
-        auto frame=glm::rotate(mat4(glm::mat3(right,normal,-forward)),bank,vec3(0,0,1));
+        vec3 origin;
+        mat4 frame;
+        if(alien) {
+            // The grip sits across the knuckles. Use the very same hand
+            // matrix as the closed Blender pose in every view and pass.
+            const auto palm=glm::mat3(bones[joint]);
+            const auto back=gloveBack(side);
+            const auto towardThumb=glm::normalize(vec3(-.546f*side,0,-.838f));
+            const auto crest=glm::normalize(back+.35f*up);
+            frame=mat4(palm*glm::mat3(glm::cross(towardThumb,crest),crest,-towardThumb));
+            origin=wrist+palm*gloveSocket(side);
+        } else {
+            const vec3 axis=glm::normalize(vec3(bones[joint]*glm::vec4(-.217f,.709f,-.095f,1))-wrist);
+            const auto forward=glm::normalize(glm::mix(heading(v,i,side,room(v,i)),axis,.079f));
+            const auto guide=std::abs(forward.y)>.998f?vec3(0,0,1):up;
+            const auto right=glm::normalize(glm::cross(forward,guide));
+            const auto normal=glm::cross(right,forward);
+            origin=wrist+right*side*.013f+normal*.059f;
+            frame=glm::rotate(mat4(glm::mat3(right,normal,-forward)),-side*.169f,vec3(0,0,1));
+        }
         const float size=alien?(h?.877f:.841f):1.f;
         auto part=model*at(origin)*glm::scale(frame,vec3(size*weight));
         const float signal=alien?std::max(attack,veiled(p)?.75f:.0f):v.focusLight;
@@ -165,11 +200,11 @@ void carried(const PoseFrame& v,int i,const BindPose& bind,const mat4* bones,con
             const float spread=std::max(attack,h?std::sin(swing*3.14159f):0.f);
             const float open=.12f+.42f*spread+(p.pack.empowered()?.095f:0.f);
             if(p.pack.hushed()) {
-                auto crest=glm::rotate(part*at({0,.071f,-.052f}),.38f+spread*.23f,across);
+                auto crest=glm::rotate(part*at({0,.071f,-.253f}),.38f+spread*.23f,across);
                 draw(Nacre,glm::scale(crest,vec3(.73f)),spread,signal);
             }
             for(int wing:{-1,1}) {
-                auto limb=part*at({wing*.021f,.049f,-.121f});
+                auto limb=part*at({wing*.021f,.049f,-.322f});
                 limb=glm::rotate(limb,-wing*open,up);
                 limb=glm::rotate(limb,-.412f+.674f*spread,across);
                 limb=glm::rotate(limb,wing*.273f,vec3(0,0,1));

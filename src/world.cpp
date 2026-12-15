@@ -12,7 +12,7 @@ namespace undertow {
 namespace {
 using Bytes = std::vector<std::byte>;
 namespace fs = std::filesystem;
-constexpr std::uint32_t worldId=0x33575455, sceneId=0x444d5455; // UTW3 / UTMD
+constexpr std::uint32_t worldId=0x33575455, sceneId=0x454d5455; // UTW3 / UTME
 constexpr std::uint32_t maxVertices=7500000,maxIndices=26500000;
 static_assert(std::endian::native==std::endian::little && sizeof(Collider)==32);
 struct Header { std::uint32_t magic, size; std::uint64_t otherHash; };
@@ -39,10 +39,11 @@ struct Reader {
         data=data.subspan(n);
     }
     template<class T> T take() { T t; read(&t,sizeof t);return t; }
-    template<class T> void list(std::vector<T>& v,std::size_t limit) {
+    template<class T> void list(std::vector<T>& v,std::size_t limit,bool allowEmpty=false) {
         auto n=take<std::uint32_t>();
-        require(n>0 && n<=limit && n<=data.size()/sizeof(T),"Invalid map array length");
-        v.resize(n);read(v.data(),n*sizeof(T));
+        require((n>0 || allowEmpty) && n<=limit && n<=data.size()/sizeof(T),"Invalid map array length");
+        v.resize(n);
+        if(n)read(v.data(),n*sizeof(T));
     }
 };
 std::uint64_t hash(std::span<const std::byte> bytes) {
@@ -122,12 +123,23 @@ void validate(const Scene& s) {
     for (auto i:s.indices) require(i<s.vertices.size(),"Mesh index out of range");
     for (const auto& body:s.bind) for(auto joint:body)
         require(std::abs(joint.x)<3 && std::abs(joint.y)<3 && std::abs(joint.z)<3,"Invalid joint pivot");
+    auto finite=[](Vec3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);};
+    auto unit=[](Vec3 n){return std::abs(n.x*n.x+n.y*n.y+n.z*n.z-1.f)<.001f;};
+    std::size_t keyed=0;
     for (auto& v:s.vertices) {
         for(unsigned shift=0;shift<32;shift+=8)
             require(((v.joints>>shift)&255)<jointCount,"Skin index outside rig");
-        auto finite=[](Vec3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);};
         require(finite(v.position)&&finite(v.normal)&&v.material<64,"Invalid mesh attribute");
+        // The cooker emits one record per keyed vertex, in vertex order.
+        if(const auto index=gripIndex(v)) {
+            ++keyed;
+            require(index==keyed && index<=s.grips.size() && v.weights && unit(v.normal),"Invalid grip vertex");
+            const auto& g=s.grips[index-1];
+            for(const auto& pose:{g.fold,g.grasp})
+                require(finite(pose.position) && unit(pose.normal),"Invalid grip attribute");
+        }
     }
+    require(keyed==s.grips.size(),"Unreferenced grip data");
 }
 } // namespace
 
@@ -139,6 +151,7 @@ std::uint64_t writeContent(const std::filesystem::path& p, const World& w, const
     appendList(b,w.leafArea);
     appendList(b,w.roofs);
     append(m,s.draws);append(m,s.bind);append(m,s.stationCore);appendList(m,s.vertices);appendList(m,s.indices);
+    appendList(m,s.grips);
     const auto wh=hash(b),mh=hash(m),id=combined(wh,mh);
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
     save(meshPath(p),sceneId,m,wh,id);
@@ -164,6 +177,7 @@ Scene readScene(const std::filesystem::path& p,std::uint64_t fingerprint) {
     require(fingerprint==id,"World and visible geometry are from different builds");
     Reader r{bytes}; Scene s;s.draws=r.take<decltype(s.draws)>();s.bind=r.take<decltype(s.bind)>();s.stationCore=r.take<std::uint32_t>();
     r.list(s.vertices,maxVertices);r.list(s.indices,maxIndices);
+    r.list(s.grips,s.vertices.size(),true);
     require(r.data.empty(),"Unexpected bytes in scene");validate(s);return s;
 }
 } // namespace undertow

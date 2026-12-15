@@ -131,6 +131,16 @@ def skin():
 
 
 def grasp(s):
+    import geometry as g
+    old=g.prefix
+    g.set_group("ALI_glove")
+    try:
+        _hand(s)
+    finally:
+        g.set_group(old)
+
+
+def _hand(s):
     vertices,faces=skin()
     if s<0:faces=faces[:,::-1]
     geom((31,'494048'),(vertices*[s,1,1]).tolist(),faces.tolist(),True)

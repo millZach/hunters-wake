@@ -32,7 +32,7 @@ struct Matrix {
         const auto x=cross(b,c),y=cross(c,a),z=cross(a,b);
         Vec3 p{x.x*n.x+y.x*n.y+z.x*n.z,x.y*n.x+y.y*n.y+z.y*n.z,x.z*n.x+y.z*n.y+z.z*n.z};
         float len=std::sqrt(p.x*p.x+p.y*p.y+p.z*p.z);
-        if (len<.000001f) throw std::runtime_error("Degenerate normal in mesh");
+        if (!std::isfinite(len) || len<.000001f) throw std::runtime_error("Degenerate normal in mesh");
         return {p.x/len,p.y/len,p.z/len};
     }
 };
@@ -42,6 +42,31 @@ Vec3 fetch(const cgltf_accessor* a,std::size_t i) {
         throw std::runtime_error("Expected a three-component glTF vertex attribute");
     return {v[0],v[1],v[2]};
 }
+struct ShapeKey {
+    std::vector<float> positions,normals;
+    void read(const cgltf_morph_target& key,std::size_t count) {
+        for(const auto& attr:std::span(key.attributes,key.attributes_count)) {
+            if(attr.type!=cgltf_attribute_type_position && attr.type!=cgltf_attribute_type_normal)continue;
+            auto& values=attr.type==cgltf_attribute_type_position?positions:normals;
+            const auto* a=attr.data;
+            if(!values.empty() || attr.index!=0 || !a || a->count!=count || a->type!=cgltf_type_vec3 ||
+               a->component_type!=cgltf_component_type_r_32f || a->normalized ||
+               (a->is_sparse && a->stride!=3*sizeof(float)))
+                throw std::runtime_error("Invalid glove shape attribute");
+            // Blender can omit zero deltas using sparse glTF accessors.
+            values.resize(3*count);
+            if(cgltf_accessor_unpack_floats(a,values.data(),values.size())!=values.size())
+                throw std::runtime_error("Unreadable glove shape attribute");
+        }
+        if(positions.empty() || normals.empty())
+            throw std::runtime_error("Glove shapes need positions and normals");
+    }
+    GripPose pose(const Matrix& matrix,Vec3 p,Vec3 n,std::size_t i) const {
+        // glTF stores deltas in mesh space, before the node transform.
+        auto add=[i](Vec3 v,const auto& d){return Vec3{v.x+d[3*i],v.y+d[3*i+1],v.z+d[3*i+2]};};
+        return {matrix.point(add(p,positions)),0,matrix.normal(add(n,normals)),0};
+    }
+};
 void collectCollision(World& w,const cgltf_node& node,std::string_view name) {
     if (!node.mesh) throw std::runtime_error("Collider has no mesh");
     const Matrix m(&node);
@@ -72,6 +97,8 @@ void collectCollision(World& w,const cgltf_node& node,std::string_view name) {
 }
 void appendMesh(Scene& target,const cgltf_node& n,int body) {
     const Matrix matrix(&n);
+    const std::string_view name=n.name?n.name:"";
+    const bool glove=name.starts_with("ALI_glove_") || name.starts_with("SAI_glove_");
     for (std::size_t k=0;k<n.mesh->primitives_count;++k) {
         const auto& prim=n.mesh->primitives[k];
         if (prim.type!=cgltf_primitive_type_triangles || !prim.material || !prim.material->name)
@@ -85,6 +112,16 @@ void appendMesh(Scene& target,const cgltf_node& n,int body) {
         const auto joints=cgltf_find_accessor(&prim,cgltf_attribute_type_joints,0);
         const auto weights=cgltf_find_accessor(&prim,cgltf_attribute_type_weights,0);
         const auto uv=cgltf_find_accessor(&prim,cgltf_attribute_type_texcoord,0);
+        ShapeKey fold,grasp;
+        if(glove) {
+            const auto names=n.mesh->target_names;
+            if(body!=1 || uv || prim.targets_count!=2 || n.mesh->target_names_count!=2 ||
+               !names || !names[0] || !names[1] || std::string_view(names[0])!="Fold" ||
+               std::string_view(names[1])!="Grasp")
+                throw std::runtime_error("Alien gloves require Fold and Grasp shape keys and no UVs");
+            fold.read(prim.targets[0],pos->count);
+            grasp.read(prim.targets[1],pos->count);
+        }
         if((kind==32 || kind==12 || (kind>=42 && kind<=45)) && !uv)
             throw std::runtime_error("Vegetation and scanned surfaces require texture coordinates");
         const auto colors=cgltf_find_accessor(&prim,cgltf_attribute_type_color,0);
@@ -104,7 +141,8 @@ void appendMesh(Scene& target,const cgltf_node& n,int body) {
         }
         const auto base=static_cast<std::uint32_t>(target.vertices.size());
         for (std::size_t i=0;i<pos->count;i++) {
-            Vertex v{matrix.point(fetch(pos,i)),matrix.normal(fetch(norm,i)),0xff000000u|rgb,kind};
+            const auto p=fetch(pos,i),normal=fetch(norm,i);
+            Vertex v{matrix.point(p),matrix.normal(normal),0xff000000u|rgb,kind};
             if(uv) {
                 float point[2]{};
                 if(!cgltf_accessor_read_float(uv,i,point,2))throw std::runtime_error("Invalid texture coordinates");
@@ -134,6 +172,12 @@ void appendMesh(Scene& target,const cgltf_node& n,int body) {
                 }
                 if(!v.weights)throw std::runtime_error("Unbound character vertex");
             }
+            if(glove) {
+                if(!gripLane(v))throw std::runtime_error("Glove vertex outside the hand or wrist");
+                target.grips.push_back({fold.pose(matrix,p,normal,i),grasp.pose(matrix,p,normal,i)});
+                const auto index=static_cast<std::uint32_t>(target.grips.size());
+                v.uv={std::uint16_t(index),std::uint16_t(index>>16)};
+            } else if(uv && gripLane(v))throw std::runtime_error("Hand UVs conflict with grip indices");
             target.vertices.push_back(v);
         }
         const std::size_t count=prim.indices?prim.indices->count:pos->count;

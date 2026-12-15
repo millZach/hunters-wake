@@ -363,7 +363,7 @@ def cuff_seal(s):
             rows.append([(s*(.286+(r+delta)*sin(tau*i/56)),y+h,
                 -.051+.19*h-(d+delta)*cos(tau*i/56)) for i in range(56)])
         panel(mat,rows,True,s<0)
-    band(.91,.029,.049,.049,(22,'332e2a'))
+    band(.91,.032,.050,.050,(22,'332e2a'))
     for y in (.899,.92):
         band(y,.0045,.0499,.0499,(17,'53463b'))
     # A bevelled ceramic housing, retaining studs, inset glass and a
@@ -383,7 +383,7 @@ def cuff_seal(s):
                     faces.append((k+i-8,k+j-8,k+j,k+i))
         faces.append(tuple(range(k,k+8)))
         geom(mat,pts,faces if s>0 else [f[::-1] for f in faces])
-    bezel([(.32,0),(.339,0),(.343,.0026)],.058,.034,.005,DARK)
+    bezel([(.32,0),(.338,0),(.343,.0026)],.058,.034,.005,DARK)
     bezel([(.342,0),(.344,.001)],.036,.014,.002,(22,'161818'))
     box((23,'c78c43'),(s*.3445,.91,-.051),(.0011,.0026,.023))
     for t in (-1,1):
@@ -399,83 +399,58 @@ def sleeve(s):
     def arm(a,y,lift=0):
         x,z,w,d=loft(arm_profile,y)
         sa,ca=sin(a),cos(a)
-        elbow=bell((y-1.122)/.084)
-        delta=.00122*sin(7*a+31*y+s)+.00084*sin(13*a-24*y)
-        # The large outer tube hangs across the elbow. Shorter, steeper
-        # pinches meet it on the inside. No two folds circle the entire limb.
-        for h,slope,depth,width,phase in [
-            (.948,.033,.0097,.013,1.1),(.986,-.048,.0106,.013,2.5),
-            (1.035,-.073,.0084,.021,-.23),(1.072,-.017,.0092,.012,.08),
-            (1.096,.031,.0137,.011,1.1),(1.135,.043,.0104,.016,.371),
-            (1.169,.035,.0154,.013,2.971),(1.216,-.012,.0088,.014,1.2),
-            (1.251,-.033,.0101,.017,.53),(1.303,-.057,.0096,.019,1.5),
-            (1.355,.04,.0054,.017,2.11)]:
-            u=a+phase+s*(.293+.38*sin(27*h))
-            line=y-h+slope*sin(u)+.0074*sin(2*u+4*y)+.0032*sin(4*a-13*h)
-            line+=s*.008*cos(36*h)+.006*cos(5*a+24*h)*sin(h*67)
-            # The fabric bunches at the bend and opens out into a smooth
-            # field below the shoulder. Terminate ridges at tension seams.
-            weight=(.5+.5*cos(u+.524*phase))**1.32
-            delta+=depth*(.071+.74*weight)*(.85*pleat(line,width*.884)
-                +.136*pleat(line+.016+.005*sin(4*u),width*.52))
-        delta+=bell((y-1.19)/.104)*(.009*pleat(.056*cos(a+.35)+y-1.182,.019)
-            +.0056*pleat(y-1.161+.077*sin(a-1.29),.014))*(.5+.5*sin(a))
-        delta+=.005*pleat(sin(a+.4*s)+.52*(y-1.06),.16)*bell((y-1.007)/.081)
-        # Fine pulls at the inset seam and long compression folds at the cuff.
-        delta+=.0028*bell((y-1.051)/.107)*sin(6*a-13*y+s)*cos(4*a+21*y)
-        delta+=.0024*bell((y-1.34)/.084)*pleat(y-1.334-.039*cos(3*a+s),.007)
-        delta+=elbow*(.0031*cos(5*a+y*21)+.00183*sin(8*a-y*19))
-        delta+=bell((y-1.332)*11.)*.0067*pleat((a-1.71)+3.89*(y-1.316),.162)
-        delta+=bell((y-1.351)*13.)*.0026*cos(a*9+21*y)
-        # Rain cloth draws taut across the outside of the elbow and stacks
-        # in alternating diagonal folds along the inside of the arm.
-        pull=sin(a+.28*s)
-        delta+=bell((y-1.127)/.105)*(
-            .0093*pleat(y-1.128+.038*cos(a-.94*s)+.0036*sin(a*3),.0096)
-            -.0057*pleat(y-1.084-.069*pull,.0084))*(.6+.37*ca)
-        delta+=.0054*pleat(y-1.268+.052*sin(a+.73*s),.013)*bell((y-1.24)/.071)
-        delta+=.0048*pleat(y-1.375-.029*cos(2*a-.82*s),.011)*bell(1.53*sin(.5*(a-1.52)))
-        yoke=bell((y-1.383)/.045)*bell(1.46*sin(.5*(a-2.07)))
-        delta+=yoke*(.0079*pleat(y-1.384+.024*cos(a-.58*s)+.0031*sin(3*a),.012)
-                     +.0041*pleat(y-1.411+.019*cos(a+.29*s),.0076))
-        # Two compressed ridges meet along the inside seam of the
-        # elbow and fan open over the outside, beneath the patch.
-        cinch=.57+.43*cos(a-.48)
-        delta+=cinch*(.0107*pleat(y-1.117+.038*sin(a+.41*s),.012)
-                     +.0074*pleat(y-1.083-.042*sin(a-.127*s),.0093))
-        delta+=.0091*pleat(y-1.03+.033*cos(a-.53*s),.0137)*(.57+.43*sin(a))
-        # Long diagonal pulls into the armhole gather at the seam and
-        # open towards the rear of the shoulder.
+        # The coated forearm is cut on the bias. A few eased folds start
+        # at the inner seam and taper before reaching the outer panel.
         crown=bell((y-1.392)/.073)
-        delta+=crown*(.0094*pleat(y-1.405+.032*cos(2*a+.7*s),.011)
-                      +.0048*pleat(y-1.363-.042*cos(a+1.4*s),.008)
-                      +.0036*pleat(y-1.376+.031*sin(2*a+.46)+.007*cos(6*a),.009))
-        delta+=crown*(.0011*sin(17*a+45*y)+.00093*cos(23*a+88*y))
-        delta*=min(1.,(y-.89)*36,(1.453-y)*26)*(.92+.063*elbow)
+        inner=(.5+.5*ca)**2
+        delta=.00059*sin(7*a+23*y+s)+.00032*cos(13*a-18*y)
+        delta+=.0022*bell((y-.98)/.078)*sin(4*a+.93*s-8*y)
+        for h,slope,depth,width,phase in [
+            (.948,.019,.0028,.010,.42),(.991,-.035,.0024,.019,-.24),
+            (1.076,.032,.0036,.012,.64),(1.119,-.018,.0050,.012,-.22),
+            (1.158,.027,.0042,.015,-.62),(1.248,-.045,.0049,.019,.44),
+            (1.329,.021,.0032,.015,1.4),(1.392,-.027,.0053,.014,-1.5)]:
+            u=a+phase+.14*s
+            pull=y-h+slope*sin(u)+.0035*sin(2*u+4*y)
+            delta+=depth*pleat(pull,width)*(.5+.5*cos(u))**1.6
+        delta+=inner*.0029*pleat(y-1.106+.031*sin(a+.22*s),.009)
+        delta+=crown*(.0025*sin(5*a+25*y)+.0008*cos(11*a-28*y))
+        delta*=min(1.,(y-.89)*36,(1.453-y)*26)
         y+=.0092*crown*max(0.,sa)*(.57+.43*cos(2*a-2.42))
         d*=1-.094*bell((y-1.30)/.146)-.065*bell((y-1.011)/.106)
         w*=1-.057*bell((y-1.035)/.125)
         return V((s*(x+sa*(w+delta+lift)),y,z-ca*(d+delta+lift)))
     rows=[loop(arm,.891+.561*j/168,72) for j in range(169)]
-    panel(CLOTH,rows,True,s<0)
-    # A fitted elbow patch, the inside seam and the eased armhole.
+    panel((40,'87563e'),rows,True,s<0)
+    # A dark abrasion panel wraps around the back and outside. Round the
+    # corners into the double seam and leave the elbow crease free to fold.
     elbow=[]
-    for j in range(29):
-        u=j/28
-        elbow.append([arm(1.994+2.09*k/21,1.034+.155*u+.013*cos(k*pi/10.5),.0027)for k in range(22)])
-    panel((40,'865239'),elbow,flip=s<0)
-    for line in (elbow[0],elbow[-1],[r[0]for r in elbow],[r[-1]for r in elbow]):
-        mark(BIND,line,.00143,(0,0,.0015))
+    for j in range(53):
+        u=j/52
+        row=[]
+        for k in range(37):
+            v=k/36
+            a=1.015+2.90*v+.11*sin(pi*u)
+            easing=.024*abs(2*v-1)**5
+            y=.950+.239*u+(.013+.006*u)*cos(v*pi)+(1-2*u)*easing
+            row.append(arm(a,y,.0019+.0014*sin(pi*v)*sin(pi*u)))
+        elbow.append(row)
+    panel((17,'423f38'),elbow,flip=s<0)
+    edge=elbow[0]+[r[-1]for r in elbow[1:]]+elbow[-1][-2::-1]+[r[0]for r in elbow[-2:0:-1]]
+    mark((22,'282826'),closed(edge),.00135)
+    for k in (1,-2):
+        points=[r[k]for r in elbow]
+        stitches(points,.0052,(s*.00071*sin(1.1 if k>0 else 3.86),0,.00048),.00046,EDGE)
     for a in (1.43,4.63):
         path=[arm(a-.39*sin(t*pi/78),.919+.482*t/78,.0003)for t in range(79)]
-        mark(BIND,path,.00173,(s*.0019*sin(a),0,.0006))
+        mark(BIND,path,.00117,(s*.0014*sin(a),0,.0006))
     for d in (0,.0043):
         seam=[arm(.15+(pi-.18)*i/50,1.354+.033*sin(pi*i/50)+d,.0017)for i in range(51)]
         mark(WORN if d else BIND,seam,.0011,(s*.0014,0,0))
     cuff=[]
     for k in range(9):
         cuff.append([arm(a*tau/56,.892+.032*k/8+.004*cos(a*tau/56),.0043)for a in range(56)])
-    panel((40,'84543c'),cuff,True,s<0)
+    panel((17,'403c37'),cuff,True,s<0)
     for line in (cuff[0],cuff[1],cuff[7]):
         mark(BIND,closed(line),.00165,(0,.0016,.0008))
     p=cuff[4][13]

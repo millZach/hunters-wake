@@ -107,7 +107,8 @@ def export(filename, actors):
     result = bpy.ops.export_scene.gltf(
         filepath=str(target),export_format='GLB',export_yup=True,use_selection=True,
         export_animations=False,export_cameras=False,export_lights=False,
-        export_skins=actors,export_vertex_color="ACTIVE",export_texcoords=True,export_normals=True,
+        export_skins=actors,export_morph=True,export_morph_normal=True,
+        export_vertex_color="ACTIVE",export_texcoords=True,export_normals=True,
         export_materials='EXPORT',export_extras=False,export_apply=False)
     if 'FINISHED' not in result:
         raise RuntimeError("glTF export failed for "+filename)

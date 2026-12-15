@@ -110,6 +110,9 @@ def bind(code):
     for ob in list(bpy.context.scene.objects):
         if ob.type!='MESH' or not ob.name.startswith(code+'_'):continue
         tag=ob.name.split('_')[1]
+        if alien and tag=='glove':
+            from grasp import grip_keys
+            grip_keys(ob)
         ob.parent=rig
         modifier=ob.modifiers.new('Hunter skin','ARMATURE')
         modifier.object=rig

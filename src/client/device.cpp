@@ -234,6 +234,10 @@ Buffer Renderer::Impl::upload(std::span<const std::byte> data,VkBufferUsageFlags
         memory.srcAccessMask=VK_ACCESS_2_TRANSFER_WRITE_BIT;
         memory.dstStageMask=VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT;
         memory.dstAccessMask=VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT|VK_ACCESS_2_INDEX_READ_BIT;
+        if(usage&VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
+            memory.dstStageMask=VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+            memory.dstAccessMask=VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+        }
         VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
         dep.memoryBarrierCount=1;dep.pMemoryBarriers=&memory;
         vkCmdPipelineBarrier2(cmd,&dep);
@@ -335,6 +339,12 @@ void Renderer::Impl::init(SDL_Window* win,const std::filesystem::path& root,cons
     initDevice();
     initDescriptors();
     vertices=upload(std::as_bytes(std::span(scene.vertices)),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    // Vulkan needs a nonempty descriptor even for a cast without shape keys.
+    const Grip empty{};
+    const auto poses=scene.grips.empty()?std::span(&empty,1):std::span(scene.grips);
+    if(poses.size_bytes()>properties.limits.maxStorageBufferRange)
+        throw std::runtime_error("Grip poses exceed the device storage buffer limit");
+    grips=upload(std::as_bytes(poses),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     {
         const auto packed=visibility.partition(scene);
         indices=upload(std::as_bytes(std::span(packed)),VK_BUFFER_USAGE_INDEX_BUFFER_BIT);

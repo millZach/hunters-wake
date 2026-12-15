@@ -6,7 +6,7 @@ local -Z. Only the shared cuffs and the geometry batches use metres.
 from math import cos, exp, pi, sin, tau
 
 import geometry as g
-from heirlooms import cuff, samples
+from heirlooms import cuff, samples, carried_shell
 from mathutils import Vector as V
 
 
@@ -366,9 +366,9 @@ def _undertide_wave():
 
 
 def _undertide():
-    cuff(True)
     _undertide_base()
     _undertide_wave()
+    carried_shell()
 
 
 def build():

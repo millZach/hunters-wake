@@ -425,15 +425,14 @@ def hair(skin):
 
 def glove(s):
     g=parts['glove']
-    # Bend progressively from knuckle to fingertip. Keep the two sensor
-    # fingers together and curl the shorter pair into the palm. The left hand
-    # has a loose resting grip. The webbing above each knuckle stays intact.
+    # Author an open glove for bearing weight. The base mesh already has a
+    # bend across the last two joints. The live grip adds curl at rest.
     def knuckle(x,y,z):
         if y<.764:
             digit=0 if z<-.188 else 1 if z<-.158 else 2 if z<-.13 else 3
             height=(.762,.763,.761,.759)[digit]
             d=max(0,height-y)
-            bend=(.045,.083,.51,.64)[digit] if s>0 else (.34,.46,.55,.62)[digit]
+            bend=(.045,.083,.119,.138)[digit]
             angle=bend*min(1,d/.052)
             dx=x-.293
             x=.293+dx*cos(angle)-d*sin(angle)

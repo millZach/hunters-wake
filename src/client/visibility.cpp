@@ -169,12 +169,21 @@ void BodyRanges::partition(const Scene& scene, std::span<const std::uint32_t> pa
             const bool finger=(primary==8||primary==12)&&p.y<.795f;
             const bool frill=(vertex.material==30||vertex.material==56)&&p.y>1.19f;
             const vec3 travel=finger?vec3(.075f):frill?vec3(.072f):vec3(0);
+            auto lo=point-travel,hi=point+travel;
+            if(const auto index=gripIndex(vertex)) {
+                // Each segment of the grasp lies between two bind-space endpoints.
+                const auto& grip=scene.grips.at(index-1);
+                for(const auto q:{grip.fold.position,grip.grasp.position}) {
+                    lo=glm::min(lo,vec3(q.x,q.y,q.z));
+                    hi=glm::max(hi,vec3(q.x,q.y,q.z));
+                }
+            }
             for(unsigned shift=0;shift<32;shift+=8) {
                 if(!((vertex.weights>>shift)&255))continue;
                 const auto k=(vertex.joints>>shift)&255;
                 if(k>=jointCount)throw std::runtime_error("Invalid joint in body mesh");
-                low[k]=glm::min(low[k],point-travel);
-                high[k]=glm::max(high[k],point+travel);
+                low[k]=glm::min(low[k],lo);
+                high[k]=glm::max(high[k],hi);
             }
         }
         const auto begin=std::uint32_t(bounds.size());
@@ -320,8 +329,15 @@ std::vector<std::uint32_t> Visibility::partition(const Scene& scene) {
         for(auto k=actor.first;k<actor.first+actor.count;k+=3) {
             const auto a=position(k),b=position(k+1),c=position(k+2);
             const auto minY=std::min({a.y,b.y,c.y});
-            const auto maxX=std::max({std::abs(a.x),std::abs(b.x),std::abs(c.x)});
-            if(minY>1.29f || (minY>1.f && maxX<.21f))continue;
+            // The inside seam crosses the old torso-width cutoff at the
+            // elbow. Classify complete triangles by the rig instead, before
+            // both the depth pass and the fallback colour pass.
+            const auto onArm=[&](unsigned n) {
+                const auto joint=scene.vertices[scene.indices[n]].joints&255u;
+                return (joint>=6&&joint<=8)||(joint>=10&&joint<=12);
+            };
+            const float shoulder=role%2==1?1.29f:1.395f;
+            if(minY>shoulder || (minY>1.f&&!onArm(k)&&!onArm(k+1)&&!onArm(k+2)))continue;
             // The first-person neckline crosses Mantle's lowest shoulder
             // plate. Omit the whole plate and its drops in this view only.
             // The separate forearm plates end below 1.10 m at rest.

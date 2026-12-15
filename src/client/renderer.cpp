@@ -30,6 +30,9 @@ mat4 moveTo(vec3 p) {return glm::translate(mat4(1),p);}
 float fingerFlex(const PoseFrame& v,int i) {
     const auto& p=v.match.players[i];
     const bool alien=p.role==Role::Alien;
+    if(alien) {
+        if(const float grip=gear::grasp(v,i);grip<0.f)return grip;
+    }
     const float speed=std::hypot(p.velocity.x,p.velocity.z);
     const float run=glm::smoothstep(1.38f,6.42f,speed);
     const float relax=.203f+.042f*std::sin(v.seconds*(alien?1.84f:2.17f));

@@ -20,6 +20,30 @@ struct Surface {
     float openness:TEXCOORD6;
     nointerpolation uint kind:TEXCOORD2;
 };
+struct Grip {float4 fold,foldNormal,grasp,graspNormal;};
+[[vk::binding(21,0)]] StructuredBuffer<Grip> grips;
+// Match gripLane() in content.hpp. The scutes sharing the wrist bone
+// keep their atlas UVs. The hand skin uses this lane for a one-based key.
+uint gripIndex(InVertex v) {
+    uint joint=v.joints.x;
+    if(item.animation.y!=2 || !(joint==8 || joint==12 || (v.kind==31 && (joint==7 || joint==11))))return 0;
+    uint2 halves=uint2(round(v.uv*65535.));
+    return halves.x|(halves.y<<16);
+}
+void graspPose(inout float3 p,inout float3 n,uint index,float amount) {
+    uint count,stride;
+    grips.GetDimensions(count,stride);
+    if(!index || index>count)return;
+    Grip g=grips[index-1];
+    float t=2.*saturate(-amount);
+    bool first=t<=1.;
+    if(!first)t-=1.;
+    p=lerp(first?p:g.fold.xyz,first?g.fold.xyz:g.grasp.xyz,t);
+    float3 a=first?n:g.foldNormal.xyz,b=first?g.foldNormal.xyz:g.graspNormal.xyz;
+    float3 normal=lerp(a,b,t);
+    float len2=dot(normal,normal);
+    n=len2>1.e-8?normal*rsqrt(max(len2,1.e-8)):(t<.5?a:b);
+}
 // Roll the digit chains around two knuckles, keeping the thumb and the
 // palm stable. The same motion casts shadows and follows recall echoes.
 void knuckle(inout float3 p,inout float3 n,float2 center,float angle) {
@@ -29,12 +53,14 @@ void knuckle(inout float3 p,inout float3 n,float2 center,float angle) {
     p.xy=center+mul(rot,p.xy-center);
     n.xy=mul(rot,n.xy);
 }
-void fingers(inout float3 p,inout float3 n,uint joint) {
-    if(joint!=8 && joint!=12)return;
+void fingers(inout float3 p,inout float3 n,uint joint,uint index) {
     bool alien=item.animation.y==2;
-    if(!alien && item.animation.y!=1)return;
     float amount=item.animation.z>1.5?f.grip.z:(item.animation.z<0?f.grip.y:f.grip.x);
-    if(amount<.001)return;
+    if(alien && amount<0 && index) {
+        graspPose(p,n,index,amount);
+        return;
+    }
+    if((joint!=8 && joint!=12) || amount<.001)return;
     float side=sign(p.x);
     float x=abs(p.x),y=p.y;
     if(alien) {
@@ -60,9 +86,9 @@ void fingers(inout float3 p,inout float3 n,uint joint) {
         knuckle(p,n,float2(.255*side,.772),.375*curl*(1.-smoothstep(.749,.795,y)));
     }
 }
-void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights) {
+void skin(inout float3 p,inout float3 n,uint4 joints,float4 weights,uint index) {
     if(item.animation.y!=1 && item.animation.y!=2)return;
-    fingers(p,n,joints.x);
+    fingers(p,n,joints.x,index);
     if(item.animation.z<0)joints+=21;
     else if(item.animation.z>1.5)joints+=42;
     weights/=max(1.e-6,dot(weights,1.));
@@ -324,12 +350,14 @@ Surface transformSurface(InVertex v,bool hunter) {
     float3 p=v.p,n=v.n;
     float2 chart=v.uv;
     if(hunter) {
-        expression(p,n,v.kind,v.uv);
+        uint index=gripIndex(v);
+        if(index)chart=0;
+        expression(p,n,v.kind,chart);
         if(v.kind==59)chart=0;
         // The moving aperture clips a rigid circular iris. Keep the eye's
         // coordinates after expression, before the rig turns the head.
         if(v.kind==26)chart=p.xy;
-        skin(p,n,v.joints,v.weights);
+        skin(p,n,v.joints,v.weights,index);
     } else flexLimb(p,n);
     bend(p,v);
     if(hunter && item.animation.z>1.5) {
@@ -348,9 +376,12 @@ Surface transformSurface(InVertex v,bool hunter) {
     return o;
 }
 Surface sceneVS(InVertex v) {return transformSurface(v,true);}
+// Start the sleeve behind the elbow, where the arm meets the shoulder.
+// Keep this height in step with Visibility::partition.
+float shoulderLine() {return item.animation.y==1?1.395:1.29;}
 // Clip the local collar in rest space so the hands can use early depth.
 Surface handsVS(InVertex v,out float neckline:SV_ClipDistance0) {
-    neckline=min(1.29-v.p.y,max(1.-v.p.y,abs(v.p.x)-.21));
+    neckline=shoulderLine()-v.p.y;
     return transformSurface(v,true);
 }
 // Keep a single object-space tree mesh per species and detail range.
@@ -454,8 +485,10 @@ ShadowVertex shadowVS(InVertex v,uint id:SV_InstanceID) {
     needleWidth(v,id);
     growAt(v.p,v.n,id);
     float3 p=v.p,n=v.n;
+    uint index=gripIndex(v);
+    if(index)v.uv=0;
     expression(p,n,v.kind,v.uv);
-    skin(p,n,v.joints,v.weights);
+    skin(p,n,v.joints,v.weights,index);
     flexLimb(p,n);
     bend(p,v);
     ShadowVertex o;
@@ -3138,7 +3171,7 @@ float4 mimicPS(Surface i):SV_Target {
     return float4(pigment/max(.001,opacity),opacity);
 }
 float4 scenePS(Surface i):SV_Target {
-    if(item.animation.z<0 && item.animation.z>-1.5 && (i.rest.y>1.29 || (i.rest.y>1.0 && abs(i.rest.x)<.21)))discard;
+    if(item.animation.z<0 && item.animation.z>-1.5 && i.rest.y>shoulderLine())discard;
     return hunterColor(i,true);
 }
 // Clip submerged geometry before rasterization on devices that expose

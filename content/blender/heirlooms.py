@@ -252,8 +252,31 @@ def cuff(alien):
                 (.064,height+.036,.02,w*.77),(.081,height+.036,.001,.002)])
 
 
+def carried_shell():
+    """Seat either crest beyond the curled knuckles on the same dark stem."""
+    import geometry as g
+    # Geometry is already in Blender space. Gather the old tail scales above
+    # the thumb and leave the whole spiral visible above the fingers.
+    for (group,_),(points,_,_) in g.groups.items():
+        if group==g.prefix:
+            points[:]=[(x,.201+y*(.32 if y<0 else 1.),z) for x,y,z in points]
+    shell(root,[(-.165,0,.003,.003),(-.154,0,.032,.032),(-.133,0,.039,.039),
+                (-.119,0,.035,.035),(.12,0,.035,.035),(.149,0,.039,.039),
+                (.17,.002,.034,.034),(.19,.012,.023,.023),(.203,.015,.01,.01)],28,1.)
+    crossing(-.124,.135,lambda t:.035,lambda t:0.,lambda t:.035,23,.004)
+    for top in (-.134,.142):
+        for k in (-1,0,1):
+            t=top+.006*k
+            shell(bronze if k else ember,[(t-.003,0,.035,.035),(t,0,.041,.041),
+                  (t+.003,0,.035,.035)],26,1.)
+    # The same three enamel notches are visible below each little finger.
+    for i in range(3):
+        a=i*tau/3
+        ellipsoid(pale,(.028*cos(a),.028*sin(a),.152),(.006,.006,.0035),10,6)
+
+
 def hunt_gear():
     prism()
     cuff(False)
     spur()
-    cuff(True)
+    carried_shell()

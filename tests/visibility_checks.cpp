@@ -137,6 +137,26 @@ int main() try {
     if(draws.size()!=1||draws[0].count!=3||parts.at(draws[0].first)!=0||
        !std::equal(shell.indices.begin(),shell.indices.end(),parts.begin()))
         throw std::runtime_error("Incomplete first-person arm or shoulder fragment");
+    // The inner elbow overlaps the chest in bind space. The entire
+    // sleeve must survive the cut and the torso behind it must not.
+    Scene sleeve;
+    for(unsigned joint:{7u,2u,10u}) {
+        for(Vec3 p:{Vec3{.178f,1.122f,.4f},Vec3{.184f,1.108f,.5f},Vec3{.19f,1.15f,.5f}}) {
+            sleeve.indices.push_back(std::uint32_t(sleeve.vertices.size()));
+            sleeve.vertices.push_back({p,{},0,40,joint,255});
+        }
+    }
+    sleeve.draws[CyborgBody]={0,9};
+    const auto sleeveIds=cover.partition(sleeve);
+    bones[10][3].y=-1;
+    cover.firstPerson[0].collect(draws,glm::mat4(1),bones);
+    std::vector<unsigned> kept;
+    for(const auto part:draws)for(unsigned j=0;j<part.count;++j)
+        kept.push_back(sleeveIds.at(part.first+j));
+    std::sort(kept.begin(),kept.end());
+    if(kept!=std::vector<unsigned>{0,1,2,6,7,8})
+        throw std::runtime_error("Cut through a sleeve or included the chest");
+    bones[10][3].y=0;
     bones[7][3].y=0;
     // A shuffled file must retain the steel frame for both roles. The
     // second range extends that same draw with the complete shell.

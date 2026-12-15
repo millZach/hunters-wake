@@ -275,7 +275,7 @@ void advanceStride(PoseFrame& v,const std::array<BindPose,2>& rigs,const World& 
         // Redirecting a stride can select another tread during a single
         // tick. Limit the correction before inverse kinematics so the leg
         // lengths remain exact. Preserve the analytical stance on level runs.
-        if(previous.ready && next.ready) {
+        if((previous.ready && next.ready)||p.vault) {
             const float speed=std::hypot(p.velocity.x,p.velocity.z);
             const float travel=delta*(3.15f+.718f*speed);
             next.tuck=std::clamp(next.tuck,previous.tuck-9*delta,previous.tuck+9*delta);

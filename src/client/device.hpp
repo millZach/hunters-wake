@@ -112,7 +112,7 @@ struct Renderer::Impl {
     std::vector<Waterline::Breaker> breakers;
     std::vector<Draw> windCasters;
     bool anisotropic{},multiDraw{},clipWater{};
-    Buffer vertices,indices;
+    Buffer vertices,indices,grips;
     Visibility visibility;
     std::vector<std::uint32_t> visible;
     std::vector<Draw> visibleBody;

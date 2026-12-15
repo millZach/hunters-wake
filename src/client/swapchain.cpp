@@ -21,13 +21,14 @@ void Renderer::Impl::initDescriptors() {
     makeSampler(VK_FILTER_LINEAR,VK_SAMPLER_ADDRESS_MODE_REPEAT,repeat);
     makeSampler(VK_FILTER_LINEAR,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,clamp);
     makeSampler(VK_FILTER_NEAREST,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,nearest);
-    std::array<VkDescriptorSetLayoutBinding,21> bindings{};
+    std::array<VkDescriptorSetLayoutBinding,22> bindings{};
     bindings[0]={0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
     for(uint32_t n=1;n<bindings.size();n++)
         bindings[n]={n,n<5||n>=8?VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:VK_DESCRIPTOR_TYPE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
     // The tidal mesh and its pixel normals sample the same depth field.
     for(int i:{6,17})bindings[i].stageFlags|=VK_SHADER_STAGE_VERTEX_BIT;
-    bindings[20]={20,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT,nullptr};
+    for(uint32_t n:{20u,21u})
+        bindings[n]={n,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT,nullptr};
     VkDescriptorSetLayoutCreateInfo ds{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     ds.bindingCount=static_cast<uint32_t>(bindings.size());ds.pBindings=bindings.data();
     check(vkCreateDescriptorSetLayout(device,&ds,nullptr,&setLayout),"Create descriptor layout");
@@ -37,7 +38,7 @@ void Renderer::Impl::initDescriptors() {
     check(vkCreatePipelineLayout(device,&pc,nullptr,&layout),"Pipeline layout");
     constexpr uint32_t count=2;
     VkDescriptorPoolSize counts[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,count},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,count*16},
-                                   {VK_DESCRIPTOR_TYPE_SAMPLER,count*3},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,count}};
+                                   {VK_DESCRIPTOR_TYPE_SAMPLER,count*3},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,count*2}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets=count;dp.poolSizeCount=4;dp.pPoolSizes=counts;
     check(vkCreateDescriptorPool(device,&dp,nullptr,&descriptorPool),"Descriptor pool");
@@ -78,13 +79,13 @@ void Renderer::Impl::writeDescriptors(FrameSlot& slot) {
                                slot.bed.view,slot.bedDepth.view,slots[&slot==&slots[0]?1:0].history.view,slot.history.view,shore.view,lampData.view,skyField.view};
     const VkSampler samplers[]={repeat,clamp,nearest};
     VkDescriptorImageInfo ii[std::size(views)+std::size(samplers)]{};
-    const VkDescriptorBufferInfo trees{slot.forest.buffer,0,slot.forest.size};
-    VkWriteDescriptorSet writes[std::size(ii)+2]{};
+    const VkDescriptorBufferInfo storage[]={{slot.forest.buffer,0,slot.forest.size},{grips.buffer,0,grips.size}};
+    VkWriteDescriptorSet writes[std::size(ii)+1+std::size(storage)]{};
     for(std::uint32_t i=0;i<std::size(writes);i++) {
         auto& w=writes[i];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w.dstSet=slot.descriptor;w.dstBinding=i;w.descriptorCount=1;
         if(i==0) {w.descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;w.pBufferInfo=&ubo;}
-        else if(i==20) {w.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;w.pBufferInfo=&trees;}
+        else if(i>=20) {w.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;w.pBufferInfo=&storage[i-20];}
         else {
             auto& desc=ii[i-1];
             if(i<5||i>=8) {
@@ -226,7 +227,7 @@ Renderer::Impl::~Impl() {
         if(setLayout) vkDestroyDescriptorSetLayout(device,setLayout,nullptr);
         for(auto s:{repeat,clamp,nearest}) if(s) vkDestroySampler(device,s,nullptr);
         destroy(fixedSun);destroy(albedo);destroy(detail);destroy(horizon);destroy(shore);destroy(lampData);destroy(skyField);
-        destroy(noise);destroy(atlas);destroy(vertices);destroy(indices);
+        destroy(noise);destroy(atlas);destroy(vertices);destroy(indices);destroy(grips);
         vkDestroyDevice(device,nullptr);
     }
 #ifndef UNDERTOW_NO_WINDOW

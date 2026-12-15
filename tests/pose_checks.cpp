@@ -3,6 +3,7 @@
 #include "gear.hpp"
 #include "woodland.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -398,7 +399,7 @@ void checkVault(const Scene& scene,const World& w,Role role) {
                 const auto& bind=scene.bind[int(role)];
                 // The long fingers amplify rotation even with a steady wrist.
                 const auto tip=world(alien?vec3(h?.344f:-.344f,.370f,-.130f):
-                    (h?vec3(.217f,.709f,-.095f):vec3(-.199f,.732f,-.096f)));
+                    vec3(h?.217f:-.217f,.709f,-.095f));
                 const auto wrist=world(xyz(bind[8+4*h]));
                 const auto elbow=vec3(pose[index-1]*glm::vec4(xyz(bind[7+4*h]),1));
                 if(j>1) {
@@ -409,7 +410,7 @@ void checkVault(const Scene& scene,const World& w,Role role) {
                 lastTip[h]=tip;
                 lastWrist[h]=wrist;
                 lastElbow[h]=elbow;
-                float nearest=10;
+                float heel=10,pad=10;
                 for(auto point:hands[h]) {
                     auto pos=world(point);
                     float x=std::max(box.lo.x-pos.x,pos.x-box.hi.x);
@@ -417,10 +418,14 @@ void checkVault(const Scene& scene,const World& w,Role role) {
                     float y=pos.y-box.hi.y;
                     if(!std::isfinite(x+y+z))throw std::runtime_error("Invalid hand");
                     penetration=std::max(penetration,-std::max({x,y,z}));
-                    nearest=std::min(nearest,glm::length(vec3(std::max(x,0.f),y,std::max(z,0.f))));
+                    // A fingertip grazing the lid cannot support the vault.
+                    // Separate the heel and fingertips in the open bind pose.
+                    const float d=glm::length(vec3(std::max(x,0.f),y,std::max(z,0.f)));
+                    if(point.y>(alien?.565f:.793f))heel=std::min(heel,d);
+                    if(point.y<(alien?.472f:.763f))pad=std::min(pad,d);
                 }
                 if(j>=13&&j<=17) {
-                    gap=std::max(gap,nearest);
+                    gap=std::max({gap,heel,pad});
                     plantBend=std::max(plantBend,angle);
                     if(j==13)hold[h]=wrist;
                     drift=std::max(drift,glm::distance(wrist,hold[h]));
@@ -731,7 +736,88 @@ void checkEquipment(const Scene& scene,Role role) {
     }
 }
 
-// The two cameras must carry the same rigid piece on the posed wrist.
+// A wrist attachment can still leave every finger open. Inspect the cooked
+// skin in the local frame of each rendered shell. The four rows of pads and
+// the opposing thumb must approach the stem from several sides.
+void checkClosedHands(const Scene& scene,const World& world) {
+    View v{};
+    v.match=newMatch(world);
+    v.match.phase=Phase::Hunt;
+    v.match.wild=true;
+    for(auto& p:v.match.players)p.active=true;
+    const auto& bind=scene.bind[1];
+    for(bool sail:{false,true})for(int eye:{0,1}) {
+        v.match.roster.sail=sail;
+        v.seat=eye;
+        auto& hunter=v.match.players[1];
+        hunter.pack.bond=eye?Bond::None:Bond::Power;
+        hunter.pitch=eye?0.f:.29f;
+        Matrices pose{};
+        animate(pose,scene.bind,v,world);
+        const auto* palette=pose.data()+(eye?jointCount:0);
+        const auto draw=scene.draws[sail?SailBody:AlienBody];
+        const float grasp=gear::grasp(v,1);
+        int count=0;
+        gear::carried(v,1,bind,palette,glm::mat4(1),[&](Asset part,const glm::mat4& prop,float,float) {
+            if(part!=Spur && part!=Undertide)return;
+            const unsigned joint=count++?12:8;
+            const auto local=glm::inverse(prop)*palette[joint];
+            const float scale=length(vec3(prop[2]));
+            // Match the unobstructed camp view at the default vertical FOV.
+            // The hand and crest must stay on their own side of centre.
+            auto inFrame=[&](vec3 p) {
+                if(!eye)return;
+                p.z+=bodyShift(hunter,0);
+                const float half=-p.z*std::tan(glm::radians(v.fov*.5f));
+                const float x=(joint==8?-p.x:p.x)/(half*1.567f);
+                const float y=(eyeStanding-p.y)/half;
+                if(!(x>.23f && x<1.f && y>-.35f && y<1.f))
+                    throw std::runtime_error("Grip cropped or obstructing the centre");
+            };
+            const auto shell=scene.draws[part];
+            for(unsigned i=shell.first;i<shell.first+shell.count;i+=7) {
+                auto point=xyz(scene.vertices[scene.indices[i]].position);
+                inFrame(vec3(prop*glm::vec4(point,1)));
+            }
+            constexpr float row[]{-.056f,-.018f,.023f,.065f,.087f};
+            unsigned coverage[5]{};
+            for(unsigned i=draw.first;i<draw.first+draw.count;i+=5) {
+                const auto& sample=scene.vertices[scene.indices[i]];
+                if((sample.joints&255)!=joint || (sample.weights&255)!=255 || !gripIndex(sample))continue;
+                const auto point=glm::vec4(xyz(gripPosition(scene,sample,grasp)),1);
+                inFrame(vec3(palette[joint]*point));
+                const auto p=vec3(local*point)*scale;
+                const float r=std::hypot(p.x,p.y);
+                if(!std::isfinite(r+p.z) || (std::abs(p.z)<.092f && r<.026f))
+                    throw std::runtime_error("Finger crossed the grip");
+                if(r>.038f)continue;
+                const auto sector=unsigned((std::atan2(p.y,p.x)/gear::tau+1.f)*8)&7;
+                for(unsigned k=0;k<5;++k)if(std::abs(-p.z-row[k])<.014f)coverage[k]|=1u<<sector;
+            }
+            for(auto mask:coverage)if(std::popcount(mask)<5)
+                throw std::runtime_error("Open hand or misplaced shell grip");
+        });
+        if(count!=2)throw std::runtime_error("Expected a shell in each hand");
+
+        // Walk the full pickup, including the short transitions. A rigid
+        // stem cannot shrink as the hand releases it or comes back up.
+        for(int tick=0;tick<=41;++tick) {
+            v.hands[1].collect=std::max(0.f,1-tick*dt/.68f);
+            const auto amount=gear::grasp(v,1);
+            int held=0;
+            gear::carried(v,1,bind,palette,glm::mat4(1),[&](Asset part,const glm::mat4& m,float,float) {
+                if(part!=Spur && part!=Undertide)return;
+                const float size=held++?.877f:.841f;
+                if(amount>-.999f || std::abs(length(vec3(m[2]))-size)>.001f)
+                    throw std::runtime_error("Loose grip during pickup");
+            });
+            if((tick==20 && (held || amount!=0.f)) || ((tick==0||tick==41) && held!=2))
+                throw std::runtime_error("Hand did not release and recover");
+        }
+    }
+}
+
+// The two cameras carry the same rigid piece on the animated hand or cuff.
 // Standing near cover changes its angle, never its physical dimensions.
 void checkCarried(const Scene& scene,const World& world,Role role) {
     View v{};
@@ -757,8 +843,11 @@ void checkCarried(const Scene& scene,const World& world,Role role) {
                 const auto joint=n?12:8;
                 const auto wrist=vec3(palette[joint]*glm::vec4(xyz(bind[joint]),1));
                 const auto scale=glm::length(vec3(m[2]));
-                if(!std::isfinite(glm::determinant(m))||distance(wrist,vec3(m[3]))>.08f)
-                    throw std::runtime_error("Detached wrist gear");
+                const auto offset=vec3(m[3])-wrist;
+                if(!std::isfinite(glm::determinant(m))||
+                   (alien?distance(offset,glm::mat3(palette[joint])*gear::gloveSocket(n?1.f:-1.f))>.001f:
+                          length(offset)>.08f))
+                    throw std::runtime_error("Detached hunter gear");
                 if(room==1.f)scales[n]=scale;
                 if(scale<.8f||std::abs(scales[n]-scale)>.001f)
                     throw std::runtime_error("Gear changed size near cover");
@@ -820,6 +909,12 @@ void checkIslandGear(const Scene& scene,const World& world) {
                 if(!scene.draws[part].count||!std::isfinite(glm::determinant(m))||
                    std::abs(glm::determinant(m)-expected*expected*expected)>.0005f)
                     throw std::runtime_error("Island equipment changed scale");
+                if(part==Spur||part==Undertide) {
+                    const int j=count[part]?12:8;
+                    const auto offset=glm::mat3(matrix[j])*gear::gloveSocket(count[part]?1.f:-1.f);
+                    if(distance(vec3(m[3]),joint(j)+offset)>.001f)
+                        throw std::runtime_error("Shell slid out of the palm");
+                }
                 if(part==Ravel && distance(vec3(m[3]),joint(count[Ravel]?12:8))>.003f)
                     throw std::runtime_error("Detached shell plate");
                 ++count[part];
@@ -994,6 +1089,7 @@ int main(int argc,char** argv) try {
     const auto scene=readScene(path,w.fingerprint);
     checkBank(w,scene);
     checkIslandGear(scene,w);
+    checkClosedHands(scene,w);
     checkFace(scene);
     checkContact(scene,w);
     checkInterruptedReach(scene,w);
